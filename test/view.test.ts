@@ -82,6 +82,22 @@ describe('soft skin', () => {
     );
   });
 
+  it('keeps the dents when a new look rebuilds the view', () => {
+    const mesh = block(),
+      car = new Car({}, { model: { body: mesh } });
+    dent(car);
+    const dented = positions(mesh);
+    car.configure({ visuals: { paint: '#00ff00' } });
+    car.view.update();
+    expect(positions(mesh)).toEqual(dented);
+    car.repair();
+    car.view.update();
+    expect(mesh.geometry.getAttribute('position').getZ(0)).toBeCloseTo(
+      block().geometry.getAttribute('position').getZ(0),
+      5,
+    );
+  });
+
   it('follows crease settings after the damage is done', () => {
     const mesh = block(),
       car = new Car({}, { model: { body: mesh } });

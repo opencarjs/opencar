@@ -39,7 +39,9 @@ export class SoftSkin {
     filter: (mesh: Mesh) => boolean = () => true,
   ) {
     this.offsets = new Float64Array(body.nodes.length);
-    this.revision = body.revision;
+    // A new skin may be put on a body that is dented already. Then the first update has to bend it.
+    const dented = body.nodes.some((v, i) => v !== body.rest[i]);
+    this.revision = dented ? -1 : body.revision;
     this.creaseDepth = softBody.creaseDepth;
     this.creaseFrequency = softBody.creaseFrequency;
     root.updateWorldMatrix(true, true);
