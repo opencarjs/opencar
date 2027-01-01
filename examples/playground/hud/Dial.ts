@@ -44,6 +44,10 @@ const SIGNS = {
     at: [46, -20],
     path: 'M-5-3h2l1.5-2H3L5-3h1.5v1.5H8v5H6.5L5 5h-7l-2-2h-1ZM-5-1.5h-2.5M-7.5-4v5M-1.5-5v-2M-3.5-7h4',
   },
+  fuel: {
+    at: [46, 2],
+    path: 'M-5.5 6.5v-13h7v13M-7 6.5h10M-3.5-4.5h3v3.5h-3ZM1.5-.5h1.4q1 0 1 1v3.2q0 1.3 1.2 1.3t1.2-1.3v-6l-2.4-2.6',
+  },
 } as const;
 type SignName = keyof typeof SIGNS;
 
@@ -83,8 +87,17 @@ export class Dial {
 
   /** Says in words what the symbols show. Uses the switches, because the lamps blink. */
   private describe(car: Car): void {
-    const { lights, tires, baldTires, leaks, engineCondition, brokenGears, clutchCondition, brokenDifferentials } =
-      car.state.getState();
+    const {
+      lights,
+      tires,
+      baldTires,
+      leaks,
+      engineCondition,
+      brokenGears,
+      clutchCondition,
+      brokenDifferentials,
+      fuelLevel,
+    } = car.state.getState();
     const notes = [
       lights.headlights !== 'off' && `${lights.headlights} beam on`,
       lights.indicators !== 'off' &&
@@ -100,6 +113,7 @@ export class Dial {
       baldTires.length > 0 && 'a tire is bald',
       engineCondition !== 'healthy' && `engine ${engineCondition}`,
       Object.values(leaks).includes(true) && 'a fluid is leaking',
+      fuelLevel !== 'ok' && (fuelLevel === 'low' ? 'fuel is low' : 'out of fuel'),
       brokenGears.includes(car.gear) && 'this gear is broken',
       clutchCondition !== 'healthy' && `clutch ${clutchCondition}`,
       brokenDifferentials.length > 0 && 'a differential is broken',
@@ -142,7 +156,7 @@ export class Dial {
     this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
     this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
     const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
-    const { lamps, tires, baldTires, leaks, engineCondition, clutchCondition, brokenDifferentials } =
+    const { lamps, tires, baldTires, leaks, engineCondition, clutchCondition, brokenDifferentials, fuelLevel } =
       car.state.getState();
     const shown: Readonly<Record<SignName, boolean>> = {
       left: lamps.left,
@@ -153,6 +167,7 @@ export class Dial {
       rearFog: lamps.rearFog,
       rain: lamps.rainLight,
       tire: tires.some((t) => t !== 'intact') || baldTires.length > 0,
+      fuel: fuelLevel !== 'ok',
       engine:
         engineCondition !== 'healthy' ||
         clutchCondition !== 'healthy' ||

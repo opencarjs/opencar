@@ -10,7 +10,7 @@ const PINK = '#ff4f97',
   DIM = 'rgb(255 255 255 / 0.66)',
   FAINT = 'rgb(255 255 255 / 0.3)';
 const WIDTH = 320,
-  HEIGHT = 236;
+  HEIGHT = 250;
 
 /** Cold blue, working green, hot pink-red. */
 function heatColor(value: number, cold: number, good: number, hot: number): string {
@@ -219,7 +219,8 @@ export class Telemetry {
     const { c } = this,
       { engine, coolant, transmission, brakeLines } = car.temperatures,
       { fluids } = car,
-      { leaks, engineCondition, clutchCondition, brokenDifferentials } = car.state.getState(),
+      { leaks, engineCondition, clutchCondition, brokenDifferentials, fuelLevel } = car.state.getState(),
+      { litres, per100km, perHour } = car.fuel,
       { clutch, differentials } = car.temperatures,
       { heat } = car.simulation.drivetrain,
       { radiator } = car.config.engine.thermal;
@@ -249,14 +250,22 @@ export class Telemetry {
     });
     this.text('Brake fluid', 20, 166, 14, DIM);
     level('brakeFluid', '', 120, 166);
+    const use = per100km === null ? `${perHour.toFixed(1)} l/h` : `${Math.min(99, per100km).toFixed(0)} l/100 km`;
+    this.text(
+      `${leaks.fuel ? 'Fuel leaking,' : 'Fuel'} ${litres.toFixed(1)} l, ${use}`,
+      20,
+      245,
+      15,
+      fuelLevel === 'ok' && !leaks.fuel ? '#fff' : PINK,
+    );
     car.simulation.wheels.forEach((w, i) => {
       const x = 20 + i * 74;
       this.text(`${brakeLines[i]!.toFixed(0)}°`, x, 190, 25, w.brakeLinePressure < 1 ? PINK : '#fff');
       this.text(WHEELS[i]!, x, 206, 14, DIM);
     });
     const hottest = Math.max(differentials.front, differentials.center, differentials.rear);
-    this.text(`Clutch ${clutch.toFixed(0)}°`, 20, 231, 15, clutchCondition === 'healthy' ? '#fff' : PINK);
-    this.text(`Differentials ${hottest.toFixed(0)}°`, 120, 231, 15, brokenDifferentials.length === 0 ? '#fff' : PINK);
+    this.text(`Clutch ${clutch.toFixed(0)}°`, 20, 227, 15, clutchCondition === 'healthy' ? '#fff' : PINK);
+    this.text(`Differentials ${hottest.toFixed(0)}°`, 120, 227, 15, brokenDifferentials.length === 0 ? '#fff' : PINK);
   }
 
   private surroundings(car: Car): void {

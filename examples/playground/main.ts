@@ -109,6 +109,8 @@ const DEMO: CarConfigInput = {
   tireDamage: { flatSpots: true, wear: true, blowouts: true },
   // Six times as fast as usual, or a set of tires would outlast most visits.
   tires: { front: { wear: { rate: 0.25 } }, rear: { wear: { rate: 0.25 } } },
+  // A full tank lasts about ten minutes of hard driving.
+  fuel: { consumption: true, rate: 4 },
   mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true },
 };
 /** What is fitted to the car, chosen in the menu. */
@@ -135,6 +137,7 @@ const FLUID_NAMES: Readonly<Record<Fluid, string>> = {
   engineOil: 'Engine oil',
   transmissionFluid: 'Gearbox fluid',
   brakeFluid: 'Brake fluid',
+  fuel: 'Fuel',
 };
 function listen(): void {
   const current = car;
@@ -152,6 +155,9 @@ function listen(): void {
   });
   current.on('leak', ({ fluid }) => hud.say(`${FLUID_NAMES[fluid]} is leaking`));
   current.on('refill', () => hud.say('Leaks sealed and filled up'));
+  current.on('fuelLevel', ({ to }) => {
+    if (to !== 'ok') hud.say(to === 'low' ? 'Fuel is low' : 'Out of fuel. Fill up in the menu, or repair');
+  });
   current.on('engineDamage', ({ condition }) =>
     hud.say(condition === 'seized' ? 'Engine seized. Repair the car to go on' : 'Engine damaged'),
   );

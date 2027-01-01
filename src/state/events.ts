@@ -6,6 +6,7 @@ import type {
   Differential,
   EngineCondition,
   Fluid,
+  FuelLevel,
   LightSwitch,
   LightSwitches,
   Wind,
@@ -85,6 +86,8 @@ export interface CarEventMap {
   gearBreak: { readonly gear: number; readonly cause: GearBreakCause };
   /** The clutch is worn, or burnt through. */
   clutchDamage: { readonly condition: Exclude<ClutchCondition, 'healthy'>; readonly cause: ClutchDamageCause };
+  /** The tank became low or empty, or has enough again. */
+  fuelLevel: { readonly from: FuelLevel; readonly to: FuelLevel };
   /** A differential broke. */
   differentialBreak: { readonly differential: Differential; readonly cause: DifferentialBreakCause };
   /** The car came into or out of another's draft. Your game sends this, see `car.emit`. */

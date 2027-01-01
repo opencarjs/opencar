@@ -28,7 +28,7 @@ import { Air } from './Air.js';
 import { Drivetrain } from './Drivetrain.js';
 import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
-import { clamp, clamp01, DEG, lerp, noise3, sampleCurve, smoothstep } from './math.js';
+import { clamp, clamp01, DEG, ease, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
 import { combinedMass, SoftBody } from './SoftBody.js';
 import { Surroundings } from './Surroundings.js';
@@ -73,6 +73,16 @@ export interface CarTemperatures {
   readonly transmission: number;
   readonly clutch: number;
   readonly differentials: Readonly<Record<Differential, number>>;
+}
+
+/** See `car.fuel`. */
+export interface CarFuel {
+  readonly litres: number;
+  readonly capacity: number;
+  /** Burnt at this rate, in l/h. Known even with `fuel.consumption` off. */
+  readonly perHour: number;
+  /** The same in l/100 km, or `null` while the car hardly moves. */
+  readonly per100km: number | null;
 }
 
 /** How full each system is, from 1 down to 0. */
@@ -145,6 +155,11 @@ export class CarSimulation {
   private readonly previousPosition = new Vector3();
   private readonly previousQuaternion = new Quaternion();
   private sprungRatio = 1;
+  /** Fuel level that the mass was worked out for. */
+  private weighedFuel = 1;
+  /** How hard the fuel is thrown about, in g. */
+  private slosh = 0;
+  private readonly lastVelocity = new Vector3();
   private accumulator = 0;
   private dragThrottle = 0;
   /** From the start of a blowover or rollover until the car stands on its wheels again. */
@@ -243,6 +258,7 @@ export class CarSimulation {
       air = this.config.simulation.ambientTemperature;
     const fill = (fluid: Fluid): void => {
       if (fluid === 'coolant') this.drivetrain.heat.addCoolant(air);
+      else if (fluid === 'fuel') this.setFuel(this.config.fuel.capacity);
       else this.fluidSystems.fill(fluid);
       if (fluid === 'brakeFluid') for (const w of this.wheels) w.renewBrakeFluid(this.config);
       this.events.emit('refill', { fluid });
@@ -290,6 +306,7 @@ export class CarSimulation {
       if (near(0, 0.5, length * 0.45, 0.9)) hit.push('coolant');
       if (speed >= leakSpeed * 1.3 && this.wheels.some(({ restPosition: p }) => near(p.x, p.y, p.z, 0.7)))
         hit.push('brakeFluid');
+      if (speed >= leakSpeed * 1.3 && near(...this.config.fuel.tank, 1.1)) hit.push('fuel');
       if (speed >= leakSpeed * 1.5 && atEngine) hit.push('engineOil');
       if (speed >= leakSpeed * 1.5 && near(0, 0.2, 0, 1)) hit.push('transmissionFluid');
     }
@@ -389,17 +406,23 @@ export class CarSimulation {
   }
 
   /** Applies a new configuration without disturbing the car's motion. */
-  configure(config: CarConfig): void {
-    // Keep the chassis where it is even if its centre of mass moves.
-    const origin = this.carOrigin(new Vector3());
-    if (config.visuals.headlights !== this.config.visuals.headlights)
-      this.send(config.visuals.headlights ? 'headlights.low' : 'headlights.off');
-    this.config = config;
-    const { chassis: c, tires } = config;
-    const unsprung = 2 * (tires.front.mass + tires.rear.mass);
-    this.sprungRatio = (c.mass - unsprung) / c.mass;
-    this.body.mass = c.mass - unsprung;
+  /** Works out mass, balance and inertia, which change as the tank empties. */
+  private weigh(): void {
+    const { chassis: c, tires, fuel } = this.config,
+      { fuel: level } = this.fluidSystems.levels;
+    this.weighedFuel = level;
+    const unsprung = 2 * (tires.front.mass + tires.rear.mass),
+      // Most of a very light car cannot be fuel.
+      missing = Math.min((1 - level) * fuel.capacity * fuel.density, 0.5 * (c.mass - unsprung)),
+      mass = c.mass - missing;
+    this.sprungRatio = (mass - unsprung) / mass;
+    this.body.mass = mass - unsprung;
     this.centerOfMass.set(0, c.centerOfMassHeight, c.wheelbase * (c.frontWeight - 0.5));
+    if (missing > 0)
+      this.centerOfMass
+        .multiplyScalar(c.mass)
+        .addScaledVector(this.tmp.a.fromArray(fuel.tank), -missing)
+        .divideScalar(mass);
     const tall = c.height - c.groundClearance,
       k = this.body.mass / 12;
     this.body.inertia.set(
@@ -407,6 +430,60 @@ export class CarSimulation {
       k * (c.width ** 2 + c.length ** 2) * c.inertiaScale[1],
       k * (c.width ** 2 + tall ** 2) * c.inertiaScale[2],
     );
+  }
+
+  /** Empties the tank by what the engine burns, and the car gets lighter. */
+  private useFuel(dt: number): void {
+    const { body, lastVelocity } = this;
+    // Sideways and lengthwise only, smoothed like fuel that takes a moment to move.
+    const pull = this.tmp.a
+      .copy(body.velocity)
+      .sub(lastVelocity)
+      .divideScalar(9.81 * dt);
+    lastVelocity.copy(body.velocity);
+    this.slosh += (Math.min(3, Math.hypot(pull.x, pull.z)) - this.slosh) * ease(dt, 0.25);
+    this.drivetrain.updateFuel(this.slosh, dt);
+    // A tenth of a litre or so is not worth weighing.
+    if (Math.abs(this.weighedFuel - this.fluidSystems.levels.fuel) < 0.002) return;
+    const origin = this.carOrigin(this.tmp.b);
+    this.weigh();
+    body.position.copy(this.centerOfMass).applyQuaternion(body.quaternion).add(origin);
+  }
+
+  /** False while the engine gets no fuel: the tank is empty, or what is left sloshes away from the pump. */
+  get feeding(): boolean {
+    return this.fluidSystems.feeding;
+  }
+
+  /** Litres in the tank and what the engine burns. */
+  get fuel(): CarFuel {
+    const { capacity, rate } = this.config.fuel,
+      { flow, levels } = this.fluidSystems,
+      speed = this.body.velocity.length();
+    return {
+      litres: levels.fuel * capacity,
+      capacity,
+      perHour: flow * rate * 3600,
+      per100km: speed > 1.5 ? ((flow * rate) / speed) * 100_000 : null,
+    };
+  }
+
+  /** Fills the tank to this many litres, or drains it. Starts an engine that had run dry. */
+  setFuel(litres: number): void {
+    if (!Number.isFinite(litres)) throw new TypeError(`Litres must be a number, got ${litres}`);
+    const { levels } = this.fluidSystems,
+      wasEmpty = levels.fuel === 0;
+    levels.fuel = clamp01(litres / this.config.fuel.capacity);
+    if (wasEmpty) this.drivetrain.startEngine();
+  }
+
+  configure(config: CarConfig): void {
+    // Keep the chassis where it is even if its centre of mass moves.
+    const origin = this.carOrigin(new Vector3());
+    if (config.visuals.headlights !== this.config.visuals.headlights)
+      this.send(config.visuals.headlights ? 'headlights.low' : 'headlights.off');
+    this.config = config;
+    this.weigh();
     this.body.position.copy(this.centerOfMass).applyQuaternion(this.body.quaternion).add(origin);
     for (const w of this.wheels) w.configure(config);
     this.drivetrain.configure(config);
@@ -481,6 +558,8 @@ export class CarSimulation {
     this.previousQuaternion.copy(body.quaternion);
     this.position.copy(ground);
     this.quaternion.copy(body.quaternion);
+    this.lastVelocity.copy(body.velocity);
+    this.slosh = 0;
   }
 
   /** Fits new tires, on the given wheels or on all of them. Works while driving. */
@@ -525,7 +604,8 @@ export class CarSimulation {
 
   /** Straightens the body, fits new tires, mends everything from the engine to the differentials, and fills everything up. */
   repair(): void {
-    const { seized } = this.drivetrain;
+    const { seized } = this.drivetrain,
+      dry = this.fluidSystems.levels.fuel === 0;
     for (const fluid of fluidNames) this.fluidSystems.fill(fluid);
     this.drivetrain.repair();
     this.engineHit.speed = 0;
@@ -539,7 +619,7 @@ export class CarSimulation {
       this.events.emit('repair', {});
     } finally {
       try {
-        if (seized) this.drivetrain.startEngine();
+        if (seized || dry) this.drivetrain.startEngine();
       } finally {
         this.sendToParts(this.parts, 'repair');
       }
@@ -626,6 +706,7 @@ export class CarSimulation {
     for (const w of wheels) this.wearTire(w, dt);
     this.fluidSystems.step(config, dt);
     drivetrain.updateDamage(dt);
+    this.useFuel(dt);
     if ((this.engineHit.age += dt) > 0.5) this.engineHit.speed = 0;
     this.updateState(brake, dt);
     this.watchAttitude();

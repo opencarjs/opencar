@@ -208,7 +208,8 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
   return {
     rpm: d.rpm,
     throttle: d.throttle,
-    cut: d.limiting,
+    // Starved of fuel, it sputters just like on the limiter.
+    cut: d.limiting || !simulation.feeding,
     ignition: d.ignition,
     interval,
     gearMesh: turns * t.inputTeeth,

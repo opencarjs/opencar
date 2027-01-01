@@ -11,7 +11,7 @@ import { run, simulate } from './helpers.js';
 
 const ALL: CarConfigInput = { mechanicalDamage: { leaks: true, engine: true, gears: true } };
 const MANUAL: CarConfigInput = { transmission: { mode: 'manual' } };
-const FULL = { coolant: 1, engineOil: 1, transmissionFluid: 1, brakeFluid: 1 };
+const FULL = { coolant: 1, engineOil: 1, transmissionFluid: 1, brakeFluid: 1, fuel: 1 };
 const stateOf = (car: CarSimulation) => car.state.getState();
 const eventsOf = (car: CarSimulation): CarEvent[] => {
   const events: CarEvent[] = [];

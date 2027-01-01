@@ -356,6 +356,22 @@ export function createTabs(game: Game): readonly Tab[] {
         ),
         { kind: 'action', label: 'Bald tires', run: () => game.car.wearTires(0.8) },
         { kind: 'action', label: 'New tires', run: () => game.car.repairTires() },
+        {
+          kind: 'range',
+          label: 'Fuel',
+          min: 0,
+          max: 1,
+          get: () => game.car.fluids.fuel,
+          set: (level) => game.car.setFuel(level * game.car.fuel.capacity),
+          format: (level) => `${(level * game.car.fuel.capacity).toFixed(0)} l`,
+        },
+        range(
+          'Fuel use',
+          [0, 20],
+          (c) => (c.fuel.consumption ? c.fuel.rate : 0),
+          (rate) => ({ fuel: { consumption: rate > 0, rate } }),
+          (v) => `${v.toFixed(1)} x`,
+        ),
         { kind: 'action', label: 'Seal leaks and fill up', run: () => game.car.refill() },
         { kind: 'action', label: 'Repair everything', run: () => game.repair() },
         ...(
@@ -364,6 +380,7 @@ export function createTabs(game: Game): readonly Tab[] {
             ['Leak engine oil', 'engineOil'],
             ['Leak gearbox fluid', 'transmissionFluid'],
             ['Leak brake fluid', 'brakeFluid'],
+            ['Leak fuel', 'fuel'],
           ] as const
         ).map(([label, fluid]): Row => ({ kind: 'action', label, run: () => game.car.leak(fluid) })),
         { kind: 'action', label: 'Damage the engine', run: () => game.car.damageEngine(0.35) },

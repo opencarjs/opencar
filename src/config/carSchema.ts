@@ -340,6 +340,23 @@ export const carSchema = object({
     }),
   }),
 
+  fuel: object({
+    /** The engine empties the tank, and stops when nothing is left. */
+    consumption: bool(false),
+    /** How fast, compared to a real car. Short races want more than 1. */
+    rate: num(1, { min: 0, max: 1000 }),
+    capacity: positive(60, 'l'),
+    /** `chassis.mass` counts a full tank. The car gets lighter as it empties. */
+    density: nonNegative(0.745, 'kg/l'),
+    energy: positive(32e6, 'J/l'),
+    /** Share of that energy that turns the crank, before friction. */
+    efficiency: num(0.37, { min: 0.01, max: 1 }),
+    /** Where the tank is, in the car's frame. Hits near it can make it leak. */
+    tank: vec3([0, 0.35, -1.25], { min: -20, max: 20, unit: 'm' }),
+    /** Level from which it counts as low. Hard driving then starves the engine now and then. */
+    reserve: unit(0.1),
+  }),
+
   transmission: object({
     mode: oneOf(['automatic', 'manual'], 'automatic'),
     /** Forward ratios, first gear first. */
@@ -589,7 +606,7 @@ export const carSchema = object({
 
   /** Damage to engine, gearbox and fluids. All of it is off until you turn it on. Can be changed while driving. */
   mechanicalDamage: object({
-    /** Hard hits make fluids leak: coolant at the nose, oils under the car, brake fluid at the wheels. */
+    /** Hard hits make fluids leak: coolant at the nose, oils under the car, brake fluid at the wheels, fuel at the tank. */
     leaks: bool(false),
     /** The engine suffers from heat, missing oil, too many revs and hard hits. */
     engine: bool(false),

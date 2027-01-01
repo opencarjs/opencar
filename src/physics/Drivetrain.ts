@@ -58,6 +58,8 @@ export class Drivetrain {
   /** Heat made since the last update, in J. */
   private engineEnergy = 0;
   private gearEnergy = 0;
+  /** Work of combustion since the last update, in J. */
+  private burnt = 0;
   private clutchEnergy = 0;
   /** What the clutch lost in the last step, in J. */
   private slipped = 0;
@@ -177,10 +179,10 @@ export class Drivetrain {
 
   /** Stops and lets the engine idle, unless it has seized. Harm and heat stay. */
   reset(): void {
-    this.engineSpeed = this.seized ? 0 : this.config.engine.idleRpm * RPM;
+    this.engineSpeed = this.seized || this.fluids.levels.fuel === 0 ? 0 : this.config.engine.idleRpm * RPM;
     this.gear = this.config.transmission.mode === 'automatic' ? 1 : 0;
     this.shift = null;
-    this.ignition = !this.seized;
+    this.ignition = !this.seized && this.fluids.levels.fuel > 0;
     this.limiting = false;
     this.sinceShift = 10;
     this.boost =
@@ -195,6 +197,7 @@ export class Drivetrain {
       this.engineEnergy =
       this.gearEnergy =
       this.clutchEnergy =
+      this.burnt =
         0;
     Object.assign(this.differentialEnergy, { front: 0, center: 0, rear: 0 });
   }
@@ -226,9 +229,9 @@ export class Drivetrain {
     return gear === 0 ? 0 : t.finalDrive * (gear < 0 ? -t.reverse : t.gears[gear - 1]!);
   }
 
-  /** Does nothing for an engine that runs or has seized. */
+  /** Does nothing for an engine that runs, has seized or has no fuel. */
   startEngine(): void {
-    if (this.seized) return;
+    if (this.seized || this.fluids.levels.fuel === 0) return;
     if (this.ignition && this.rpm > this.config.engine.idleRpm * 0.5) return;
     this.starter = 1.5;
     if (this.ignition) return;
@@ -337,10 +340,11 @@ export class Drivetrain {
     this.limiting = rpm > (this.limiting ? e.limiterRpm - e.limiterHysteresis : e.limiterRpm);
     let drive = 0;
     if (this.ignition && this.starter > 0 && rpm < e.idleRpm * 0.6) drive = friction + rubbing + 45;
-    else if (this.ignition && !this.limiting) {
+    else if (this.ignition && !this.limiting && this.fluids.feeding) {
       const idle = clamp01((friction + rubbing) / peak + (e.idleRpm - rpm) * 0.003);
       drive = Math.max(this.throttle, rpm < e.idleRpm * 1.5 ? idle : 0) * peak;
     }
+    this.burnt += drive * this.engineSpeed * dt;
     this.engineTorque = drive - friction - rubbing;
     this.engineEnergy += (e.thermal.wasteHeat * drive + friction + rubbing) * this.engineSpeed * dt;
     this.engineSpeed = Math.max(0, this.engineSpeed + (this.engineTorque * dt) / e.inertia);
@@ -376,6 +380,15 @@ export class Drivetrain {
       this.ignition = false;
       this.events.emit('stall', {});
     }
+  }
+
+  /** Runs once per physics step: empties the tank, and stops an engine that gets nothing. `pull` is in g. */
+  updateFuel(pull: number, dt: number): void {
+    this.fluids.burn(this.config, this.burnt / dt, pull, dt);
+    this.burnt = 0;
+    if (this.fluids.levels.fuel > 0 || !this.ignition) return;
+    this.ignition = false;
+    this.events.emit('stall', {});
   }
 
   /** Share of its torque that the clutch can pass on, by heat and wear. */
