@@ -194,3 +194,21 @@ describe('calm steering', () => {
     expect(turn(true)).toBeCloseTo(turn(false), 5);
   });
 });
+
+it('leans like a sporty road car, not like a boat', () => {
+  for (const [preset, most] of [
+    ['gt', 2.4],
+    ['hotHatch', 2.4],
+    ['muscle', 3.3],
+  ] as const) {
+    const car = simulate(presets[preset], { speed: 28 });
+    let roll = 0;
+    run(car, 3, () => {
+      car.input.steer = 0.6;
+      car.input.throttle = Math.max(0, Math.min(1, (28 - car.forwardSpeed) * 0.8 + 0.2));
+      roll = Math.max(roll, Math.abs(Math.asin(new Vector3(1, 0, 0).applyQuaternion(car.body.quaternion).y)));
+      return false;
+    });
+    expect((roll * 180) / Math.PI).toBeWithin(1, most);
+  }
+});

@@ -70,7 +70,7 @@ describe('cars hitting each other', () => {
     const a = place(0, 0, 0, 14),
       b = place(0, 7, Math.PI / 2);
     const heard: [CarSimulation, CollisionEvent][] = [];
-    for (const car of [a, b]) car.on('collision', (e) => heard.push([car, e]));
+    for (const car of [a, b]) car.on('collision', (e) => heard.push([car, { ...e, normal: e.normal.clone() }]));
     steps(new SimulationGroup([a, b]), 0.5);
     const first = (car: CarSimulation): CollisionEvent => heard.find(([c]) => c === car)![1];
     expect(first(a).object).toBe(b);
