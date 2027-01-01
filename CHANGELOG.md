@@ -1,19 +1,31 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+Cars drive differently from 0.3.0. If you tuned yours on top of the defaults, drive it again after the update.
+
+### Changed
 
 - **Cars are calmer to drive,** above all with a thumb stick. At high speed the wheels turn less far, the default car has more grip at the rear, and stability control is on by default, except in `presets.rally`, `feels.simulation` and `feels.drift`. A quick flick left and right at 144 km/h used to spin the default car. `assists.stabilityControl: false` turns it off.
 - **Cars answer sooner.** At 100 km/h the default car turns 84 ms after the stick moves, where it took 134. Its tires bite earlier, and cars turn more willingly than a box of their size (`chassis.inertiaScale`).
-- **Traction control knows about cornering.** It leaves each tire only the grip that the corner does not need. Full throttle in a corner used to push the default car 16 degrees sideways, now 4. The default rear differential locks less, too.
+- **Traction control knows about cornering.** It leaves each tire only the grip that the corner does not need. Full throttle in a corner used to push the default car 16 degrees sideways, now at most 6. The default rear differential locks less, too.
 - Road tires have full grip from 50 °C instead of 85. They used to get colder and lose grip in normal driving.
+- The body sits firmly on its wheels. Treads are drawn at most 2 cm aside in corners instead of 4.5, and the three road cars have stiffer anti-roll bars, so they lean less.
+
+### New
+
 - **All-wheel drive systems:** `awdSystems` has six to layer over any car, from a mechanical center differential to clutches that a computer opens and closes (`centerDifferential.type: 'clutch'`, `drivetrain.centerClutch`). `drivetrain.frontShare` tells how much torque reaches the front.
+- **Suspension types:** `suspension.front.type` and `suspension.rear.type` take `macPherson`, `doubleWishbone`, `multiLink`, `solidAxle` or `leafSpring`. The last two join both wheels with a beam. More options: `bumpSteer`, `beamMass`, `springSpacing`, `springFriction` and `windUp`.
 - **Engine position:** `engine.position` is `front`, `middle` or `rear`, and sets weight distribution and inertia.
 - **Brake balance:** `brakes.balance` is the share at the front.
-- A locking center differential no longer works against the car when front and rear tires differ in size.
-- **Suspension types:** `suspension.front.type` and `suspension.rear.type` take `macPherson`, `doubleWishbone`, `multiLink`, `solidAxle` or `leafSpring`. The last two join both wheels with a beam. Cars without a type drive as before. New options: `bumpSteer`, `beamMass`, `springSpacing`, `springFriction` and `windUp`.
 - `steering.curve` bends the input, for thumb sticks. `steering.response` says how fast the wheels turn, against speed.
+
+### Fixed
+
 - Stability control waits while the handbrake is on, and knows how slippery the ground is. It used to spin cars on snow, grass and gravel.
-- The body sits firmly on its wheels. Treads are drawn at most 2 cm aside in corners instead of 4.5, and the three road cars have stiffer anti-roll bars, so they lean less.
+- A locking center differential no longer works against the car when front and rear tires differ in size.
+
+Saves from 0.2.0 and 0.3.0 still load.
 
 ## 0.3.0
 
