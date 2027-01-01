@@ -345,8 +345,9 @@ export class CarView extends Group {
       const [inner, middle, outer] = wheel.tire.tread;
       tire.wearTo(wheel.side > 0 ? [inner, middle, outer] : [outer, middle, inner], wheel.tire.pressure < 0.5);
       const deform = config.visuals.tireDeformation && wheel.grounded;
-      // The road pushes the contact patch sideways; the rim carries on.
-      const shear = deform ? clamp(wheel.tire.forceY / (wheel.tireConfig.verticalStiffness * 0.55), -0.045, 0.045) : 0;
+      // The road pushes the contact patch sideways; the rim carries on. Only a little, or the whole body seems to
+      // slide about on its wheels.
+      const shear = deform ? clamp(wheel.tire.forceY / (wheel.tireConfig.verticalStiffness * 1.3), -0.02, 0.02) : 0;
       tire.pose(
         deform ? Math.min(wheel.deflection, (wheel.tireConfig.radius - wheel.tireConfig.rimRadius) * 0.85) : 0,
         shear,
