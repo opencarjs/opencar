@@ -15,7 +15,7 @@ export const BINDINGS: readonly { readonly name: string; readonly keys: string; 
   { name: 'Hazard lights', keys: 'X', pad: 'D-pad down' },
   { name: 'Fog lamps, front and rear', keys: 'G B', pad: 'In the menu' },
   { name: 'Rain light', keys: 'V', pad: 'In the menu' },
-  { name: 'Day or night', keys: 'N', pad: 'In the menu' },
+  { name: 'Day, evening, night', keys: 'N', pad: 'In the menu' },
   { name: 'Rewind, while held', keys: 'R', pad: 'Y' },
   { name: 'Back to the start', keys: 'Backspace', pad: 'In the menu' },
   { name: 'Back onto the wheels', keys: 'U', pad: 'In the menu' },

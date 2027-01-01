@@ -157,7 +157,6 @@ export interface Kind {
   readonly trunk: BufferGeometry;
   readonly crown: BufferGeometry;
   readonly leaves: MeshStandardMaterial;
-  /** A simple shape for the shadow. */
 }
 
 /** About 9 m tall, with branches that droop. */
