@@ -190,7 +190,7 @@ export class Drivetrain {
       rear = 1 - front;
     if (broken.length > 0) {
       // Without the one in the middle, the gearbox only reaches the rear.
-      if (broken.includes('center')) [front, rear] = [0, 1];
+      if (layout === 'awd' && broken.includes('center')) [front, rear] = [0, 1];
       if (broken.includes('front')) [front, rear] = [0, rear && 1];
       if (broken.includes('rear')) [front, rear] = [front && 1, 0];
     }
@@ -429,7 +429,9 @@ export class Drivetrain {
       this.lock('front', d.frontDifferential, [fl], [fr], axleTorque * 2 * this.share[0]!, coasting, dt);
     if (d.layout !== 'fwd')
       this.lock('rear', d.rearDifferential, [rl], [rr], axleTorque * 2 * this.share[2]!, coasting, dt);
-    if (d.layout === 'awd') this.lock('center', d.centerDifferential, [fl, fr], [rl, rr], axleTorque, coasting, dt);
+    // With one axle cut off, there is nothing left to hold together.
+    if (d.layout === 'awd' && this.share[0]! > 0 && this.share[2]! > 0)
+      this.lock('center', d.centerDifferential, [fl, fr], [rl, rr], axleTorque, coasting, dt);
 
     if (this.ignition && this.starter === 0 && !t.autoClutch && this.rpm < e.stallRpm) {
       this.ignition = false;

@@ -46,3 +46,6 @@ export function noise3(x: number, y: number, z: number): number {
   const row = (j: number, k: number): number => lerp(hash(xi, yi + j, zi + k), hash(xi + 1, yi + j, zi + k), u);
   return lerp(lerp(row(0, 0), row(1, 0), v), lerp(row(0, 1), row(1, 1), v), w);
 }
+
+/** The time since the last frame, as far as it can be simulated. Nonsense counts as no time. */
+export const frameTime = (dt: number, longest: number): number => (Number.isFinite(dt) ? clamp(dt, 0, longest) : 0);
