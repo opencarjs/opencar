@@ -17,6 +17,7 @@ export const BINDINGS: readonly { readonly name: string; readonly keys: string; 
   { name: 'Rain light', keys: 'V', pad: 'In the menu' },
   { name: 'Day or night', keys: 'N', pad: 'In the menu' },
   { name: 'Back to the start', keys: 'R', pad: 'Y' },
+  { name: 'Back onto the wheels', keys: 'U', pad: 'In the menu' },
   { name: 'Repair', keys: 'F', pad: 'In the menu' },
   { name: 'Telemetry', keys: 'T', pad: 'In the menu' },
   { name: 'Telemetry page', keys: 'Page Up, Page Down', pad: 'In the menu' },
@@ -29,6 +30,7 @@ export type Action =
   | 'camera'
   | 'reset'
   | 'repair'
+  | 'recover'
   | 'telemetry'
   | 'telemetryNext'
   | 'telemetryPrevious'
@@ -51,6 +53,7 @@ const KEY_ACTIONS: Readonly<Record<string, Action | CarCommand>> = {
   Tab: 'camera',
   KeyR: 'reset',
   KeyF: 'repair',
+  KeyU: 'recover',
   KeyT: 'telemetry',
   PageDown: 'telemetryNext',
   PageUp: 'telemetryPrevious',

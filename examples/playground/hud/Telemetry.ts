@@ -2,7 +2,7 @@ import { Color, Vector3 } from 'three';
 
 import type { Car } from '../../../src/index.js';
 
-export const TELEMETRY_PAGES = ['Off', 'Friction', 'Suspension', 'Heat', 'Body'] as const;
+export const TELEMETRY_PAGES = ['Off', 'Friction', 'Suspension', 'Heat', 'Body', 'Air'] as const;
 
 const WHEELS = ['Front left', 'Front right', 'Rear left', 'Rear right'] as const;
 const PINK = '#ff4f97',
@@ -77,6 +77,7 @@ export class Telemetry {
     if (page === 'Friction') this.friction(car);
     else if (page === 'Suspension') this.suspension(car);
     else if (page === 'Heat') this.heat(car);
+    else if (page === 'Air') this.air(car);
     else this.body(car);
   }
 
@@ -184,6 +185,66 @@ export class Telemetry {
       onRoad = road.reduce((sum, t) => sum + t, 0) / road.length;
     this.text(`Air ${air.toFixed(0)}°`, 20, 231, 15);
     this.text(`Road ${onRoad.toFixed(0)}°`, 98, 231, 15);
+  }
+
+  /** The car from its left side, as steep as it is, with the forces of the air on it. */
+  private air(car: Car): void {
+    const { c } = this,
+      { air } = car,
+      nose = new Vector3(0, 0, 1).applyQuaternion(car.quaternion),
+      roof = new Vector3(0, 1, 0).applyQuaternion(car.quaternion);
+    const pitch = Math.atan2(nose.y, Math.hypot(nose.x, nose.z) * (roof.y < 0 ? -1 : 1));
+    c.save();
+    c.translate(104, 118);
+    // Down is positive on a canvas.
+    c.rotate(-pitch);
+    c.fillStyle = '#fff';
+    c.beginPath();
+    c.moveTo(-62, 12);
+    c.lineTo(-64, -2);
+    c.bezierCurveTo(-40, -6, -36, -20, -8, -20);
+    c.bezierCurveTo(14, -20, 22, -6, 60, 0);
+    c.lineTo(62, 12);
+    c.closePath();
+    c.fill();
+    c.fillStyle = '#0d1117';
+    for (const x of [-38, 38]) {
+      c.beginPath();
+      c.arc(x, 12, 10, 0, 2 * Math.PI);
+      c.fill();
+      c.strokeStyle = '#fff';
+      c.lineWidth = 2.5;
+      c.stroke();
+    }
+    // One pixel is 60 N, up to where the picture ends.
+    const arrow = (x: number, force: number, color: string): void => {
+      const length = Math.max(-62, Math.min(62, force / 60));
+      if (Math.abs(length) < 2) return;
+      const from = length > 0 ? 26 : -26,
+        tip = Math.sign(length) * 6;
+      c.fillStyle = color;
+      c.fillRect(x - 2, -from, 4, length);
+      c.beginPath();
+      c.moveTo(x - 7, -from + length);
+      c.lineTo(x + 7, -from + length);
+      c.lineTo(x, -from + length + tip);
+      c.fill();
+    };
+    arrow(38, air.downforceFront, GREEN);
+    arrow(-38, air.downforceRear, GREEN);
+    arrow(18, -air.lift, PINK);
+    c.restore();
+    const kilo = (force: number): string => `${(force / 1000).toFixed(2)} kN`;
+    const rows = [
+      ['Drag', kilo(air.drag)],
+      ['Downforce', kilo(air.downforceFront + air.downforceRear)],
+      ['Lift', kilo(air.lift)],
+      ['Draft', `${(air.draft * 100).toFixed(0)} %`],
+    ] as const;
+    rows.forEach(([name, value], i) => {
+      this.text(name, 212, 30 + i * 52, 14, DIM);
+      this.text(value, 212, 54 + i * 52, 25);
+    });
   }
 
   private body(car: Car): void {

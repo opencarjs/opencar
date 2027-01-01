@@ -41,6 +41,9 @@ export interface Game {
   readonly extras: { wing: boolean; popUps: boolean };
   refit(): void;
   reset(): void;
+  recover(): void;
+  /** Throws the car into an accident and closes the menu to watch it. */
+  stunt(kind: 'blowover' | 'rollover'): void;
   repair(): void;
 }
 
@@ -313,6 +316,51 @@ export function createTabs(game: Game): readonly Tab[] {
             if (part in game.car.state.getState().parts) game.car.send(`${part}.break`);
           },
         })),
+      ],
+    },
+    {
+      name: 'Air',
+      rows: [
+        {
+          kind: 'range',
+          label: 'Draft of a car in front',
+          min: 0,
+          max: 1,
+          get: () => game.car.state.getState().draft,
+          set: (strength) => game.car.emit('draft', { strength }),
+          format: fixed(0, ' %', 100),
+        },
+        range(
+          'Drag',
+          [0.2, 2],
+          (c) => c.aero.dragArea,
+          (dragArea) => ({ aero: { dragArea } }),
+          fixed(2, ' m²'),
+        ),
+        range(
+          'Front downforce',
+          [-0.5, 3],
+          (c) => c.aero.downforceAreaFront,
+          (downforceAreaFront) => ({ aero: { downforceAreaFront } }),
+          fixed(2, ' m²'),
+        ),
+        range(
+          'Rear downforce',
+          [-0.5, 3],
+          (c) => c.aero.downforceAreaRear,
+          (downforceAreaRear) => ({ aero: { downforceAreaRear } }),
+          fixed(2, ' m²'),
+        ),
+        range(
+          'Air under the floor',
+          [0, 24],
+          (c) => c.aero.floorArea,
+          (floorArea) => ({ aero: { floorArea } }),
+          fixed(1, ' m²'),
+        ),
+        { kind: 'action', label: 'Show a blowover', run: () => game.stunt('blowover') },
+        { kind: 'action', label: 'Show a rollover', run: () => game.stunt('rollover') },
+        { kind: 'action', label: 'Back onto the wheels', run: () => game.recover() },
       ],
     },
     {

@@ -131,6 +131,8 @@ function listen(): void {
   current.on('part', ({ part, to }) => {
     if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
   });
+  current.on('blowover', ({ speed }) => hud.say(`Blown over at ${(speed * 3.6).toFixed(0)} km/h`));
+  current.on('rollover', ({ speed }) => hud.say(`Rolled over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('tireRepair', () => hud.say('New tires fitted'));
   current.on('flatSpot', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
 }
@@ -192,6 +194,28 @@ const repair = (): void => {
   car.repair();
   hud.say('Repaired');
 };
+const recover = (): void => {
+  car.recover();
+  rig.snap();
+};
+function stunt(kind: 'blowover' | 'rollover'): void {
+  const flying = kind === 'blowover';
+  // Behind the wall there is room to fly. The gravel strip runs along z, so the car slides along it sideways.
+  car.reset(
+    flying
+      ? {
+          position: new Vector3(0, 0.5, 100),
+          quaternion: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.2),
+        }
+      : {
+          position: new Vector3(26, 0.05, 6),
+          quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2),
+        },
+  );
+  car.simulation.body.velocity.set(0, 0, flying ? 85 : 30);
+  rig.snap();
+  menu.close();
+}
 const { telemetry } = hud;
 const actions: Readonly<Record<Action, () => void>> = {
   shiftUp: () => car.shiftUp(),
@@ -202,6 +226,7 @@ const actions: Readonly<Record<Action, () => void>> = {
   },
   reset,
   repair,
+  recover,
   telemetry: () => (telemetry.page = telemetry.page === 0 ? 1 : 0),
   telemetryNext: () => (telemetry.page += 1),
   telemetryPrevious: () => (telemetry.page -= 1),
@@ -256,6 +281,8 @@ const menu = new Menu(
     hud,
     reset,
     repair,
+    recover,
+    stunt,
   }),
   () => {
     controls.inMenu = false;
@@ -285,7 +312,7 @@ const SHOWROOM = { x: -0.5, y: -0.72 };
 /** How far the picture moves aside for the menu, 0 to 1. */
 let aside = 0;
 function placePicture(): void {
-  const shift = innerWidth > 900 ? -300 * aside : 0;
+  const shift = innerWidth > 900 ? -340 * aside : 0;
   if (shift === 0) camera.clearViewOffset();
   else camera.setViewOffset(innerWidth, innerHeight, shift, 0, innerWidth, innerHeight);
 }
