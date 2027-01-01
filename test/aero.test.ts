@@ -235,7 +235,7 @@ describe('recover', () => {
     car.reset({ position: new Vector3(5, 2, 7), quaternion: heading });
     car.blowTire(1);
     run(car, 0.5);
-    car.wheels[0]!.tire.flatSpots.grind(0, 0.002);
+    car.wheels[0].tire.flatSpots.grind(0, 0.002);
     car.body.quaternion.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI));
     car.body.position.y = 3.2;
     run(car, 3);
@@ -252,8 +252,8 @@ describe('recover', () => {
     const nose = new Vector3(0, 0, 1).applyQuaternion(car.body.quaternion);
     expect(Math.atan2(nose.x, nose.z)).toBeCloseTo(1, 1);
     expect(car.state.getState().tires[1]).toBe('blown');
-    expect(car.wheels[1]!.tire.pressure).toBeLessThan(0.01);
-    expect(car.wheels[0]!.tire.flatSpots.depth).toBe(0.002);
+    expect(car.wheels[1].tire.pressure).toBeLessThan(0.01);
+    expect(car.wheels[0].tire.flatSpots.depth).toBe(0.002);
     expect(car.softBody!.maxDamage).toBeGreaterThanOrEqual(dents);
   });
 });

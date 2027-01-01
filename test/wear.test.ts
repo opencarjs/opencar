@@ -28,17 +28,17 @@ describe('tread', () => {
 
   it('wears off where tires slide, but only if turned on', () => {
     const car = donuts(WEAR);
-    expect(car.wheels[2]!.tire.wear).toBeGreaterThan(0.01);
-    expect(car.wheels[2]!.tire.wear).toBeGreaterThan(2 * car.wheels[1]!.tire.wear);
-    expect(donuts({}).wheels[2]!.tire.wear).toBe(0);
-    expect(donuts({ tireDamage: { wear: true, rate: 0 } }).wheels[2]!.tire.wear).toBe(0);
+    expect(car.wheels[2].tire.wear).toBeGreaterThan(0.01);
+    expect(car.wheels[2].tire.wear).toBeGreaterThan(2 * car.wheels[1].tire.wear);
+    expect(donuts({}).wheels[2].tire.wear).toBe(0);
+    expect(donuts({ tireDamage: { wear: true, rate: 0 } }).wheels[2].tire.wear).toBe(0);
   });
 
   it('hardly wears when cruising', () => {
     const car = simulate(WEAR, { speed: 25 });
     car.input.throttle = 0.15;
     run(car, 60);
-    expect(car.wheels[2]!.tire.wear).toBeLessThan(0.002);
+    expect(car.wheels[2].tire.wear).toBeLessThan(0.002);
   });
 
   it('wears more on the edge that a corner presses down', () => {
@@ -46,7 +46,7 @@ describe('tread', () => {
     Object.assign(car.input, { throttle: 0.4, steer: 0.6 });
     run(car, 15);
     // Turning right leans on the left tires, and on their outer edges.
-    const [inner, middle, outer] = car.wheels[0]!.tire.tread;
+    const [inner, middle, outer] = car.wheels[0].tire.tread;
     expect(outer).toBeGreaterThan(middle);
     expect(middle).toBeGreaterThan(inner);
   });
@@ -99,7 +99,7 @@ describe('bald tires', () => {
 
   it('burst once an edge is worn through', () => {
     const car = simulate({ tireDamage: { blowouts: true } });
-    car.wheels[1]!.tire.tread[0] = 1;
+    car.wheels[1].tire.tread[0] = 1;
     run(car, 0.1);
     expect(car.state.getState().tires).toEqual(['intact', 'blown', 'intact', 'intact']);
   });
@@ -113,12 +113,12 @@ describe('burst tires', () => {
     car.blowTire(0);
     run(car, 3);
     expect(lost).toEqual([]);
-    const sunk = car.wheels[0]!.compression;
+    const sunk = car.wheels[0].compression;
     run(car, 30, () => lost.length > 0);
     run(car, 1);
     expect(lost).toEqual([0]);
     expect(car.state.getState().tires[0]).toBe('gone');
-    const wheel = car.wheels[0]!;
+    const wheel = car.wheels[0];
     expect(wheel.rollingRadius).toBeCloseTo(wheel.tireConfig.rimRadius, 1);
     expect(wheel.grounded).toBe(true);
     expect(wheel.load).toBeGreaterThan(500);
@@ -136,20 +136,20 @@ describe('burst tires', () => {
     const parked = simulate();
     parked.blowTire(0);
     run(parked, 20);
-    expect(parked.wheels[0]!.tire.shredded).toBeLessThan(0.05);
+    expect(parked.wheels[0].tire.shredded).toBeLessThan(0.05);
   });
 
   it('are replaced on the move without a jolt, even from the bare rim', () => {
     const car = simulate({}, { speed: 20 });
     car.blowTire(2);
-    car.wheels[2]!.tire.shredded = 1;
+    car.wheels[2].tire.shredded = 1;
     run(car, 1);
-    expect(car.wheels[2]!.tire.bare).toBe(1);
+    expect(car.wheels[2].tire.bare).toBe(1);
     car.repairTires(2);
     let hardest = 0;
-    run(car, 1, () => void (hardest = Math.max(hardest, car.wheels[2]!.load)));
-    expect(hardest).toBeLessThan(2 * car.wheels[2]!.staticLoad);
-    expect(car.wheels[2]!.tire.bare).toBe(0);
+    run(car, 1, () => void (hardest = Math.max(hardest, car.wheels[2].load)));
+    expect(hardest).toBeLessThan(2 * car.wheels[2].staticLoad);
+    expect(car.wheels[2].tire.bare).toBe(0);
     expect(car.state.getState().tires[2]).toBe('intact');
   });
 });
@@ -214,13 +214,13 @@ describe('worn tires on screen', () => {
       return count;
     };
     car.blowTire(1);
-    car.simulation.wheels[1]!.tire.shredded = 1;
+    car.simulation.wheels[1].tire.shredded = 1;
     for (let i = 0; i < 60; i++) car.update(1 / 60);
     // Standing still, it stays on.
     expect(shown()).toBe(4);
     car.reset({ speed: 20 });
     car.blowTire(1);
-    car.simulation.wheels[1]!.tire.shredded = 1;
+    car.simulation.wheels[1].tire.shredded = 1;
     for (let i = 0; i < 60; i++) car.update(1 / 60);
     expect(shown()).toBe(3);
     car.repairTires(1);
@@ -240,7 +240,7 @@ describe('what tires throw around', () => {
   };
   const loseOne = (car: Car): void => {
     car.blowTire(2);
-    car.simulation.wheels[2]!.tire.shredded = 1;
+    car.simulation.wheels[2].tire.shredded = 1;
   };
 
   it('is nothing for tires that roll on dry ground', () => {

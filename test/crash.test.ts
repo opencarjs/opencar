@@ -113,7 +113,7 @@ describe('crashes', () => {
     car.repair();
     expect(car.softBody!.maxDamage).toBe(0);
     expect([...car.softBody!.nodes]).toEqual([...car.softBody!.rest]);
-    expect(car.wheels[0]!.damage.length()).toBe(0);
+    expect(car.wheels[0].damage.length()).toBe(0);
   });
 
   it('bend the visible mesh, and a custom model too', () => {

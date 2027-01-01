@@ -15,6 +15,7 @@ export interface MeshWorldOptions {
 /**
  * Lets the car drive on and crash into any static three.js meshes. Triangles are
  * baked into a BVH in world space, so call {@link rebuild} after moving anything.
+ * Cars in the same scene are left out.
  */
 export class MeshWorld implements VehicleWorld {
   private triangles = new Float32Array(0);
@@ -41,7 +42,10 @@ export class MeshWorld implements VehicleWorld {
       instance = new Matrix4(),
       p = new Vector3();
     this.root.updateWorldMatrix(true, true);
-    this.root.traverse((mesh) => {
+    const visit = (mesh: Object3D): void => {
+      // Cars and what fell off them move about, so they are no ground.
+      if ('isOpenCar' in mesh) return;
+      for (const child of mesh.children) visit(child);
       if (!isMesh(mesh) || !filter(mesh)) return;
       const position = mesh.geometry.getAttribute('position');
       if (!position) return;
@@ -62,7 +66,8 @@ export class MeshWorld implements VehicleWorld {
           out.push(p.x, p.y, p.z);
         }
       }
-    });
+    };
+    visit(this.root);
     this.triangles = new Float32Array(out);
     this.owners = owners;
     this.bvh = new TriangleBvh(this.triangles);

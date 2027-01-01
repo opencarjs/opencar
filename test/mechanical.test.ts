@@ -280,7 +280,7 @@ it('recover leaves damage, leaks and heat as they were', () => {
   expect(car.fluids.coolant).toBeLessThan(coolant);
   expect(car.drivetrain.rpm).toBe(0);
   expect(car.temperatures.engine).toBeGreaterThan(130);
-  expect(car.temperatures.brakeLines[0]!).toBeGreaterThan(110);
+  expect(car.temperatures.brakeLines[0]).toBeGreaterThan(110);
 });
 
 it('a broken listener does not keep fluids from being filled up', () => {

@@ -51,7 +51,7 @@ describe('handling', () => {
     run(car, 1.5);
     expect(car.body.angularVelocity.y).toBeLessThan(-0.1);
     expect(car.body.position.x).toBeLessThan(-1);
-    expect(car.wheels[0]!.load).toBeGreaterThan(car.wheels[1]!.load * 1.3);
+    expect(car.wheels[0].load).toBeGreaterThan(car.wheels[1].load * 1.3);
   });
 
   it('loses cornering grip on ice', () => {

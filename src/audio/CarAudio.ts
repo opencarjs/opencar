@@ -81,7 +81,7 @@ export class CarAudio extends Group {
       outputChannelCount: [2, 1, 1],
     });
     this.node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
-      if (data !== NEEDS_BYTES || this.sendBytes) return;
+      if (data !== NEEDS_BYTES || this.sendBytes || this.disposed) return;
       this.sendBytes = true;
       this.key = '';
       this.configure(simulation.config);
@@ -122,7 +122,11 @@ export class CarAudio extends Group {
     this.configure(simulation.config);
   }
 
+  /** Whether `dispose` was called. */
+  disposed = false;
+
   private send(message: SoundMessage, transfer: Transferable[] = []): void {
+    if (this.disposed) return;
     this.node.port.postMessage(message, transfer);
   }
 
@@ -183,14 +187,16 @@ export class CarAudio extends Group {
   /** Call once per rendered frame. */
   update(dt: number): void {
     this.crash *= Math.exp(-dt / 0.18);
-    if (this.listener.context.state !== 'running') return;
+    if (this.disposed || this.listener.context.state !== 'running') return;
     this.interval += (clamp(dt, 0.001, 0.1) - this.interval) * 0.2;
     this.send({ type: 'state', state: describeSound(this.simulation, this.interval) });
   }
 
   override dispose(): void {
+    if (this.disposed) return;
     for (const stop of this.unsubscribe) stop();
     this.send({ type: 'stop' });
+    this.disposed = true;
     this.node.disconnect();
     for (const source of this.sources) source.disconnect();
     this.removeFromParent();

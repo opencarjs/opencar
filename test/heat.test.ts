@@ -41,9 +41,9 @@ describe('brakes', () => {
   it('cool down again, faster when moving', () => {
     const cool = (speed: number): number => {
       const car = simulate({}, { speed });
-      car.wheels[0]!.brakeTemperature = 500;
+      car.wheels[0].brakeTemperature = 500;
       run(car, 5);
-      return car.wheels[0]!.brakeTemperature;
+      return car.wheels[0].brakeTemperature;
     };
     expect(cool(30)).toBeLessThan(cool(0));
     expect(cool(0)).toBeLessThan(500);
@@ -70,9 +70,9 @@ describe('tires', () => {
     });
     Object.assign(car.input, { throttle: 1, brake: 0.3 });
     run(car, 5);
-    expect(car.wheels[2]!.tire.temperature).toBeGreaterThan(car.wheels[0]!.tire.temperature + 5);
-    expect(car.wheels[2]!.tire.wear).toBeGreaterThan(0);
-    expect(car.wheels[0]!.tire.wear).toBe(0);
+    expect(car.wheels[2].tire.temperature).toBeGreaterThan(car.wheels[0].tire.temperature + 5);
+    expect(car.wheels[2].tire.wear).toBeGreaterThan(0);
+    expect(car.wheels[0].tire.wear).toBe(0);
   });
 });
 
@@ -179,13 +179,13 @@ describe('brake fluid', () => {
     const car = simulate({}, { speed: 40 });
     car.input.brake = 1;
     run(car, 4);
-    const [disc, line] = [car.temperatures.brakes[0]!, car.temperatures.brakeLines[0]!];
+    const [disc, line] = [car.temperatures.brakes[0], car.temperatures.brakeLines[0]];
     expect(disc).toBeGreaterThan(80);
     expect(line).toBeGreaterThan(22);
     expect(line).toBeLessThan(30);
     car.input.brake = 0;
     run(car, 30);
-    expect(car.temperatures.brakeLines[0]!).toBeGreaterThan(line);
+    expect(car.temperatures.brakeLines[0]).toBeGreaterThan(line);
   });
 
   it('boils, which leaves little of the pedal, unless fade is off', () => {
@@ -201,7 +201,7 @@ describe('brake fluid', () => {
       for (const w of car.wheels) w.brakeLineTemperature = temperature;
       car.input.handbrake = 1;
       run(car, 0.05);
-      return car.wheels[2]!.brakeTorque;
+      return car.wheels[2].brakeTorque;
     };
     expect(torque(300)).toBeGreaterThan(1000);
     expect(torque(300)).toBeCloseTo(torque(22), 3);

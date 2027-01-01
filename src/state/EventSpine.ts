@@ -1,5 +1,7 @@
 import { asFields, misfit, type Saved, type SavedFields } from '../physics/snapshot.js';
 import {
+  attitudeMachine,
+  bodyPartMachine,
   type CarCommand,
   type CarState,
   clutchMachine,
@@ -37,6 +39,38 @@ function alike(value: unknown, like: unknown): boolean {
     );
   return typeof value === typeof like && !Number.isNaN(value);
 }
+
+const isOneOf =
+  (names: readonly unknown[]) =>
+  (value: unknown): boolean =>
+    names.includes(value);
+const all =
+  (check: (value: unknown) => boolean) =>
+  (values: unknown): boolean =>
+    Object.values(values as object).every(check);
+const anything = (): boolean => true;
+/** What each part of the state may be, for states that come from outside. */
+const KNOWN: Readonly<Record<Exclude<keyof CarState, 'parts'>, (value: unknown) => boolean>> = {
+  engine: isOneOf(['running', 'stalled']),
+  engineCondition: isOneOf(engineMachine.states),
+  clutchCondition: isOneOf(clutchMachine.states),
+  fuelLevel: isOneOf(fuelMachine.states),
+  attitude: isOneOf(attitudeMachine.states),
+  tires: all(isOneOf(tireMachine.states)),
+  body: all(isOneOf(bodyPartMachine.states)),
+  brokenDifferentials: all(isOneOf(differentialNames)),
+  brokenGears: all(Number.isInteger),
+  baldTires: all(isOneOf([0, 1, 2, 3])),
+  gear: Number.isInteger,
+  lights: (value) =>
+    Object.entries(lightMachines).every(([name, machine]) =>
+      isOneOf(machine.states)((value as Record<string, unknown>)[name]),
+    ),
+  lamps: anything,
+  leaks: anything,
+  draft: anything,
+  wind: anything,
+};
 
 /** What an event means for the state. Pure, and the only place that knows. */
 function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
@@ -189,7 +223,7 @@ export class EventSpine {
       next: Record<string, unknown> = {};
     for (const [key, like] of known) {
       const value = rest[key];
-      if (!alike(value, like)) throw misfit(`${where}.${key}`);
+      if (!alike(value, like) || !KNOWN[key as keyof typeof KNOWN]?.(value)) throw misfit(`${where}.${key}`);
       next[key] = structuredClone(value);
     }
     const saves = asFields(parts, `${where}.parts`);

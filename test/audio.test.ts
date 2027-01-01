@@ -240,7 +240,7 @@ describe('tires and indicators', () => {
     const car = simulate({}, { speed: 20 });
     expect(describeSound(car, 1 / 60).thump).toEqual([0, 0, 0, 0]);
     run(car, 0.5);
-    car.wheels[2]!.tire.flatSpots.grind(0, 0.002);
+    car.wheels[2].tire.flatSpots.grind(0, 0.002);
     const { thump, wheelRate } = describeSound(car, 1 / 60);
     expect(thump.map((t) => t > 0)).toEqual([false, false, true, false]);
     expect(listen(nothing, { thump, wheelRate })).toBeGreaterThan(

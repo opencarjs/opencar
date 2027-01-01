@@ -188,7 +188,7 @@ describe('custom brake discs', () => {
   it('glow one by one, in every material that can', () => {
     const shared = [new MeshBasicMaterial(), new MeshPhongMaterial({ color: '#888888' }), new MeshStandardMaterial()];
     const { car, discs } = withDiscs(shared);
-    car.simulation.wheels[1]!.brakeTemperature = 850;
+    car.simulation.wheels[1].brakeTemperature = 850;
     car.view.update();
     const glow = discs.map(({ material }) =>
       (material as Material[]).map((m) => (m as Partial<MeshPhongMaterial>).emissiveIntensity ?? 'none'),
@@ -201,11 +201,11 @@ describe('custom brake discs', () => {
   it('get their own materials back unchanged', () => {
     const material = new MeshStandardMaterial({ color: '#888888' }),
       { car, discs } = withDiscs(material);
-    car.simulation.wheels[0]!.brakeTemperature = 850;
+    car.simulation.wheels[0].brakeTemperature = 850;
     car.view.update();
     // A new look rebuilds the view around the same model.
     car.configure({ visuals: { rim: '#112233' } });
-    car.simulation.wheels[0]!.brakeTemperature = 20;
+    car.simulation.wheels[0].brakeTemperature = 20;
     car.view.update();
     expect((discs[0].material as MeshStandardMaterial).color.getHexString()).toBe('888888');
     car.dispose();

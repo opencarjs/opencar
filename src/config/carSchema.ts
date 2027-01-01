@@ -604,7 +604,6 @@ export const carSchema = object({
     rate: num(1, { min: 0, max: 1000 }),
   }),
 
-  /** Damage to engine, gearbox and fluids. All of it is off until you turn it on. Can be changed while driving. */
   /** Pieces of the body that break. It bends either way, see `softBody`. */
   bodyDamage: object({
     /** Bumpers and mirrors come off in hard hits. */
@@ -615,6 +614,7 @@ export const carSchema = object({
     toughness: num(1, { min: 0.01, max: 100 }),
   }),
 
+  /** Damage to engine, gearbox and fluids. All of it is off until you turn it on. Can be changed while driving. */
   mechanicalDamage: object({
     /** Hard hits make fluids leak: coolant at the nose, oils under the car, brake fluid at the wheels, fuel at the tank. */
     leaks: bool(false),

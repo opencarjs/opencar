@@ -116,7 +116,7 @@ describe('save and load', () => {
     car.load(fresh);
     expect(heard).toEqual(['load']);
     expect(tires).toBe('intact intact intact intact');
-    expect(car.wheels[0]!.tire.pressure).toBe(1);
+    expect(car.wheels[0].tire.pressure).toBe(1);
   });
 
   it('changes nothing if the save does not fit', () => {
@@ -175,7 +175,7 @@ describe('save and load', () => {
     const save = car.save(),
       whole = shape();
     car.blowTire(0);
-    car.simulation.wheels[1]!.tire.flatSpots.grind(0, 0.01);
+    car.simulation.wheels[1].tire.flatSpots.grind(0, 0.01);
     for (let i = 0; i < 1800; i++) {
       car.input.throttle = 0.5;
       car.update(1 / 60);

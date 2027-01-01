@@ -46,7 +46,11 @@ const IDENTITY = new Matrix4(),
 const looks = (c: CarConfig): string =>
   JSON.stringify([
     { ...c.visuals, headlights: null },
-    c.chassis,
+    (['width', 'height', 'length', 'groundClearance', 'wheelbase', 'trackFront', 'trackRear'] as const).map(
+      (size) => c.chassis[size],
+    ),
+    c.tires.front.wear.baldAt,
+    c.tires.rear.wear.baldAt,
     c.tires.front.radius,
     c.tires.front.width,
     c.tires.front.rimRadius,
@@ -73,6 +77,10 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
   audio: CarAudio | null = null;
   private readonly model: CarModel | undefined;
   private audioRequest: Promise<CarAudio> | null = null;
+  /** Takes the sound back that is on or on its way. */
+  private silence: (() => void) | null = null;
+  /** Lets `MeshWorld` leave cars out of the ground. */
+  readonly isOpenCar = true;
   private readonly lifetime = new AbortController();
   private underTransform = false;
 
@@ -159,6 +167,8 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
 
   /** Shows and sounds what the physics did. `update` and {@link CarGroup} call this for you. */
   render(dt: number): void {
+    // A listener may have disposed the car during the step before.
+    if (this.disposed) return;
     this.syncPose();
     this.view.update();
     this.audio?.update(dt);
@@ -188,6 +198,7 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     const before = this.config,
       next = extendCarConfig(before, ...changes);
     this.simulation.configure(next);
+    if (this.disposed) return;
     if (looks(before) !== looks(next)) {
       this.view.dispose();
       this.view.removeFromParent();
@@ -203,24 +214,39 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
    * disposed while loading.
    */
   enableAudio(listener: AudioListener, options?: CarAudioOptions): Promise<CarAudio> {
-    this.audioRequest ??= CarAudio.create(this.simulation, listener, {
-      ...options,
-      signal: eitherSignal(this.lifetime.signal, options?.signal),
-    }).then(
-      (audio) => {
-        // Disposed in the moment between building and arriving here.
-        if (this.lifetime.signal.aborted) audio.dispose();
-        throwIfAborted(this.lifetime.signal);
+    if (this.disposed) return Promise.reject(new DOMException('This car was disposed', 'AbortError'));
+    // Somebody may have disposed it directly.
+    if (this.audio?.disposed) this.disableAudio();
+    if (!this.audioRequest) {
+      const off = new AbortController(),
+        signal = eitherSignal(eitherSignal(this.lifetime.signal, off.signal), options?.signal);
+      const request = CarAudio.create(this.simulation, listener, { ...options, signal }).then((audio) => {
+        // Turned off in the moment between building and arriving here.
+        if (signal.aborted) audio.dispose();
+        throwIfAborted(signal);
         this.add((this.audio = audio));
         return audio;
-      },
-      (error: unknown) => {
-        this.audioRequest = null;
-        throw error;
-      },
-    );
+      });
+      const forget = (): void => {
+        if (this.audioRequest === request) this.audioRequest = null;
+      };
+      // At once, so that sound can be asked for again before this one has wound down.
+      signal.addEventListener('abort', forget);
+      request.catch(forget);
+      this.audioRequest = request;
+      this.silence = () => off.abort();
+    }
     if (listener.context.state === 'suspended') void listener.context.resume();
     return this.audioRequest;
+  }
+
+  /** Turns sound off and frees it, also while it is still loading. `enableAudio` brings it back. */
+  disableAudio(): void {
+    this.silence?.();
+    this.silence = null;
+    this.audioRequest = null;
+    this.audio?.dispose();
+    this.audio = null;
   }
 
   shiftUp(): void {
@@ -337,12 +363,20 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.simulation.repair();
   }
 
-  /** Frees GPU and audio resources and leaves the scene. */
+  /** Whether `dispose` was called. */
+  get disposed(): boolean {
+    return this.lifetime.signal.aborted;
+  }
+
+  /**
+   * Frees GPU and audio resources and leaves the scene. Your own model is handed back as it came. Take the car out
+   * of its `CarGroup` as well. It cannot be used any more after this.
+   */
   override dispose(): void {
+    if (this.disposed) return;
     this.lifetime.abort();
     this.view.dispose();
-    this.audio?.dispose();
-    this.audio = null;
+    this.disableAudio();
     this.removeFromParent();
   }
 }
