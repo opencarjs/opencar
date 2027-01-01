@@ -86,13 +86,13 @@ const TIMES = {
     sun: new Vector3(-31, 10.5, 33),
   },
   night: {
-    horizon: '#1d2b44',
-    sky: 0.24,
-    light: 0.5,
+    horizon: '#263a5c',
+    sky: 0.5,
+    light: 1.1,
     color: '#a9c4ff',
-    shine: 0.12,
+    shine: 0.26,
     road: 0.6,
-    hills: '#0d0d0d',
+    hills: '#1a1f2b',
     sun: new Vector3(-22, 38, 19),
   },
 } as const satisfies Record<TimeOfDay, object>;
