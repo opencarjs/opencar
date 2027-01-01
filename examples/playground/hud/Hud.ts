@@ -11,6 +11,8 @@ import { Telemetry } from './Telemetry.js';
 export class Hud {
   readonly telemetry = new Telemetry();
   units: Units = 'km/h';
+  /** Turn this off on other tracks, which have no map and no lap times. */
+  onCircuit = true;
   private readonly dial = new Dial();
   private readonly map: RoundMap;
   readonly laps: Laps;
@@ -37,9 +39,9 @@ export class Hud {
 
   update(car: Car, dt: number, others: readonly Car[] = []): void {
     this.dial.update(car, this.units);
-    this.map.update(car, others);
+    this.map.update(car, others, this.onCircuit);
     this.telemetry.update(car, dt);
-    const finished = this.laps.update(car, dt);
+    const finished = this.onCircuit ? this.laps.update(car, dt) : null;
     if (finished) this.say(finished);
     // Whoever gets this fast has found the pedals.
     if (Math.abs(car.speed) > 12) this.help.classList.add('done');

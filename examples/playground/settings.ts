@@ -50,6 +50,8 @@ export interface Game {
   reset(): void;
   /** Puts the car among the ramps and the strips of ice and gravel. */
   visitInfield(): void;
+  /** Drives on a track from a file, or on ours again. */
+  useTrack(file: File | null): void;
   recover(): void;
   /** Throws the car into an accident and closes the menu to watch it. */
   stunt(kind: Stunt): void;
@@ -69,6 +71,17 @@ function controlsTable(): HTMLElement {
     ...BINDINGS.map((b) => line('td', b.name, b.keys, b.pad)),
   );
   return table;
+}
+
+function pickTrack(game: Game): void {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.glb';
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (file) game.useTrack(file);
+  });
+  input.click();
 }
 
 /** Everything the menu offers. Each change goes through `car.configure`, the same call a game would use. */
@@ -163,6 +176,8 @@ export function createTabs(game: Game): readonly Tab[] {
     })),
     { kind: 'action', label: 'Back to the start line', run: () => game.reset() },
     { kind: 'action', label: 'Go to the infield', run: () => game.visitInfield() },
+    { kind: 'action', label: 'Drive on your own track (.glb)', run: () => pickTrack(game) },
+    { kind: 'action', label: 'Back to our track', run: () => game.useTrack(null) },
   ];
 
   return [
