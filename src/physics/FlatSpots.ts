@@ -1,5 +1,7 @@
 /** A tire keeps this many flat faces. Another one takes the place of the shallowest. */
 const MOST = 12;
+/** As a share of the radius. Also holds if the tire is made smaller later. */
+const DEEPEST = 0.2;
 const TURN = Math.PI * 2;
 /** Shortest way between two angles. */
 const apart = (a: number, b: number): number => {
@@ -26,7 +28,7 @@ export class FlatSpots {
     const radius = this.spots.length > 0 ? this.radius() : 0;
     for (const { angle, depth } of this.spots) {
       const cos = Math.cos(apart(rotation, angle));
-      if (cos > 0) missing = Math.max(missing, radius - (radius - depth) / cos);
+      if (cos > 0) missing = Math.max(missing, radius - (radius - Math.min(depth, radius * DEEPEST)) / cos);
     }
     return missing;
   }
@@ -43,7 +45,7 @@ export class FlatSpots {
       if (this.spots.length === MOST) this.spots.sort((a, b) => b.depth - a.depth).pop();
       this.spots.push(spot);
     }
-    spot.depth = Math.min(spot.depth + amount, this.radius() * 0.2);
+    spot.depth = Math.min(spot.depth + amount, this.radius() * DEEPEST);
     this.depth = Math.max(this.depth, spot.depth);
   }
 }

@@ -12,7 +12,16 @@ import {
 } from 'three';
 
 import { resolveCarConfig } from '../src/config/index.js';
-import { activeAero, Car, createMachine, definePart, FlatWorld, MeshWorld, popUpLights } from '../src/index.js';
+import {
+  activeAero,
+  Car,
+  type CarPart,
+  createMachine,
+  definePart,
+  FlatWorld,
+  MeshWorld,
+  popUpLights,
+} from '../src/index.js';
 import { CarSimulation } from '../src/physics/CarSimulation.js';
 
 const drive = (car: { update(dt: number): void }, seconds: number): void => {
@@ -83,6 +92,69 @@ describe('custom parts', () => {
     expect(b.state.getState().parts.wing).toBe('stowed');
   });
 
+  it('may be named like a built-in object member', () => {
+    const part = definePart({ name: 'constructor', machine: createMachine('a', { a: { go: 'b' }, b: { back: 'a' } }) });
+    const car = new Car({}, { parts: [part] });
+    expect(car.send('constructor.go')).toBe(true);
+  });
+
+  it('need a machine that can break to have a breakage', () => {
+    const breakage = { position: [0, 0, 0], radius: 1, speed: 1 } as const;
+    expect(() => new Car({}, { parts: [definePart({ name: 'x', breakage })] })).toThrow('"break"');
+    const machine = createMachine('a', { a: { go: 'b' }, b: { back: 'a' } });
+    expect(() => new Car({}, { parts: [definePart({ name: 'x', machine, breakage })] })).toThrow('"break"');
+  });
+
+  it('break and mend even if a listener throws', () => {
+    const wall = new Mesh(new BoxGeometry(20, 3, 1));
+    wall.position.set(0, 1.5, -12);
+    const car = new Car({}, { parts: [activeAero()], world: withObstacle(wall) });
+    const fail = (): never => {
+      throw new Error('broken listener');
+    };
+    car.on('collision', fail);
+    car.on('repair', fail);
+    try {
+      car.reset({ speed: -14 });
+    } catch {
+      // Resetting repairs too.
+    }
+    for (let i = 0; i < 90; i++)
+      try {
+        car.update(1 / 60);
+      } catch {
+        // The crash goes on.
+      }
+    expect(car.state.getState().parts.wing).toBe('broken');
+    expect(() => car.repair()).toThrow('broken listener');
+    expect(car.state.getState().parts.wing).toBe('stowed');
+  });
+
+  it('draw a copy of your own models on each car', () => {
+    const wing = new Group().add(new Mesh(new BoxGeometry())),
+      flap = new Group(),
+      lamp = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+    wing.name = 'my wing';
+    flap.name = 'my flap';
+    flap.add(lamp);
+    const model = { object: flap, lamp };
+    const parts = [activeAero({ object: wing }), ...popUpLights({ models: [model, model] })] as const;
+    const cars = [new Car({}, { parts }), new Car({}, { parts })];
+    for (const car of cars) {
+      drive(car, 1);
+      const names: string[] = [];
+      let lit = 0;
+      car.traverse((o) => {
+        if (o.name.startsWith('my')) names.push(o.name);
+        if (o.parent?.name === 'my flap' && o instanceof Mesh)
+          lit += (o as Mesh<BoxGeometry, MeshStandardMaterial>).material.emissive.r;
+      });
+      expect(names.sort()).toEqual(['my flap', 'my flap', 'my wing']);
+      expect(lit).toBeGreaterThan(0);
+    }
+    expect(wing.parent).toBeNull();
+  });
+
   it('cannot take a name that is in use', () => {
     const named = (name: string) => definePart({ name, machine: createMachine('a', { a: { b: 'a' } }) });
     expect(() => new Car({}, { parts: [named('headlights')] })).toThrow('headlights');
@@ -136,6 +208,44 @@ describe('active aero', () => {
     };
     expect(crash(-14)).toBe('broken');
     expect(crash(14)).not.toBe('broken');
+  });
+});
+
+it('breaks parts where they really are on a much longer car', () => {
+  const wall = new Mesh(new BoxGeometry(20, 3, 1));
+  wall.position.set(0, 1.5, -14);
+  const car = new Car({ chassis: { length: 8, wheelbase: 5 } }, { parts: [activeAero()], world: withObstacle(wall) });
+  car.reset({ speed: -14 });
+  drive(car, 1.5);
+  expect(car.state.getState().parts.wing).toBe('broken');
+});
+
+describe('lamps of the built-in car', () => {
+  const meshes = (car: Car<readonly CarPart[]>, name: string): Mesh<BoxGeometry, MeshStandardMaterial>[] => {
+    const found: Mesh<BoxGeometry, MeshStandardMaterial>[] = [];
+    car.traverse((o) => {
+      if (o.name === name) found.push(o as Mesh<BoxGeometry, MeshStandardMaterial>);
+    });
+    return found;
+  };
+
+  it('light the third brake light for the brakes only', () => {
+    const car = new Car();
+    const glowing = (): number => meshes(car, 'brake').filter((m) => m.material.emissive.r > 0).length;
+    drive(car, 0.1);
+    expect(meshes(car, 'brake')).toHaveLength(3);
+    expect(glowing()).toBe(2);
+    car.reset({ speed: 20 });
+    car.input.brake = 1;
+    drive(car, 0.1);
+    expect(glowing()).toBe(3);
+  });
+
+  it('leave room for any lamp a part brings along', () => {
+    const part = definePart({ name: 'lamps', replaces: ['left', 'brake', 'rearFog'] });
+    const car = new Car({}, { parts: [part] });
+    for (const name of ['left', 'brake', 'rearFog']) expect(meshes(car, name)).toEqual([]);
+    expect(meshes(car, 'right').length).toBeGreaterThan(1);
   });
 });
 

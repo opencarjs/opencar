@@ -384,6 +384,9 @@ export function createBodyModel(
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
   };
+  const lamp = (geometry: BufferGeometry, name: LampName, material: Material = lamps[name]): void => {
+    if (!without.has(name)) add(geometry, material, name);
+  };
   const skin = shell(shape);
   add(skin.paint, m.paint, 'paint');
   add(skin.glass, m.glass, 'glass');
@@ -405,14 +408,13 @@ export function createBodyModel(
       [v0, v1]: readonly [number, number],
       columns: number,
     ): void =>
-      add(
+      lamp(
         project.panel('front', (u, v) => headlamp(lerp(u0, u1, u), lerp(v0, v1, v)), columns, 5, 0.011),
-        lamps[name],
         name,
       );
     add(project.panel('front', headlamp, 30, 8, 0.008), m.trim, 'headlamp housing');
-    if (!without.has('highBeam')) unit('highBeam', [0.04, 0.34], [0.36, 0.92], 12);
-    if (!without.has('lowBeam')) unit('lowBeam', [0.38, 0.76], [0.36, 0.92], 14);
+    unit('highBeam', [0.04, 0.34], [0.36, 0.92], 12);
+    unit('lowBeam', [0.38, 0.76], [0.36, 0.92], 14);
     unit(indicator, [0.8, 0.97], [0.36, 0.92], 8);
     unit('drl', [0.03, 0.97], [0.08, 0.26], 30);
     add(
@@ -426,19 +428,17 @@ export function createBodyModel(
       m.trim,
       'intake',
     );
-    add(
+    lamp(
       project.panel('front', (u, v) => [side * W * lerp(0.5, 0.61, u), y(lerp(0.178, 0.206, v))], 8, 4, 0.014),
-      lamps.frontFog,
       'frontFog',
     );
-    add(
+    lamp(
       project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009),
-      lamps.reverse,
       'reverse',
     );
     // The tail light runs across the whole car: its outer parts brighten for the brakes and end in the indicators.
     const rear = (name: LampName, from: number, to: number): void =>
-      add(
+      lamp(
         project.panel(
           'rear',
           (u, v) => {
@@ -449,7 +449,6 @@ export function createBodyModel(
           4,
           0.008,
         ),
-        lamps[name],
         name,
       );
     rear('tail', 0, 0.34);
@@ -489,7 +488,7 @@ export function createBodyModel(
     add(mirror, m.paint, 'mirror');
     const repeater = new SphereGeometry(1, 12, 8);
     repeater.scale(0.05, 0.009, 0.03).translate(side * (W * 0.965 + 0.048), y(0.662), L * 0.25);
-    add(repeater, lamps[indicator], indicator);
+    lamp(repeater, indicator);
     for (const offset of [0.46, 0.57])
       add(
         new CylinderGeometry(0.036, 0.036, 0.12, 24, 1, true)
@@ -571,14 +570,13 @@ export function createBodyModel(
     'grille',
   );
   // A third brake light at the top of the rear window, and the rear fog lamp low in the middle.
-  add(
+  lamp(
     project.panel('rear', (u, v) => [W * lerp(-0.17, 0.17, u), y(lerp(0.938, 0.95, v))], 12, 2, 0.01),
-    lamps.brake,
     'brake',
+    lamps.thirdBrake,
   );
-  add(
+  lamp(
     project.panel('rear', (u, v) => [W * lerp(-0.07, 0.07, u), y(lerp(0.262, 0.298, v))], 6, 4, 0.016),
-    lamps.rearFog,
     'rearFog',
   );
   add(

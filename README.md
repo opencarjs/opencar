@@ -151,7 +151,7 @@ Small state machines decide what each command does. `send` is fully typed, and r
 ```ts
 car.send('headlights.toggle'); // also next, off, low, high, highBeam
 car.send('indicators.left'); // also right, hazard, off. The same side again turns it off
-car.send('frontFog.toggle'); // and rearFog
+car.send('frontFog.toggle'); // also rearFog and rainLight
 ```
 
 Brake, reverse and daytime running lights work by themselves. Indicators blink, and cancel after the turn. Everything that happens goes through one place, which updates the state first and then calls listeners in order:
@@ -161,6 +161,8 @@ car.on('blowout', ({ wheel, cause }) => console.log(wheel, cause));
 car.onAny(({ name, event }) => log.push(name, event)); // for logs, replays and networking
 ```
 
+The rain light flashes like on a race car and does not need the headlights. With `lights.rainLight.automatic: true` it also comes on by itself on ground named `wet`.
+
 Headlights are three real spotlights per car. For traffic, set `lights.beams.enabled: false`: the lamps still glow.
 
 ## Tire damage
@@ -168,7 +170,7 @@ Headlights are three real spotlights per car. For traffic, set `lights.beams.ena
 - **Flat spots:** a wheel that slides while locked grinds one spot flat. The tire then shakes and thumps with every turn. ABS prevents most of it.
 - **Blowouts:** from overheating, hitting a kerb fast, wearing through, or `car.blowTire(0)`. The car sinks onto the rim and pulls to that side.
 
-`car.repair()` fits new tires. Limits are in `tires.front.flatSpots` and `tires.front.blowout`. Set `blowout.enabled: false` if your game should not have them.
+`car.repair()` fits new tires. Limits are in `tires.front.flatSpots` and `tires.front.blowout`. Set `blowout.enabled: false` for both axles if tires should only burst when you call `blowTire`.
 
 ## Parts and scripts
 

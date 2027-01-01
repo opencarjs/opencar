@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
-import type { CarPart, PartInstance } from '../parts/part.js';
+import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
 import type { CarCommand, CarState } from '../state/carState.js';
 import type {
   AnyCarEventListener,
@@ -131,7 +131,11 @@ export class CarSimulation {
     this.wheels = ([0, 1, 2, 3] as const).map((i) => new Wheel(i, config));
     this.drivetrain = new Drivetrain(config, this.events);
     if (config.visuals.headlights) this.send('headlights.low');
-    for (const { name, machine } of parts) if (machine) this.events.addPart(name, machine);
+    for (const { name, machine, breakage } of parts) {
+      if (breakage && !machine?.events.includes('break'))
+        throw new Error(`The part "${name}" has a breakage, but no machine that knows the event "break"`);
+      if (machine) this.events.addPart(name, machine);
+    }
     this.parts = [];
     this.configure(config);
     this.reset();
@@ -172,7 +176,7 @@ export class CarSimulation {
         d.machine &&
         d.breakage &&
         speed >= d.breakage.speed &&
-        at.distanceTo(this.tmp.c.set(...d.breakage.position)) <= d.breakage.radius
+        at.distanceTo(this.tmp.c.set(...breakagePoint(d.breakage, this.config))) <= d.breakage.radius
       )
         this.events.send(`${d.name}.break`);
   }
@@ -264,8 +268,11 @@ export class CarSimulation {
       w.damage.set(0, 0, 0);
       w.tire.repair();
     }
-    this.events.emit('repair', {});
-    for (const { definition: d } of this.parts) if (d.machine) this.events.send(`${d.name}.repair`);
+    try {
+      this.events.emit('repair', {});
+    } finally {
+      for (const { definition: d } of this.parts) if (d.machine) this.events.send(`${d.name}.repair`);
+    }
   }
 
   /** Advances by a variable frame time using fixed steps, then interpolates the render pose. */
@@ -331,8 +338,12 @@ export class CarSimulation {
     const event = this.softBody?.describeImpact();
     if (event) {
       this.bendSuspension();
-      this.events.emit('collision', event);
-      this.breakParts(event);
+      // Even if a listener throws.
+      try {
+        this.events.emit('collision', event);
+      } finally {
+        this.breakParts(event);
+      }
     }
   }
 
@@ -556,7 +567,16 @@ export class CarSimulation {
   private updateState(brake: number, dt: number): void {
     const { drivetrain, body, events } = this;
     events.store.setState({ gear: drivetrain.gear, engine: drivetrain.ignition ? 'running' : 'stalled' });
-    this.lights.update(this.config, { brake, steer: this.input.steer, yawRate: body.angularVelocity.dot(this.up) }, dt);
+    this.lights.update(
+      this.config,
+      {
+        brake,
+        steer: this.input.steer,
+        yawRate: body.angularVelocity.dot(this.up),
+        wet: this.wheels.some((w) => w.grounded && w.surfaceName === 'wet'),
+      },
+      dt,
+    );
   }
 
   private applyBodyForces(): void {

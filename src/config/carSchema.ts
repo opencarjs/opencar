@@ -540,6 +540,12 @@ export const carSchema = object({
       /** Turns them off after the car has turned this far and the steering is straight again. 0 disables it. */
       selfCancelAngle: num(35, { min: 0, max: 360, unit: 'deg' }),
     }),
+    rainLight: object({
+      /** Flashes per minute. */
+      rate: num(240, { min: 20, max: 600, unit: '1/min' }),
+      /** Also comes on by itself on ground named `wet`, and stays on for a few seconds after. */
+      automatic: bool(false),
+    }),
     /** Real light on the road, from spotlights without shadows. */
     beams: object({
       /** Each car with beams costs three lights. Turn this off for traffic: its lamps still glow. */

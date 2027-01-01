@@ -2,7 +2,7 @@ import type { Material, Mesh } from 'three';
 import { Color, Group, type Object3D, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
-import type { PartView } from '../parts/part.js';
+import { breakagePoint, type PartView } from '../parts/part.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
@@ -100,7 +100,7 @@ export class CarView extends Group {
         { breakage } = definition;
       holder.add(view.object);
       this.add(holder);
-      this.parts.push({ view, holder, place: breakage ? new Vector3(...breakage.position) : null });
+      this.parts.push({ view, holder, place: breakage ? new Vector3(...breakagePoint(breakage, config)) : null });
       if (view.lamps)
         this.glass.push(
           ...this.adoptLamps(view.lamps, view.headlamp === undefined ? undefined : simulation.headlamps[view.headlamp]),

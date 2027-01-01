@@ -1,6 +1,6 @@
 import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, type Object3D, Shape, Vector3 } from 'three';
 
-import type { Vec3 } from '../config/index.js';
+import type { CarConfig, Vec3 } from '../config/index.js';
 import { clamp, DEG } from '../physics/math.js';
 import { createMachine } from '../state/machine.js';
 import { BodyShape } from '../view/bodyModel.js';
@@ -28,7 +28,7 @@ export interface ActiveAeroOptions {
   readonly automatic?: boolean;
   /** Where it pivots, in the car's frame. Needed with your own body model. Defaults to the tail of the built-in one. */
   readonly position?: Vec3;
-  /** Your own wing, centred on its pivot. */
+  /** Your own wing, centred on its pivot. Each car gets a copy. */
   readonly object?: Object3D;
 }
 
@@ -55,20 +55,21 @@ export function activeAero({
   'stowed' | 'raised' | 'braking' | 'broken',
   'raise' | 'stow' | 'brake' | 'break' | 'repair'
 > {
+  const place = (config: CarConfig): Vec3 => {
+    if (position) return position;
+    const shape = new BodyShape(config);
+    return [0, shape.section(-0.86).at(-1)![1] + 0.012, -0.86 * shape.length];
+  };
   return definePart({
     name: 'wing',
     machine: wing,
-    breakage: { position: position ?? [0, 0.95, -1.9], radius: 1, speed: breakSpeed },
+    breakage: { position: place, radius: 1, speed: breakSpeed },
     create(context) {
       const { simulation } = context,
         pose: { -readonly [K in keyof typeof POSES.stowed]: number } = { ...POSES.stowed },
         force = new Vector3(),
         at = new Vector3();
-      const pivot = perConfig(simulation, (): Vec3 => {
-        if (position) return position;
-        const shape = new BodyShape(simulation.config);
-        return [0, shape.section(-0.86).at(-1)![1] + 0.012, -0.86 * shape.length];
-      });
+      const pivot = perConfig(simulation, () => place(simulation.config));
       return {
         step(dt) {
           const speed = simulation.forwardSpeed;
@@ -90,7 +91,8 @@ export function activeAero({
         view() {
           const own = object ? null : buildWing(simulation.config.chassis.width, simulation.config.visuals.trim);
           const root = new Group(),
-            blade = object ?? own!.blade,
+            // A copy, because several cars may share this definition.
+            blade = object?.clone() ?? own!.blade,
             [x, y, z] = pivot();
           root.add(blade);
           if (own) root.add(own.struts);

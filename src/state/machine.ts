@@ -29,6 +29,6 @@ export function createMachine<const T extends Table<T>>(
   return {
     initial,
     events: [...new Set(Object.values<object>(rows).flatMap((row) => Object.keys(row)))] as E[],
-    next: (state, event) => rows[state][event] ?? state,
+    next: (state, event) => (Object.hasOwn(rows[state], event) ? rows[state][event]! : state),
   };
 }

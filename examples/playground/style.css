@@ -187,7 +187,7 @@ body.showroom #dial {
 #dial .high {
   color: #5aa2ff;
 }
-#dial :is(.rearFog, .tire) {
+#dial :is(.rearFog, .rain, .tire) {
   color: #ffc43d;
 }
 #dial.burst .tire {

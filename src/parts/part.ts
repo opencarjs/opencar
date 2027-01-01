@@ -1,6 +1,6 @@
 import type { Object3D, Vector3 } from 'three';
 
-import type { Vec3 } from '../config/index.js';
+import type { CarConfig, Vec3 } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import type { LampName } from '../state/carState.js';
 import type { Machine } from '../state/machine.js';
@@ -8,13 +8,16 @@ import type { LampMeshes } from '../view/lamps.js';
 
 /** When a hit breaks a part. It then gets the event `'break'`. */
 export interface Breakage {
-  /** Where the part sits, in the car's frame: +X left, +Y up, +Z forward, in metres. */
-  readonly position: Vec3;
+  /** Where the part sits, in the car's frame: +X left, +Y up, +Z forward, in metres. May depend on the config. */
+  readonly position: Vec3 | ((config: CarConfig) => Vec3);
   /** How near a hit must be. */
   readonly radius: number;
   /** Closing speed it takes, in m/s. */
   readonly speed: number;
 }
+
+export const breakagePoint = ({ position }: Breakage, config: CarConfig): Vec3 =>
+  typeof position === 'function' ? position(config) : position;
 
 /** What a part can see and do. */
 export interface PartContext<S extends string = string, E extends string = string> {
@@ -57,6 +60,7 @@ export interface CarPart<N extends string = string, S extends string = string, E
   readonly name: N;
   /** States of the part. `break` and `repair` are sent by crashes and by `car.repair()`. Leave out for a plain script. */
   readonly machine?: Machine<S, E>;
+  /** Needs a machine that knows the event `'break'`. */
   readonly breakage?: Breakage;
   /** Lamps of the built-in car that this part takes over. */
   readonly replaces?: readonly LampName[];

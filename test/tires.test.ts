@@ -50,6 +50,14 @@ describe('flat spots', () => {
     ).not.toContain('flatSpotted');
   });
 
+  it('stay shallower than the tire if it is made smaller', () => {
+    let radius = 0.6;
+    const spots = new FlatSpots(() => radius);
+    spots.grind(0, 1);
+    radius = 0.1;
+    expect(spots.at(0)).toBeLessThanOrEqual(0.02 + 1e-9);
+  });
+
   it('shake the wheel until repaired', () => {
     const shake = (car: CarSimulation): number => {
       let low = Infinity,
@@ -99,6 +107,17 @@ describe('blowouts', () => {
     car.repair();
     expect(car.wheels[2]!.tire.pressure).toBe(1);
     expect(car.state.getState().tires[2]).toBe('intact');
+  });
+
+  it('do not come back right after a repair', () => {
+    const car = simulate(),
+      events = blowouts(car);
+    car.wheels[0]!.tire.temperature = 300;
+    run(car, 0.1);
+    car.repair();
+    run(car, 0.5);
+    expect(events).toHaveLength(1);
+    expect(car.state.getState().tires[0]).toBe('intact');
   });
 
   it('come from heat and wear, unless turned off', () => {

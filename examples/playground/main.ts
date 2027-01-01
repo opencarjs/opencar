@@ -105,9 +105,9 @@ const LIGHTS_OFF: CarConfigInput = { visuals: { headlights: false } };
 const extras = { wing: true, popUps: true };
 const buildParts = (): CarPart[] => [...(extras.wing ? [activeAero()] : []), ...(extras.popUps ? popUpLights() : [])];
 type AnyCar = Car<readonly CarPart[]>;
-const buildCar = (options: CarOptions, ...config: CarConfigInput[]): AnyCar =>
-  new Car([presets[preset], LIGHTS_OFF, ...config], { ...options, world, parts: buildParts() });
-let car = buildCar({});
+const buildCar = (config: CarConfigInput | readonly CarConfigInput[], options: CarOptions = {}): AnyCar =>
+  new Car(config, { ...options, world, parts: buildParts() });
+let car = buildCar([presets[preset], LIGHTS_OFF]);
 scene.add(car);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track);
@@ -130,19 +130,29 @@ function listen(): void {
 }
 listen();
 
-function choosePreset(name: PresetName): void {
+/** Puts another car in the place of this one, with its lights switched the same way. */
+function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: number): void {
   const { position, quaternion } = car,
     { lights } = car.state.getState();
   car.dispose();
-  preset = name;
-  // The new car takes the old one's place.
-  car = buildCar({ position, quaternion }, { audio: { masterVolume: volume } });
+  car = buildCar(config);
+  car.reset({ position, quaternion, speed });
   scene.add(car);
   listen();
   car.send(`headlights.${lights.headlights}`);
   car.send(`frontFog.${lights.frontFog}`);
   car.send(`rearFog.${lights.rearFog}`);
+  car.send(`rainLight.${lights.rainLight}`);
   if (soundWanted) void turnSoundOn();
+}
+function choosePreset(name: PresetName): void {
+  preset = name;
+  replaceCar([presets[name], LIGHTS_OFF, { audio: { masterVolume: volume } }], 0);
+}
+/** Fits or removes parts. Keeps the tuning and the speed, but the car comes back repaired. */
+function refit(): void {
+  replaceCar(car.config, car.speed);
+  hud.say('Refitted and repaired');
 }
 
 /** Browsers allow sound after the first click or key press, so that is when the engine starts. */
@@ -234,7 +244,7 @@ const menu = new Menu(
       switchNight(on);
     },
     extras,
-    refit: () => choosePreset(preset),
+    refit,
     rig,
     hud,
     reset,
@@ -326,7 +336,7 @@ Object.assign(window, {
       return car;
     },
     choosePreset,
-    setNight,
+    setNight: switchNight,
     menu,
     openMenu,
     hud,

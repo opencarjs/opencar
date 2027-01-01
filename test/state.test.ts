@@ -5,6 +5,7 @@ import type { CarState } from '../src/state/carState.js';
 import { EventSpine } from '../src/state/EventSpine.js';
 import { createMachine } from '../src/state/machine.js';
 import { createStore } from '../src/state/store.js';
+import { FlatWorld } from '../src/world/VehicleWorld.js';
 import { run, simulate } from './helpers.js';
 
 describe('store', () => {
@@ -50,6 +51,51 @@ describe('store', () => {
   });
 });
 
+describe('store, when listeners misbehave', () => {
+  it('reports nested changes to everyone in order', () => {
+    const store = createStore({ n: 0 }),
+      seen: number[] = [];
+    store.subscribe(({ n }) => {
+      if (n === 1) store.setState({ n: 2 });
+    });
+    store.subscribe(({ n }) => void seen.push(n));
+    store.setState({ n: 1 });
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('calls the others when one throws, and passes the error on', () => {
+    const store = createStore({ n: 0 }),
+      seen: number[] = [];
+    store.subscribe(() => {
+      throw new Error('broken subscriber');
+    });
+    store.subscribe(({ n }) => void seen.push(n));
+    expect(() => store.setState({ n: 1 })).toThrow('broken subscriber');
+    expect(() => store.setState({ n: 2 })).toThrow('broken subscriber');
+    expect(seen).toEqual([1, 2]);
+  });
+
+  it('does not miss a change made by the immediate call', () => {
+    const store = createStore({ n: 0 }),
+      seen: number[] = [];
+    store.subscribe(
+      (s) => s.n,
+      (n) => {
+        seen.push(n);
+        if (n === 0) store.setState({ n: 1 });
+      },
+      { fireImmediately: true },
+    );
+    expect(seen).toEqual([0, 1]);
+  });
+});
+
+it('machines do not mistake built-in object members for events', () => {
+  const machine = createMachine('a', { a: { go: 'b' }, b: { toString: 'a' } });
+  expect(machine.next('a', 'toString')).toBe('a');
+  expect(machine.next('b', 'toString')).toBe('a');
+});
+
 it('machines follow their table and ignore what it does not list', () => {
   const door = createMachine('closed', {
     closed: { open: 'opened', lock: 'locked' },
@@ -82,6 +128,28 @@ describe('event spine', () => {
     spine.emit('stall', {});
     expect(log).toEqual(['stall', 'any stall', 'start', 'any start']);
     expect(spine.state.engine).toBe('running');
+  });
+
+  it('delivers an event even if someone watching the state throws', () => {
+    const spine = new EventSpine(),
+      log: string[] = [];
+    spine.store.subscribe(() => {
+      throw new Error('broken subscriber');
+    });
+    spine.on('stall', () => log.push('stall'));
+    expect(() => spine.emit('stall', {})).toThrow('broken subscriber');
+    expect(log).toEqual(['stall']);
+  });
+
+  it('applies commands sent by a listener at once, so that two toggles cancel out', () => {
+    const spine = new EventSpine();
+    spine.on('stall', () => {
+      expect(spine.send('rearFog.toggle')).toBe(true);
+      expect(spine.state.lights.rearFog).toBe('on');
+      expect(spine.send('rearFog.toggle')).toBe(true);
+    });
+    spine.emit('stall', {});
+    expect(spine.state.lights.rearFog).toBe('off');
   });
 
   it('keeps going when a listener throws, and passes the error on', () => {
@@ -161,6 +229,42 @@ describe('lights', () => {
     expect(changes.map(([on]) => on)).toEqual([true, false, true, false, true, false, true, false, true]);
     expect(changes[2]![1] - changes[0]![1]).toBeCloseTo(0.5, 1);
     expect(car.state.getState().lamps.left).toBe(false);
+  });
+
+  it('flash the rain light without headlights, in place of the rear fog lamp', () => {
+    const car = simulate({ visuals: { headlights: false } });
+    const watch = (seconds: number): { flashes: number; fog: boolean } => {
+      let flashes = 0,
+        fog = false;
+      const stop = car.state.subscribe(
+        (s) => s.lamps.rainLight,
+        (on) => (flashes += +on),
+      );
+      run(car, seconds, () => void (fog ||= car.state.getState().lamps.rearFog));
+      stop();
+      return { flashes, fog };
+    };
+    expect(watch(1)).toEqual({ flashes: 0, fog: false });
+    car.send('rainLight.toggle');
+    expect(watch(1.99)).toEqual({ flashes: 8, fog: false });
+    car.send('headlights.low');
+    car.send('rearFog.on');
+    expect(watch(0.5).fog).toBe(false);
+    car.send('rainLight.off');
+    run(car, 0.1);
+    expect(watch(0.5)).toEqual({ flashes: 0, fog: true });
+  });
+
+  it('leave the rain light off on wet ground unless it is set to automatic', () => {
+    const flashes = (automatic: boolean, ground: string): boolean => {
+      const car = simulate({ lights: { rainLight: { automatic } } }, {}, new FlatWorld(0, ground));
+      let seen = false;
+      run(car, 1, () => void (seen ||= car.state.getState().lamps.rainLight));
+      return seen;
+    };
+    expect(flashes(false, 'wet')).toBe(false);
+    expect(flashes(true, 'wet')).toBe(true);
+    expect(flashes(true, 'asphalt')).toBe(false);
   });
 
   it('cancel the indicators after the turn, but never the hazard lights', () => {

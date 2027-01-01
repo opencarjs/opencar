@@ -245,9 +245,9 @@ export function createTabs(game: Game): readonly Tab[] {
           get: () => game.car.state.getState().lights.indicators,
           set: (to) => void game.car.send(`indicators.${to as 'off' | 'left' | 'right' | 'hazard'}`),
         },
-        ...(['frontFog', 'rearFog'] as const).map((name): ToggleRow => ({
+        ...(['frontFog', 'rearFog', 'rainLight'] as const).map((name): ToggleRow => ({
           kind: 'toggle',
-          label: name === 'frontFog' ? 'Front fog lamps' : 'Rear fog lamp',
+          label: { frontFog: 'Front fog lamps', rearFog: 'Rear fog lamp', rainLight: 'Rain light' }[name],
           get: () => game.car.state.getState().lights[name] === 'on',
           set: (on) => void game.car.send(`${name}.${on ? 'on' : 'off'}`),
         })),

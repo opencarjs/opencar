@@ -67,13 +67,13 @@ export class Tire {
   repair(): void {
     this.wear = 0;
     this.pressure = 1;
+    this.temperature = this.config.thermal.initialTemperature;
     this.flatSpots.reset();
   }
 
   reset(): void {
     this.release();
     this.repair();
-    this.temperature = this.config.thermal.initialTemperature;
   }
 
   /** The tire left the ground. */

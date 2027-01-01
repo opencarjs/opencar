@@ -303,14 +303,15 @@ export class CarSynth {
     const { noise, levels, rate } = this,
       { thump, wheelRate } = this.state;
     let out = 0;
-    this.slaps.forEach((slap, i) => {
+    for (let i = 0; i < 4; i++) {
+      const slap = this.slaps[i]!;
       const turn = slap.phase + wheelRate[i]! / rate;
       slap.phase = turn % 1;
       // Slow wheels lay the flat spot down gently.
       if (turn >= 1 && thump[i]! > 0) slap.hit.hit(thump[i]! * Math.min(1, wheelRate[i]! / 7));
       const hit = slap.hit.next();
       out += slap.body.run(hit > 1e-5 ? hit * (1 + 0.5 * noise.next()) : 0) * 0.85;
-    });
+    }
     const bang = this.bang.next(),
       hiss = this.hiss.next();
     if (bang + hiss > 1e-5) {

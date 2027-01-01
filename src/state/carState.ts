@@ -21,6 +21,8 @@ export const lightMachines = {
   }),
   frontFog: toggle,
   rearFog: toggle,
+  /** The flashing red light of race cars. Works without the headlights. */
+  rainLight: toggle,
 } as const;
 
 export const tireMachine = createMachine('intact', {
@@ -45,11 +47,12 @@ export const lampNames = [
   'brake',
   'reverse',
   'rearFog',
+  'rainLight',
   'left',
   'right',
 ] as const;
 export type LampName = (typeof lampNames)[number];
-/** What is lit right now. `left` and `right` go on and off as they blink. */
+/** What is lit right now. `left`, `right` and `rainLight` go on and off as they flash. */
 export type Lamps = Readonly<Record<LampName, boolean>>;
 
 /** Everything about the car that changes in steps rather than smoothly. Plain data, so it can be saved or sent. */
@@ -74,6 +77,7 @@ export const initialCarState = (): CarState => ({
     indicators: lightMachines.indicators.initial,
     frontFog: lightMachines.frontFog.initial,
     rearFog: lightMachines.rearFog.initial,
+    rainLight: lightMachines.rainLight.initial,
   },
   lamps: Object.fromEntries(lampNames.map((name) => [name, false])) as Record<LampName, boolean>,
   tires: ['intact', 'intact', 'intact', 'intact'],

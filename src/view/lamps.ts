@@ -21,6 +21,7 @@ const LOOKS: Readonly<
   brake: { glass: '#5a0808', light: '#ff0000', strength: 1.1 },
   reverse: { glass: '#c9c9c9', light: '#ffffff', strength: 2 },
   rearFog: { glass: '#4a0606', light: '#ff0000', strength: 1.3 },
+  rainLight: { glass: '#4a0606', light: '#ff0000', strength: 1.5 },
   left: { glass: '#7a4212', light: '#ff4a00', strength: 1.5 },
   right: { glass: '#7a4212', light: '#ff4a00', strength: 1.5 },
 };
@@ -36,18 +37,28 @@ export interface LampGlass {
   readonly headlamp?: { readonly level: number };
 }
 
-export type LampMaterials = Readonly<Record<LampName, MeshStandardMaterial>>;
-export const createLampMaterials = (): LampMaterials =>
-  Object.fromEntries(
-    lampNames.map((name) => [
-      name,
-      new MeshStandardMaterial({ color: LOOKS[name].glass, roughness: 0.2, metalness: 0.1, side: DoubleSide }),
-    ]),
-  ) as Record<LampName, MeshStandardMaterial>;
+/** The third brake light does not glow with the tail light, so it has its own. */
+export type LampMaterials = Readonly<Record<LampName | 'thirdBrake', MeshStandardMaterial>>;
+export function createLampMaterials(): LampMaterials {
+  const create = (name: LampName): MeshStandardMaterial =>
+    new MeshStandardMaterial({ color: LOOKS[name].glass, roughness: 0.2, metalness: 0.1, side: DoubleSide });
+  const all = Object.fromEntries(lampNames.map((name) => [name, create(name)])) as Record<
+    LampName,
+    MeshStandardMaterial
+  >;
+  return { ...all, thirdBrake: create('brake') };
+}
 
-/** The built-in car's glass. Its brake lamps are part of the tail light. */
-export const builtInGlass = (materials: LampMaterials): LampGlass[] =>
-  lampNames.map((name) => ({ material: materials[name], lamps: name === 'brake' ? ['tail', 'brake'] : [name] }));
+/** Lamps of the built-in car that share their glass with another. */
+const SHARED: Readonly<Partial<Record<LampName, readonly LampName[]>>> = {
+  brake: ['tail', 'brake'],
+  rearFog: ['rearFog', 'rainLight'],
+};
+/** The built-in car's glass. */
+export const builtInGlass = (materials: LampMaterials): LampGlass[] => [
+  ...lampNames.map((name) => ({ material: materials[name], lamps: SHARED[name] ?? [name] })),
+  { material: materials.thirdBrake, lamps: ['brake'] },
+];
 
 const light = new Color();
 export function glow({ material, lamps, headlamp }: LampGlass, lit: Lamps): void {

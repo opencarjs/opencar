@@ -35,6 +35,7 @@ const SIGNS = {
   high: { at: [0, -38], path: beamSign(0, 4) },
   frontFog: { at: [-22, -57], path: fogSign(1) },
   rearFog: { at: [22, -57], path: fogSign(-1) },
+  rain: { at: [22, -57], path: 'M0-7C4-2 5 .5 5 2.2A5 5 0 0 1-5 2.2C-5 .5-4-2 0-7ZM-2.4 2.6A2.6 2.6 0 0 0 0 5' },
   tire: {
     at: [0, -57],
     path: 'M-4.5-6C-8-1-7 3-5 5.5h10C7 3 8-1 4.5-6M-4.5 5.5v2M-1.5 5.5v2M1.5 5.5v2M4.5 5.5v2M0-5v5M0 2.2v.6',
@@ -74,6 +75,22 @@ export class Dial {
       this.unit,
       this.speed,
     );
+  }
+
+  /** Says in words what the symbols show. Uses the switches, because the lamps blink. */
+  private describe(car: Car): void {
+    const { lights, tires } = car.state.getState();
+    const notes = [
+      lights.headlights !== 'off' && `${lights.headlights} beam on`,
+      lights.indicators !== 'off' &&
+        (lights.indicators === 'hazard' ? 'hazard lights on' : `indicating ${lights.indicators}`),
+      lights.frontFog === 'on' && 'front fog lamps switched on',
+      lights.rearFog === 'on' && 'rear fog lamp switched on',
+      lights.rainLight === 'on' && 'rain light on',
+      tires.includes('blown') ? 'a tire has burst' : tires.includes('flatSpotted') && 'a tire has a flat spot',
+    ].filter((note) => note !== false);
+    const label = ['Rev counter, gear and speed', ...notes].join(', ');
+    if (this.element.getAttribute('aria-label') !== label) this.element.setAttribute('aria-label', label);
   }
 
   private draw(limiter: number): void {
@@ -117,10 +134,12 @@ export class Dial {
       high: lamps.highBeam,
       frontFog: lamps.frontFog,
       rearFog: lamps.rearFog,
+      rain: lamps.rainLight,
       tire: tires.some((t) => t !== 'intact'),
     };
     for (const [name, sign] of this.signs) sign.classList.toggle('on', shown[name]);
     this.element.classList.toggle('burst', tires.includes('blown'));
+    this.describe(car);
     this.lights.forEach((light, i) => light.classList.toggle('on', working[i]));
   }
 }

@@ -27,11 +27,27 @@ export interface Store<T> extends ReadonlyStore<T> {
   settle(): void;
 }
 
+/**
+ * Calls every listener, even if one of them throws, and collects what they threw. Visits a copy,
+ * so that subscribing or unsubscribing in a listener is safe.
+ */
+export function callEach<L>(listeners: ReadonlySet<L>, call: (listener: L) => void, errors: unknown[]): void {
+  for (const listener of Array.from(listeners))
+    if (listeners.has(listener))
+      try {
+        call(listener);
+      } catch (error) {
+        errors.push(error);
+      }
+}
+
 /** A tiny state container in the style of zustand. */
 export function createStore<T extends object>(initial: T): Store<T> {
   let state = initial,
     first = initial;
-  const listeners = new Set<Listener<T>>();
+  const listeners = new Set<Listener<T>>(),
+    waiting: [state: T, previous: T][] = [];
+  let notifying = false;
   const add = (listener: Listener<T>): (() => void) => {
     listeners.add(listener);
     return () => void listeners.delete(listener);
@@ -44,12 +60,18 @@ export function createStore<T extends object>(initial: T): Store<T> {
     },
     setState(change) {
       const part = typeof change === 'function' ? change(state) : change;
-      if ((Object.keys(part) as (keyof T)[]).every((key) => Object.is(part[key], state[key]))) return;
+      if ((Reflect.ownKeys(part) as (keyof T)[]).every((key) => Object.is(part[key], state[key]))) return;
       const previous = state;
       state = { ...state, ...part };
-      const current = state;
-      // Visit a copy, so that subscribing or unsubscribing in a listener is safe.
-      for (const listener of Array.from(listeners)) if (listeners.has(listener)) listener(current, previous);
+      // A listener may change the state again. Everyone still hears of the changes in order.
+      waiting.push([state, previous]);
+      if (notifying) return;
+      notifying = true;
+      const errors: unknown[] = [];
+      for (let next = waiting.shift(); next; next = waiting.shift())
+        callEach(listeners, (listener) => listener(...next), errors);
+      notifying = false;
+      if (errors.length > 0) throw errors[0];
     },
     subscribe<U>(
       selectorOrListener: Listener<T> | ((state: T) => U),
@@ -59,14 +81,15 @@ export function createStore<T extends object>(initial: T): Store<T> {
       if (!listener) return add(selectorOrListener);
       const selector = selectorOrListener as (state: T) => U;
       let selected = selector(state);
-      if (fireImmediately) listener(selected, selected);
-      return add((next) => {
+      const stop = add((next) => {
         const value = selector(next);
         if (equalityFn(selected, value)) return;
         const before = selected;
         selected = value;
         listener(value, before);
       });
+      if (fireImmediately) listener(selected, selected);
+      return stop;
     },
   };
 }

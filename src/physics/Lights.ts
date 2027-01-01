@@ -11,7 +11,12 @@ export interface LightInputs {
   readonly steer: number;
   /** Turn rate in rad/s, positive to the left. */
   readonly yawRate: number;
+  /** Whether a wheel is on wet ground. */
+  readonly wet: boolean;
 }
+
+/** Seconds the automatic rain light stays on after the last wet ground. */
+const RAIN_HOLD = 4;
 
 /** Turns switches, pedals and time into lit lamps. */
 export class Lights {
@@ -19,10 +24,12 @@ export class Lights {
   /** How far the car turned since the indicators were set, in radians to the left. */
   private turned = 0;
   private indicating: string = 'off';
+  private rainTime = 0;
+  private sinceWet = Infinity;
 
   constructor(private readonly spine: EventSpine) {}
 
-  update({ lights: c }: CarConfig, { brake, steer, yawRate }: LightInputs, dt: number): void {
+  update({ lights: c }: CarConfig, { brake, steer, yawRate, wet }: LightInputs, dt: number): void {
     const { spine } = this;
     if (spine.state.lights.indicators !== this.indicating) {
       this.indicating = spine.state.lights.indicators;
@@ -35,6 +42,9 @@ export class Lights {
       spine.send('indicators.cancel');
 
     const { lights, gear, engine, lamps } = spine.state;
+    this.sinceWet = wet ? 0 : this.sinceWet + dt;
+    const rain = lights.rainLight === 'on' || (c.rainLight.automatic && this.sinceWet < RAIN_HOLD);
+    this.rainTime = rain ? this.rainTime + dt : 0;
     const beam = lights.headlights !== 'off',
       hazard = lights.indicators === 'hazard',
       // Lit first, so that a switch always answers at once.
@@ -47,7 +57,9 @@ export class Lights {
       tail: beam,
       brake: brake > 0.02,
       reverse: gear < 0,
-      rearFog: lights.rearFog === 'on' && beam,
+      // A steady lamp next to it, or in the same glass, would hide the flashing.
+      rearFog: lights.rearFog === 'on' && beam && !rain,
+      rainLight: rain && ((this.rainTime * c.rainLight.rate) / 60) % 1 < 0.5,
       left: (hazard || lights.indicators === 'left') && blink,
       right: (hazard || lights.indicators === 'right') && blink,
     };

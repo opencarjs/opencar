@@ -11,7 +11,7 @@ import {
   Shape,
 } from 'three';
 
-import type { Vec3 } from '../config/index.js';
+import type { CarConfig, Vec3 } from '../config/index.js';
 import { clamp, DEG } from '../physics/math.js';
 import { createMachine } from '../state/machine.js';
 import { BodyShape } from '../view/bodyModel.js';
@@ -32,7 +32,7 @@ export interface PopUpLightOptions {
   readonly breakSpeed?: number;
   /** Hinge of the left one in the car's frame. The right one mirrors it. Needed with your own body model. */
   readonly position?: Vec3;
-  /** Your own flaps, left and right, each with its hinge at the origin and its lamp in `lamp`. */
+  /** Your own flaps, left and right, each with its hinge at the origin and its lamp, a mesh inside it, in `lamp`. Each car gets a copy. */
   readonly models?: readonly [PopUpModel, PopUpModel];
 }
 export interface PopUpModel {
@@ -59,11 +59,32 @@ function popUp<const N extends string>(
   { duration = 0.45, angle = 42, breakSpeed = 7, position, models }: PopUpLightOptions,
 ): PopUp<N> {
   const side = index === 0 ? 1 : -1;
+  /** Hinge of the flap and the slope of the bonnet under it. */
+  const place = (config: CarConfig): { at: Vec3; slope: number } => {
+    if (position) return { at: [side * position[0], position[1], position[2]], slope: 0 };
+    const shape = new BodyShape(config),
+      x = shape.half * 0.56;
+    const height = (s: number): number => {
+      const row = shape.section(s);
+      for (let i = row.length - 1; i > 0; i--) {
+        const [x1, y1] = row[i - 1]!,
+          [x0, y0] = row[i]!;
+        if (x1 >= x) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+      }
+      return row.at(-1)![1];
+    };
+    const back = height(0.72),
+      front = height(0.8);
+    return {
+      at: [side * x, back + 0.006, 0.72 * shape.length],
+      slope: Math.atan((back - front) / (0.08 * shape.length)),
+    };
+  };
   return definePart({
     name,
     machine: flap,
     breakage: {
-      position: position ? [side * position[0], position[1], position[2]] : [side * 0.55, 0.7, 1.75],
+      position: (config) => place(config).at,
       radius: 0.85,
       speed: breakSpeed,
     },
@@ -74,27 +95,7 @@ function popUp<const N extends string>(
       let raised = 0,
         wanted = false,
         before: string = context.state;
-      /** Hinge of the built-in flap and the slope of the bonnet under it. */
-      const hinge = perConfig(simulation, (): { at: Vec3; slope: number } => {
-        if (position) return { at: [side * position[0], position[1], position[2]], slope: 0 };
-        const shape = new BodyShape(simulation.config),
-          x = shape.half * 0.56;
-        const height = (s: number): number => {
-          const row = shape.section(s);
-          for (let i = row.length - 1; i > 0; i--) {
-            const [x1, y1] = row[i - 1]!,
-              [x0, y0] = row[i]!;
-            if (x1 >= x) return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
-          }
-          return row.at(-1)![1];
-        };
-        const back = height(0.72),
-          front = height(0.8);
-        return {
-          at: [side * x, back + 0.006, 0.72 * shape.length],
-          slope: Math.atan((back - front) / (0.08 * shape.length)),
-        };
-      });
+      const hinge = perConfig(simulation, () => place(simulation.config));
       return {
         step(dt) {
           const on = simulation.state.getState().lights.headlights !== 'off';
@@ -113,7 +114,7 @@ function popUp<const N extends string>(
         },
         view() {
           const { at, slope } = hinge(),
-            model = models?.[index],
+            model = models && copyModel(models[index]),
             own = model ? null : buildFlap(simulation.config.visuals.paint, angle);
           const root = new Group(),
             flapObject = model?.object ?? own!.object;
@@ -136,6 +137,18 @@ function popUp<const N extends string>(
       };
     },
   });
+}
+
+/** Several cars may share a definition, so each gets its own copy, with the lamp inside that copy. */
+function copyModel({ object, lamp }: PopUpModel): PopUpModel {
+  const originals: Object3D[] = [],
+    copies: Object3D[] = [],
+    copy = object.clone();
+  object.traverse((o) => originals.push(o));
+  copy.traverse((o) => copies.push(o));
+  const found = copies[originals.indexOf(lamp)];
+  if (!found) throw new Error('The lamp of a pop-up light must be part of its object');
+  return { object: copy, lamp: found as Mesh };
 }
 
 /** A wedge that lies flush in the bonnet. Turned up by `angle`, its glass faces straight ahead. */
