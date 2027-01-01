@@ -1,6 +1,7 @@
 // Compile-time checks: this file is type-checked, never run.
 import { type CarConfig, type CarConfigInput, defineCarConfig } from '../src/config/index.js';
 
+/* eslint-disable @typescript-eslint/no-unnecessary-type-parameters -- comparing signatures is how types are tested for equality */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const assert = <T extends true>(): T | void => undefined;
 

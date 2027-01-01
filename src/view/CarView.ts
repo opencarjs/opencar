@@ -1,9 +1,11 @@
-import { Color, Group, Mesh, MeshStandardMaterial, type Object3D } from 'three';
+import type { Mesh } from 'three';
+import { Color, Group, MeshStandardMaterial, type Object3D } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
+import { isMesh } from '../three.js';
 import { type BodyMaterials, createBodyMaterials, createBodyModel } from './bodyModel.js';
 import { brakeGlow } from './glow.js';
 import { SoftSkin } from './SoftSkin.js';
@@ -47,7 +49,7 @@ export class CarView extends Group {
       this.materials = null;
     } else {
       this.materials = createBodyMaterials(config);
-      this.ownedMaterials.push(...Object.values(this.materials));
+      this.ownedMaterials.push(...Object.values<MeshStandardMaterial>(this.materials));
       this.bodywork = createBodyModel(config, this.materials);
     }
     // A carrier keeps whatever transform the model's own root has.
@@ -56,7 +58,7 @@ export class CarView extends Group {
     this.add(carrier);
 
     const wheelMaterials = createWheelMaterials(config);
-    this.ownedMaterials.push(...Object.values(wheelMaterials));
+    this.ownedMaterials.push(...Object.values<MeshStandardMaterial>(wheelMaterials));
     this.wheelModels = simulation.wheels.map((wheel, i) => {
       const custom = model?.wheels?.[i];
       let built: WheelModel;
@@ -138,7 +140,10 @@ export class CarView extends Group {
     if (this.model) this.skin?.restore();
     this.skin?.dispose();
     for (const material of this.ownedMaterials) material.dispose();
-    const free = (root: Object3D): void => root.traverse((o) => void (o instanceof Mesh && o.geometry.dispose()));
+    const free = (root: Object3D): void =>
+      root.traverse((object) => {
+        if (isMesh(object)) object.geometry.dispose();
+      });
     if (!this.model) free(this.bodywork);
     if (!this.model?.wheels) for (const w of this.wheelModels) free(w.hub);
   }

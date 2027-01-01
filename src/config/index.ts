@@ -12,7 +12,9 @@ export class CarConfigError extends Error {
 }
 
 function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
-  const check = (ok: boolean, path: string, message: string): void => void (ok || issues.push({ path, message }));
+  const check = (ok: boolean, path: string, message: string): void => {
+    if (!ok) issues.push({ path, message });
+  };
   const { engine: e, transmission: t, tires, chassis, brakes } = c;
   check(e.idleRpm < e.limiterRpm, 'engine.idleRpm', 'must be below engine.limiterRpm');
   check(

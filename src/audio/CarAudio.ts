@@ -22,7 +22,9 @@ function loadWorklet(context: BaseAudioContext, source: string, url?: string): P
   let promise = loading.get(context);
   if (!promise) {
     const address = url ?? URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    promise = context.audioWorklet.addModule(address).finally(() => void (url ?? URL.revokeObjectURL(address)));
+    promise = context.audioWorklet.addModule(address).finally(() => {
+      if (url === undefined) URL.revokeObjectURL(address);
+    });
     promise.catch(() => loading.delete(context));
     loading.set(context, promise);
   }
@@ -73,22 +75,16 @@ export class CarAudio extends Group {
       const gain = context.createGain(),
         source = new PositionalAudio(listener);
       this.node.connect(gain, output);
-      source.setNodeSource(gain as unknown as AudioScheduledSourceNode);
+      source.setNodeSource(gain);
       this.add(source);
       return source;
     });
     this.unsubscribe = [
-      simulation.on(
-        'shift',
-        ({ to }) =>
-          void (
-            to !== 0 &&
-            this.send({
-              type: 'shift',
-              strength: 0.55 + 0.45 * clamp01(Math.abs(simulation.drivetrain.engineTorque) / 200),
-            })
-          ),
-      ),
+      simulation.on('shift', ({ to }) => {
+        if (to === 0) return;
+        const pull = clamp01(Math.abs(simulation.drivetrain.engineTorque) / 200);
+        this.send({ type: 'shift', strength: 0.55 + 0.45 * pull });
+      }),
       simulation.on('collision', ({ speed, impulse }) => {
         const strength = Math.min(1.5, (speed / 13) ** 0.7) * clamp01(impulse / (simulation.body.mass * 0.25));
         // A crash reports contact on every step. Only a clearly harder hit gets its own sound.

@@ -26,7 +26,9 @@ const world = new MeshWorld(scene);
 const crash = (speed: number, x = 0): { car: CarSimulation; hits: number; after: number } => {
   const car = simulate({}, { position: new Vector3(x, 0, 20), speed }, world);
   let hits = 0;
-  car.on('collision', () => void hits++);
+  car.on('collision', () => {
+    hits++;
+  });
   run(car, 2.5);
   return { car, hits, after: car.body.velocity.length() };
 };

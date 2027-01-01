@@ -319,7 +319,7 @@ export function resolveField(
         const issue = numberIssue(v, field);
         if (issue) fail(issue, at(i));
       });
-      return issues.length > before ? fallback : Object.freeze([...input]);
+      return issues.length > before ? fallback : Object.freeze([...(input as number[])]);
     }
     case 'curve': {
       const ok = (p: unknown): p is [number, number] =>

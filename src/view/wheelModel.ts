@@ -224,11 +224,11 @@ export interface WheelModel {
   readonly disc: Mesh<BufferGeometry, MeshStandardMaterial> | null;
 }
 
-export interface WheelMaterials {
+export type WheelMaterials = {
   readonly rubber: MeshStandardMaterial;
   readonly rim: MeshStandardMaterial;
   readonly caliper: MeshStandardMaterial;
-}
+};
 
 export function createWheelMaterials(config: CarConfig): WheelMaterials {
   return {

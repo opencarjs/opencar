@@ -1,8 +1,10 @@
-import { BufferAttribute, type BufferGeometry, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
+import type { Matrix4, Mesh } from 'three';
+import { BufferAttribute, type BufferGeometry, type Object3D, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { clamp01, noise3, smoothstep } from '../physics/math.js';
 import type { SoftBody } from '../physics/SoftBody.js';
+import { isMesh } from '../three.js';
 
 interface Skin {
   readonly geometry: BufferGeometry;
@@ -35,7 +37,7 @@ export class SoftSkin {
     root.updateWorldMatrix(true, true);
     const toCar = root.matrixWorld.clone().invert();
     root.traverse((object) => {
-      if (object instanceof Mesh && filter(object)) this.add(object as Mesh, toCar);
+      if (isMesh(object) && filter(object)) this.add(object, toCar);
     });
   }
 
@@ -138,9 +140,9 @@ export class SoftSkin {
       const cx = rest[p]! + dx,
         cy = rest[p + 1]! + dy,
         cz = rest[p + 2]! + dz;
-      out[p] = m[0]! * cx + m[4]! * cy + m[8]! * cz + m[12]!;
-      out[p + 1] = m[1]! * cx + m[5]! * cy + m[9]! * cz + m[13]!;
-      out[p + 2] = m[2]! * cx + m[6]! * cy + m[10]! * cz + m[14]!;
+      out[p] = m[0] * cx + m[4] * cy + m[8] * cz + m[12];
+      out[p + 1] = m[1] * cx + m[5] * cy + m[9] * cz + m[13];
+      out[p + 2] = m[2] * cx + m[6] * cy + m[10] * cz + m[14];
     }
     position.needsUpdate = true;
     geometry.computeBoundingSphere();

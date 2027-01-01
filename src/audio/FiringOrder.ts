@@ -115,7 +115,7 @@ export class FiringOrder {
 
   /** Copies the whole machine state, so a built engine can be moved to another thread. */
   snapshot(): ArrayBuffer {
-    return this.exports.memory.buffer.slice(0) as ArrayBuffer;
+    return this.exports.memory.buffer.slice(0);
   }
 
   restore(snapshot: ArrayBuffer): void {

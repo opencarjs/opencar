@@ -3,3 +3,37 @@ printWidth = 120
 singleQuote = true
 sortImports = true
 ignorePatterns = ["native/firing-order/", "src/audio/engineModels.ts"]
+
+[lint]
+typeAware = true
+ignorePatterns = ["native/firing-order/"]
+
+[lint.categories]
+correctness = "error"
+suspicious = "error"
+perf = "warn"
+
+[lint.rules]
+"eqeqeq" = "error"
+"no-console" = "error"
+"@typescript-eslint/consistent-type-imports" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/switch-exhaustiveness-check" = "error"
+# tsc's noImplicitReturns covers this and understands exhaustive switches.
+"@typescript-eslint/consistent-return" = "off"
+# Needed at the edges: config values leave the schema as unknown, wasm exports are untyped.
+"@typescript-eslint/no-unsafe-type-assertion" = "off"
+"unicorn/consistent-function-scoping" = "off"
+# These only ever run on arrays made on the same line.
+"unicorn/no-array-sort" = "off"
+"unicorn/no-array-reverse" = "off"
+# Workers and message ports are not windows: no target origin, and onmessage also starts the port.
+"unicorn/require-post-message-target-origin" = "off"
+"unicorn/prefer-add-event-listener" = "off"
+# WASI names its entry point _initialize.
+"no-underscore-dangle" = "off"
+
+[[lint.overrides]]
+files = ["scripts/**", "examples/**"]
+[lint.overrides.rules]
+"no-console" = "off"

@@ -1,5 +1,7 @@
-import { InstancedMesh, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
+import type { Mesh } from 'three';
+import { InstancedMesh, Matrix4, type Object3D, Quaternion, Vector3 } from 'three';
 
+import { isMesh } from '../three.js';
 import { TriangleBvh } from './TriangleBvh.js';
 import type { RayHit, VehicleWorld } from './VehicleWorld.js';
 
@@ -39,9 +41,8 @@ export class MeshWorld implements VehicleWorld {
       instance = new Matrix4(),
       p = new Vector3();
     this.root.updateWorldMatrix(true, true);
-    this.root.traverse((object) => {
-      if (!(object instanceof Mesh) || !filter(object)) return;
-      const mesh = object as Mesh;
+    this.root.traverse((mesh) => {
+      if (!isMesh(mesh) || !filter(mesh)) return;
       const position = mesh.geometry.getAttribute('position');
       if (!position) return;
       const index = mesh.geometry.getIndex();
@@ -119,7 +120,7 @@ export class MeshWorld implements VehicleWorld {
           z1 = -Infinity;
         for (let i = 0; i < 9; i += 3) {
           const p = triangle * 9 + i;
-          v.set(triangles[p]!, triangles[p + 1]!, triangles[p + 2]!)
+          v.set(triangles[p]!, triangles[p + 1]!, triangles[p + 2])
             .sub(center)
             .applyQuaternion(toLocal);
           x0 = Math.min(x0, v.x);

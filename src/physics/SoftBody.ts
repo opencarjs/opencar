@@ -251,7 +251,7 @@ export class SoftBody {
         .applyQuaternion(body.quaternion)
         .add(origin);
       t.anchor
-        .set(anchors[p]!, anchors[p + 1]!, anchors[p + 2]!)
+        .set(anchors[p]!, anchors[p + 1]!, anchors[p + 2])
         .applyQuaternion(body.quaternion)
         .add(origin);
       t.direction.subVectors(t.anchor, t.core);

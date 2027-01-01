@@ -336,7 +336,7 @@ class Projector {
   }
 }
 
-export interface BodyMaterials {
+export type BodyMaterials = {
   readonly paint: MeshPhysicalMaterial;
   readonly glass: MeshPhysicalMaterial;
   readonly trim: MeshStandardMaterial;
@@ -344,7 +344,7 @@ export interface BodyMaterials {
   readonly taillight: MeshStandardMaterial;
   readonly reverseLight: MeshStandardMaterial;
   readonly chrome: MeshStandardMaterial;
-}
+};
 
 export function createBodyMaterials({ visuals: v }: CarConfig): BodyMaterials {
   return {

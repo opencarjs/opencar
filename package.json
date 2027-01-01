@@ -44,9 +44,11 @@
     "build:playground": "bun run gen && bun build examples/playground/index.html --outdir examples/playground/dist --minify",
     "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p scripts",
     "test": "bun run gen && bun test --parallel",
-    "prepublishOnly": "bun run format:check && bun run typecheck && bun run test && bun run build",
+    "prepublishOnly": "bun run check && bun run build",
     "format": "bun fmt --no-script",
-    "format:check": "bun fmt --no-script --check"
+    "format:check": "bun fmt --no-script --check",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "check": "bun run format:check && bun run typecheck && bun run lint && bun run test"
   },
   "peerDependencies": {
     "three": ">=0.160.0"
