@@ -82,6 +82,21 @@ describe('crashes', () => {
     expect(Math.abs(sideways / momentum)).toBeLessThan(0.1);
   });
 
+  it('name the object that took the most, not the one behind the hardest single hit', () => {
+    // A wide wall, and a narrow post standing proud of it by a little.
+    const level = new Group(),
+      wall = new Mesh(new BoxGeometry(20, 6, 2).translate(0, 3, 31)),
+      post = new Mesh(new BoxGeometry(0.3, 6, 0.1).translate(0.18, 3, 29.97));
+    level.add(new Mesh(new PlaneGeometry(400, 400).rotateX(-Math.PI / 2)), wall, post);
+    const car = simulate({}, { position: new Vector3(0, 0, 20), speed: 20 }, new MeshWorld(level));
+    const taken = new Map<unknown, number>();
+    car.on('collision', ({ object, impulse }) => void taken.set(object, (taken.get(object) ?? 0) + impulse));
+    const before = car.body.velocity.z;
+    run(car, 0.6);
+    const lost = (before - car.body.velocity.z) * car.body.mass;
+    expect(taken.get(wall)! / lost).toBeGreaterThan(0.6);
+  });
+
   it('bring the car to rest on its roof', () => {
     const car = simulate(
       {},

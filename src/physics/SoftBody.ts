@@ -463,27 +463,29 @@ export class SoftBody {
     body.position.addScaledVector(deepest.normal, Math.min(0.05, deepest.excess * 0.3));
   }
 
-  /** Sums up this step's contacts with whatever was hit hardest, or returns null if nothing was. */
+  /** Sums up this step's contacts with whatever was hit hardest overall, or returns null if nothing was. */
   describeImpact(): CollisionEvent | null {
     const contacts = this.found.slice(0, this.contacts),
       strength = (c: Contact): number => c.crushImpulse + c.stopImpulse;
-    let hardest: Contact | null = null;
-    for (const c of contacts) if (strength(c) > (hardest ? strength(hardest) : 0)) hardest = c;
-    if (!hardest) return null;
-    const { point, normal } = this.impact;
+    const totals = new Map<unknown, number>();
+    for (const c of contacts) totals.set(c.object, (totals.get(c.object) ?? 0) + strength(c));
+    let object: unknown = null,
+      total = 0;
+    for (const [candidate, sum] of totals) if (sum > total) [object, total] = [candidate, sum];
+    if (total === 0) return null;
+    const { point, normal } = this.impact,
+      hits = contacts.filter((c) => c.object === object);
     point.set(0, 0, 0);
     normal.set(0, 0, 0);
-    let total = 0;
-    for (const c of contacts) {
-      if (c.object !== hardest.object) continue;
+    for (const c of hits) {
       point.addScaledVector(c.point, strength(c));
       normal.addScaledVector(c.normal, strength(c));
-      total += strength(c);
     }
     const impulse = normal.length();
     if (impulse < 1e-9) return null;
     point.divideScalar(total);
     normal.divideScalar(impulse);
-    return { point, normal, speed: hardest.speed, impulse, surface: hardest.surface, object: hardest.object };
+    const { speed, surface } = hits.reduce((a, b) => (strength(b) > strength(a) ? b : a));
+    return { point, normal, speed, impulse, surface, object };
   }
 }
