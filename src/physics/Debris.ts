@@ -6,7 +6,6 @@ import { clamp } from './math.js';
 import { RigidBody } from './RigidBody.js';
 
 const AXES = ['x', 'y', 'z'] as const,
-  GRAVITY = 9.81,
   STEP = 1 / 120,
   BOUNCE = 0.3,
   FRICTION = 0.55,
@@ -33,6 +32,7 @@ export class Debris {
   private readonly contacts: Contact[] = [];
   private touching = 0;
   private calm = 0;
+  private bottom: number | null = null;
   private readonly before = new Vector3();
   private readonly turned = new Quaternion();
   private readonly longest: (typeof AXES)[number];
@@ -45,10 +45,11 @@ export class Debris {
   private readonly arm = new Vector3();
   private readonly turn = new Quaternion();
 
-  /** `half` is half its size along its own axes. */
+  /** `half` is half its size along its own axes, `gravity` is in m/s². */
   constructor(
     private readonly half: Vector3,
     mass: number,
+    private readonly gravity = 9.81,
   ) {
     const { x, y, z } = half;
     this.body.mass = mass;
@@ -81,16 +82,25 @@ export class Debris {
   update(dt: number, world: VehicleWorld, cars: readonly CarHull[]): void {
     const near = cars.filter((hull) => this.isNear(hull, dt));
     if (this.still) {
-      if (near.length === 0) return;
       this.touching = 0;
       for (const hull of near) this.meet(hull, dt);
-      if (this.touching === 0) return;
+      if (this.touching === 0 && !this.isCarried(world)) return;
       this.still = false;
       this.calm = 0;
     }
     const steps = Math.max(1, Math.ceil(dt / STEP - 1e-6)),
       h = dt / steps;
     for (let i = 0; i < steps && !this.still; i++) this.step(h, world, near, i === 0 ? dt : 0);
+  }
+
+  /** What it lies on moves, or is no longer there. */
+  private isCarried(world: VehicleWorld): boolean {
+    const { body, hit } = this;
+    if (body.position.y < (this.bottom ?? -Infinity)) return false;
+    return (
+      !world.raycast(body.position, this.v.set(0, -1, 0), this.reach + 0.05, hit.reset()) ||
+      hit.velocity.lengthSq() > 1e-6
+    );
   }
 
   private isNear(hull: CarHull, dt: number): boolean {
@@ -110,7 +120,7 @@ export class Debris {
     // Cars have already moved for the whole frame.
     for (const hull of near) this.meet(hull, swept);
 
-    body.velocity.y -= GRAVITY * h;
+    body.velocity.y -= this.gravity * h;
     this.before.copy(body.position);
     this.turned.copy(body.quaternion);
     body.integratePosition(h);
@@ -118,8 +128,9 @@ export class Debris {
     for (const corner of this.corners) this.feel(corner, world);
     this.solve();
 
-    if (body.position.y < -200) this.still = true;
-    const slow = body.velocity.lengthSq() < 0.02 && body.angularVelocity.lengthSq() < 0.08;
+    if (body.position.y < (this.bottom ??= body.position.y - 200)) this.still = true;
+    const carried = this.contacts.slice(0, this.touching).some((c) => c.velocity.lengthSq() > 1e-6);
+    const slow = !carried && body.velocity.lengthSq() < 0.02 && body.angularVelocity.lengthSq() < 0.08;
     this.calm = slow && this.touching > 0 ? this.calm + h : 0;
     if (this.calm > 0.4) this.still = true;
   }

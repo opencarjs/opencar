@@ -16,6 +16,7 @@ import type { Car } from '../Car.js';
 import { isWindow } from '../physics/bodyParts.js';
 import { CarHull } from '../physics/CarHull.js';
 import { Debris } from '../physics/Debris.js';
+import { frameTime } from '../physics/math.js';
 import type { BodyPart } from '../state/carState.js';
 import { isMesh } from '../three.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
@@ -34,6 +35,9 @@ interface Flying {
   readonly spin: Vector3;
   /** Half its size along its own axes. */
   readonly half: Vector3;
+  /** Where it is given up. */
+  bottom: number;
+  gravity: number;
   still: boolean;
 }
 interface Piece {
@@ -50,7 +54,6 @@ interface Piece {
 type AnyCar = Pick<Car, 'on' | 'state' | 'simulation' | 'view' | 'disposed'>;
 
 const SHARDS_PER_WINDOW = 60;
-const GRAVITY = 9.81;
 const DOWN = new Vector3(0, -1, 0);
 
 /**
@@ -99,6 +102,8 @@ export class LooseParts extends Group {
       velocity: new Vector3(),
       spin: new Vector3(),
       half: new Vector3(0.02, 0.003, 0.02),
+      bottom: 0,
+      gravity: 0,
       still: true,
       size: 0,
       car: null,
@@ -138,6 +143,8 @@ export class LooseParts extends Group {
       for (const off of offs) off();
       this.watching.delete(car);
       this.hulls.delete(car);
+      // What lies around stays, but no longer holds on to the car.
+      for (const piece of [...this.pieces, ...this.shards]) if (piece.car === car) piece.car = null;
     };
     this.watching.set(car, unwatch);
     this.hulls.set(car, new CarHull(car.simulation));
@@ -165,7 +172,7 @@ export class LooseParts extends Group {
     const middle = box.getCenter(new Vector3()),
       // What sticks out furthest is thin, so the box is a little smaller.
       half = box.getSize(new Vector3()).multiplyScalar(0.47).clampScalar(0.015, 5);
-    const debris = new Debris(half, /Bumper/.test(part) ? 7 : 1.2),
+    const debris = new Debris(half, /Bumper/.test(part) ? 7 : 1.2, car.simulation.config.simulation.gravity),
       start = this.launch(car, object.position, 1);
     debris.body.position.copy(middle).applyQuaternion(turned).add(object.position);
     debris.body.quaternion.copy(turned);
@@ -198,7 +205,13 @@ export class LooseParts extends Group {
       shard.spin.copy(spin);
       shard.quaternion.identity();
       shard.still = false;
-      Object.assign(shard, { car, part, size: 0.02 + 0.045 * Math.random() });
+      Object.assign(shard, {
+        car,
+        part,
+        bottom: point.y - 200,
+        gravity: car.simulation.config.simulation.gravity,
+        size: 0.02 + 0.045 * Math.random(),
+      });
     }
     this.glass.count = this.shards.length;
     this.moving = Infinity;
@@ -218,6 +231,8 @@ export class LooseParts extends Group {
       velocity,
       spin: new Vector3(random() * 3, random() * 2, random() * 3),
       half: new Vector3(),
+      bottom: at.y - 200,
+      gravity: car.simulation.config.simulation.gravity,
       still: false,
     };
   }
@@ -225,13 +240,8 @@ export class LooseParts extends Group {
   /** Moves everything that has not come to rest. */
   update(dt: number): void {
     this.standStill();
-    for (const [car, unwatch] of Array.from(this.watching))
-      if (car.disposed) {
-        unwatch();
-        // What lies around stays, but no longer holds on to the car.
-        for (const piece of [...this.pieces, ...this.shards]) if (piece.car === car) piece.car = null;
-      }
-    const step = Math.min(dt, 1 / 20);
+    for (const [car, unwatch] of Array.from(this.watching)) if (car.disposed) unwatch();
+    const step = frameTime(dt, 1 / 20);
     const moving = this.pieces.length > 0 ? Array.from(this.hulls.values()) : [];
     for (const hull of moving) hull.update();
     for (const piece of this.pieces) {
@@ -254,7 +264,7 @@ export class LooseParts extends Group {
 
   private fly(part: Flying, dt: number): void {
     const { position, velocity, spin, quaternion, half } = part;
-    velocity.y -= GRAVITY * dt;
+    velocity.y -= part.gravity * dt;
     // Splinters drop where they hit a wall.
     const way = velocity.length() * dt;
     if (
@@ -273,7 +283,7 @@ export class LooseParts extends Group {
     this.from.copy(position).y += 0.5;
     // Nothing below: it falls until it is far away.
     if (!this.world.raycast(this.from, DOWN, 0.5 + rest, this.hit.reset())) {
-      if (position.y < -200) part.still = true;
+      if (position.y < part.bottom) part.still = true;
       return;
     }
     position.y += 0.5 + rest - this.hit.distance;
@@ -318,7 +328,9 @@ export class LooseParts extends Group {
     this.forget(() => true);
   }
 
+  /** Clears everything and leaves the scene. */
   override dispose(): void {
+    this.removeFromParent();
     for (const unwatch of Array.from(this.watching.values())) unwatch();
     this.forget(() => true);
     this.glass.geometry.dispose();

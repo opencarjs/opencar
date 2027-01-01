@@ -102,8 +102,15 @@ export class CarView extends Group {
       this.ownTexture = materials.cracked.map;
     }
     // A carrier keeps whatever transform the model's own root has.
-    const carrier = new Group();
+    const carrier = new Group(),
+      { parent } = this.bodywork;
     carrier.add(this.bodywork);
+    if (model)
+      this.giveBack.push(() => {
+        if (this.bodywork.parent !== carrier) return;
+        if (parent) parent.add(this.bodywork);
+        else carrier.remove(this.bodywork);
+      });
     this.add(carrier);
 
     const wheelMaterials = createWheelMaterials(config);
@@ -185,7 +192,7 @@ export class CarView extends Group {
     // From the caliper's parent to the middle of the wheel, turned like the body.
     const chain = this.bodywork.matrixWorld.clone().multiply(middle).invert();
     if (parent) chain.multiply(parent.matrixWorld);
-    chain.premultiply(new Matrix4().extractRotation(this.bodywork.matrix));
+    chain.premultiply(this.bodywork.matrix.clone().setPosition(0, 0, 0));
     chain.decompose(holder.position, holder.quaternion, holder.scale);
     holder.add(caliper);
     hub.add(holder);

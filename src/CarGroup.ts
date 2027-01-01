@@ -59,7 +59,7 @@ export class SimulationGroup {
       }
     }
     for (const car of cars) car.interpolate(this.accumulator / step);
-    if (this.options.draft) this.shareDraft(cars);
+    if (this.options.draft) this.shareDraft([...this.hulls.keys()]);
     if (errors.length > 0) throw errors[0];
   }
 

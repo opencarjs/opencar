@@ -224,6 +224,7 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
         // Turned off in the moment between building and arriving here.
         if (signal.aborted) audio.dispose();
         throwIfAborted(signal);
+        signal.removeEventListener('abort', forget);
         this.add((this.audio = audio));
         return audio;
       });

@@ -403,12 +403,14 @@ export class Drivetrain {
 
     if (t.autoClutch) {
       const shaftRpm = Math.abs(this.shaftSpeed) / RPM,
-        low = e.idleRpm * 1.05;
-      const launch = clamp01((this.rpm - low) / Math.max(1, t.launchRpm - low)) ** 3;
+        low = e.idleRpm * 1.05,
+        // A truck may never rev as high as it says there.
+        launchRpm = Math.min(t.launchRpm, e.limiterRpm * 0.85);
+      const launch = clamp01((this.rpm - low) / Math.max(1, launchRpm - low)) ** 3;
       // Driving off hard, it keeps slipping until the wheels have caught up with the engine, or the revs would fall off boost.
       const closes = lerp(
         e.idleRpm * 1.3,
-        Math.max(e.idleRpm * 1.3, t.launchRpm),
+        Math.max(e.idleRpm * 1.3, launchRpm),
         this.gear === 1 || this.gear === -1 ? this.throttle : 0,
       );
       const rolling = smoothstep(e.idleRpm * 0.9, closes, shaftRpm);
