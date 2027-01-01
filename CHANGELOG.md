@@ -4,6 +4,8 @@
 
 - **Cars are calmer to drive,** above all with a thumb stick. At high speed the wheels turn less far, the default car has more grip at the rear, and stability control is on by default, except in `presets.rally`, `feels.simulation` and `feels.drift`. A quick flick left and right at 144 km/h used to spin the default car. `assists.stabilityControl: false` turns it off.
 - **Cars answer sooner.** At 100 km/h the default car turns 84 ms after the stick moves, where it took 134. Its tires bite earlier, and cars turn more willingly than a box of their size (`chassis.inertiaScale`).
+- **Traction control knows about cornering.** It leaves each tire only the grip that the corner does not need. Full throttle in a corner used to push the default car 16 degrees sideways, now 4. The default rear differential locks less, too.
+- Road tires have full grip from 50 °C instead of 85. They used to get colder and lose grip in normal driving.
 - `steering.curve` bends the input, for thumb sticks. `steering.response` says how fast the wheels turn, against speed.
 - Stability control waits while the handbrake is on.
 - The body sits firmly on its wheels. Treads are drawn at most 2 cm aside in corners instead of 4.5, and the three road cars have stiffer anti-roll bars, so they lean less.
