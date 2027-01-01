@@ -45,9 +45,16 @@
   background: var(--pink);
   color: var(--white);
 }
+html,
 body {
-  margin: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
+}
+body {
+  position: fixed;
+  margin: 0;
   background: #7fa9cf;
   color: var(--white);
 }
@@ -261,7 +268,8 @@ kbd {
   border-radius: 1em;
 }
 body[data-device='keyboard'] .gamepad,
-body[data-device='gamepad'] .keyboard {
+body[data-device='gamepad'] .keyboard,
+body[data-device='touch'] :is(.keyboard, .gamepad) {
   display: none;
 }
 
@@ -648,4 +656,168 @@ body[data-device='gamepad'] .keyboard {
 #loading span {
   font-size: 20px;
   font-weight: 600;
+}
+
+/* ---- touch screens ---- */
+#touch {
+  position: fixed;
+  inset: 0;
+  display: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+body[data-device='touch'] #touch {
+  display: block;
+}
+body.in-menu #touch {
+  display: none;
+}
+#touch > * {
+  position: absolute;
+}
+#touch-look {
+  inset: 0 0 45% 0;
+}
+#touch-steer {
+  left: 0;
+  bottom: 0;
+  width: 46%;
+  height: 55%;
+}
+/* The rail the thumb slides along. */
+#touch-steer::before {
+  content: '';
+  position: absolute;
+  left: calc(max(var(--edge), env(safe-area-inset-left)) + 12px);
+  bottom: calc(var(--edge) + 31px);
+  width: 184px;
+  height: 6px;
+  background: rgb(255 255 255 / 0.4);
+}
+#touch-steer i {
+  position: absolute;
+  left: calc(max(var(--edge), env(safe-area-inset-left)) + 76px);
+  bottom: var(--edge);
+  width: 56px;
+  height: 68px;
+  border: 2px solid #fff;
+  background: rgb(13 17 23 / 0.5);
+  transform: skewX(-9deg);
+}
+#touch-steer.held i {
+  background: var(--pink);
+}
+:is(#touch-gas, #touch-brake, #touch-handbrake, #touch-rewind),
+#touch button {
+  display: grid;
+  place-content: center;
+  border: 2px solid rgb(255 255 255 / 0.8);
+  border-radius: 0;
+  background: rgb(13 17 23 / 0.5);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: 19px;
+  transform: skewX(-9deg);
+}
+#touch .held,
+#touch button:active {
+  background: var(--pink);
+}
+#touch #touch-steer.held,
+#touch #touch-look.held {
+  background: none;
+}
+#touch-gas {
+  right: calc(max(var(--edge), env(safe-area-inset-right)) + 4px);
+  bottom: var(--edge);
+  width: 86px;
+  height: 128px;
+}
+#touch-brake {
+  right: calc(max(var(--edge), env(safe-area-inset-right)) + 104px);
+  bottom: var(--edge);
+  width: 86px;
+  height: 92px;
+}
+#touch-handbrake {
+  right: calc(max(var(--edge), env(safe-area-inset-right)) + 204px);
+  bottom: var(--edge);
+  width: 70px;
+  height: 60px;
+}
+#touch-buttons {
+  top: var(--edge);
+  left: 50%;
+  display: flex;
+  gap: 10px;
+  translate: -50% 0;
+}
+#touch-rewind,
+#touch button {
+  min-width: 52px;
+  height: 46px;
+  padding: 0 12px;
+}
+/* Thumbs need the lower corners, so the gauges move up. */
+body[data-device='touch'] {
+  --gauge: clamp(104px, 34vh, 180px);
+}
+body[data-device='touch'] #left {
+  top: var(--edge);
+  bottom: auto;
+}
+body[data-device='touch'] #dial {
+  top: var(--edge);
+  bottom: auto;
+}
+body[data-device='touch'] #laps {
+  top: calc(var(--edge) + 56px);
+  right: 50%;
+  justify-items: center;
+  translate: 50% 0;
+}
+body[data-device='touch'] #laps output {
+  font-size: 30px;
+}
+body[data-device='touch'] #hud::before {
+  background: linear-gradient(rgb(8 12 18 / 0.34), transparent 45%);
+}
+body[data-device='touch'] #message {
+  top: 38vh;
+}
+body[data-device='touch'] #telemetry {
+  display: none;
+}
+@media (orientation: portrait) {
+  body[data-device='touch'] #touch::after {
+    content: 'Turn your phone sideways for more room';
+    position: absolute;
+    top: 45%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 20px;
+    font-weight: 700;
+    text-shadow: 0 1px 6px rgb(0 0 0 / 0.7);
+  }
+  #touch-handbrake {
+    right: calc(var(--edge) + 104px);
+    bottom: calc(var(--edge) + 104px);
+  }
+  body[data-device='touch'] :is(#left, #dial) {
+    top: calc(var(--edge) + 62px);
+  }
+  body[data-device='touch'] #laps {
+    top: calc(var(--edge) + var(--gauge) + 76px);
+  }
+  #touch-steer i {
+    left: calc(var(--edge) + 50px);
+  }
+  #touch-steer::before {
+    left: var(--edge);
+    width: 156px;
+  }
 }

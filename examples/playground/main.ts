@@ -47,6 +47,7 @@ import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
 import { createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
+import { TouchPad } from './TouchPad.js';
 import { createSky, createTrack } from './track.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
@@ -264,7 +265,8 @@ async function turnSoundOn(): Promise<void> {
     hud.say('Sound could not start. Reload to try again');
   }
 }
-for (const type of ['pointerdown', 'keydown'])
+// On phones, only lifting the finger counts as a click.
+for (const type of ['pointerdown', 'pointerup', 'keydown'])
   addEventListener(type, () => {
     if (!soundWanted) {
       soundWanted = true;
@@ -349,6 +351,13 @@ const controls = new Controls({
     if (device === 'gamepad' && listener.context.state === 'suspended') hud.say('Click once to turn the sound on');
   },
 });
+const touchPad = new TouchPad(controls, (action) => actions[action]());
+document.querySelector('#hud')!.after(touchPad.element);
+addEventListener('pointerdown', ({ pointerType }) => {
+  if (pointerType === 'touch') controls.use('touch');
+});
+// Phones and tablets show their pedals right away.
+if (matchMedia('(pointer: coarse)').matches) controls.use('touch');
 
 const menu = new Menu(
   document.querySelector<HTMLDialogElement>('#menu')!,
@@ -427,7 +436,8 @@ function makeRoom(dt: number): void {
 reset();
 
 function resize(): void {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // Phones have many pixels and little power.
+  renderer.setPixelRatio(Math.min(devicePixelRatio, matchMedia('(pointer: coarse)').matches ? 1.5 : 2));
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   // Keep about 60 degrees from side to side on narrow windows, or the car fills them.

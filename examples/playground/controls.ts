@@ -38,7 +38,7 @@ export type Action =
   | 'night'
   | 'menu';
 export type Step = 'up' | 'down' | 'left' | 'right' | 'accept' | 'back' | 'nextTab' | 'previousTab';
-export type Device = 'keyboard' | 'gamepad';
+export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 const KEY_ACTIONS: Readonly<Record<string, Action | CarCommand>> = {
   KeyL: 'headlights.next',
@@ -161,6 +161,8 @@ export class Controls {
   inMenu = false;
   /** Whether the player wants to go back in time. */
   rewinding = false;
+  /** What fingers do on the screen. Written by `TouchPad`. */
+  readonly touch = { throttle: 0, brake: 0, steer: 0, handbrake: 0, rewind: 0, look: { x: 0, y: 0 } };
   private readonly held = new Set<string>();
   /** Pedals and steering as worked by keys. */
   private readonly eased = { throttle: 0, brake: 0, steer: 0 };
@@ -197,7 +199,8 @@ export class Controls {
     if (action) this.options.onAction(action);
   }
 
-  private use(device: Device): void {
+  /** Switches the help on the screen to another device. */
+  use(device: Device): void {
     if (device === this.device) return;
     this.device = device;
     this.options.onDevice?.(device);
@@ -216,13 +219,13 @@ export class Controls {
       return;
     }
     const key = (...codes: readonly string[]): number => +codes.some((code) => this.held.has(code));
-    const { eased } = this;
+    const { eased, touch } = this;
     const towards = (now: number, target: number, rate: number): number =>
       now + Math.max(-rate * dt, Math.min(rate * dt, target - now));
     // Keys are on or off, so ease them like a foot and a hand would.
-    eased.throttle = towards(eased.throttle, key('KeyW'), 6);
-    eased.brake = towards(eased.brake, key('KeyS'), 7);
-    eased.steer = towards(eased.steer, key('KeyD') - key('KeyA'), 4.5);
+    eased.throttle = towards(eased.throttle, Math.max(key('KeyW'), touch.throttle), 6);
+    eased.brake = towards(eased.brake, Math.max(key('KeyS'), touch.brake), 7);
+    eased.steer = towards(eased.steer, touch.steer || key('KeyD') - key('KeyA'), touch.steer ? 9 : 4.5);
 
     const pad = this.readPad();
     const axis = (i: number): number => pad?.axes[i] ?? 0,
@@ -232,14 +235,14 @@ export class Controls {
     input.throttle = Math.max(eased.throttle, live(button(PAD.rt), TRIGGER_DEAD_ZONE));
     input.brake = Math.max(eased.brake, live(button(PAD.lt), TRIGGER_DEAD_ZONE));
     input.steer = stick || eased.steer;
-    input.handbrake = Math.max(key('Space'), button(PAD.a));
+    input.handbrake = Math.max(key('Space'), button(PAD.a), touch.handbrake);
     input.clutch = Math.max(key('ShiftLeft', 'ShiftRight'), button(PAD.lb));
-    this.rewinding = key('KeyR') > 0 || button(PAD.y) > 0.5;
+    this.rewinding = key('KeyR') > 0 || button(PAD.y) > 0.5 || touch.rewind > 0;
 
     const tilt = Math.hypot(axis(2), axis(3)),
       reach = live(tilt, LOOK_DEAD_ZONE);
-    this.look.x = reach > 0 ? (axis(2) / tilt) * reach : key('ArrowRight') - key('ArrowLeft');
-    this.look.y = reach > 0 ? (-axis(3) / tilt) * reach : key('ArrowUp') - key('ArrowDown');
+    this.look.x = reach > 0 ? (axis(2) / tilt) * reach : touch.look.x || key('ArrowRight') - key('ArrowLeft');
+    this.look.y = reach > 0 ? (-axis(3) / tilt) * reach : touch.look.y || key('ArrowUp') - key('ArrowDown');
     if (pad && (stick !== 0 || reach > 0 || pad.buttons.some((b) => b.value > 0.1))) this.use('gamepad');
   }
 

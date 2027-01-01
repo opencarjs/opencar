@@ -132,6 +132,20 @@ describe('keyboard', () => {
   });
 });
 
+describe('touch screen', () => {
+  it('drives alongside the keyboard, and lets go again', () => {
+    const t = setup(),
+      { touch } = t.controls;
+    Object.assign(touch, { throttle: 1, steer: -0.5, handbrake: 1, rewind: 1, look: { x: 0.4, y: -1 } });
+    expect(t.run(60)).toEqual({ throttle: 1, brake: 0, steer: -0.5, handbrake: 1, clutch: 0 });
+    expect({ ...t.controls.look }).toEqual({ x: 0.4, y: -1 });
+    expect(t.controls.rewinding).toBe(true);
+    Object.assign(touch, { throttle: 0, steer: 0, handbrake: 0, rewind: 0, look: { x: 0, y: 0 } });
+    expect(t.run(60)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+    expect(t.controls.rewinding).toBe(false);
+  });
+});
+
 describe('Xbox controller', () => {
   it('passes triggers and sticks straight through', () => {
     const t = setup();
