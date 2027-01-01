@@ -31,7 +31,7 @@ import { CameraRig } from './CameraRig.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
-import { createTabs } from './settings.js';
+import { createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
 import { createSky, createTrack } from './track.js';
 
@@ -200,21 +200,18 @@ const recover = (): void => {
   car.recover();
   rig.snap();
 };
-function stunt(kind: 'blowover' | 'rollover'): void {
-  const flying = kind === 'blowover';
-  // Behind the wall there is room to fly. The gravel strip runs along z, so the car slides along it sideways.
-  car.reset(
-    flying
-      ? {
-          position: new Vector3(0, 0.5, 100),
-          quaternion: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.2),
-        }
-      : {
-          position: new Vector3(26, 0.05, 6),
-          quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI / 2),
-        },
-  );
-  car.simulation.body.velocity.set(0, 0, flying ? 85 : 30);
+function stunt(kind: Stunt): void {
+  const turned = (x: number, y: number, angle: number): Quaternion =>
+    new Quaternion().setFromAxisAngle(new Vector3(x, y, 0), angle);
+  const [position, quaternion, velocity] = {
+    // Behind the wall there is room to fly.
+    blowover: [new Vector3(0, 0.5, 100), turned(1, 0, -0.2), new Vector3(0, 0, 85)],
+    // The gravel runs along z, so the car slides along it sideways.
+    rollover: [new Vector3(26, 0.05, 6), turned(0, 1, Math.PI / 2), new Vector3(0, 0, 30)],
+    kerb: [new Vector3(-3, 0, 20), turned(0, 1, 0), new Vector3(-20, 0, 0)],
+  }[kind] as [Vector3, Quaternion, Vector3];
+  car.reset({ position, quaternion });
+  car.simulation.body.velocity.copy(velocity);
   rig.snap();
   menu.close();
 }

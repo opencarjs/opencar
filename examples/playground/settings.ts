@@ -28,6 +28,8 @@ const PAINTS = {
   '#22262c': 'Graphite',
 } as const;
 
+export type Stunt = 'blowover' | 'rollover' | 'kerb';
+
 export interface Game {
   readonly car: Car<readonly CarPart[]>;
   readonly preset: PresetName;
@@ -43,7 +45,7 @@ export interface Game {
   reset(): void;
   recover(): void;
   /** Throws the car into an accident and closes the menu to watch it. */
-  stunt(kind: 'blowover' | 'rollover'): void;
+  stunt(kind: Stunt): void;
   repair(): void;
 }
 
@@ -398,6 +400,7 @@ export function createTabs(game: Game): readonly Tab[] {
         ),
         { kind: 'action', label: 'Show a blowover', run: () => game.stunt('blowover') },
         { kind: 'action', label: 'Show a rollover', run: () => game.stunt('rollover') },
+        { kind: 'action', label: 'Trip over a kerb', run: () => game.stunt('kerb') },
         { kind: 'action', label: 'Back onto the wheels', run: () => game.recover() },
       ],
     },
