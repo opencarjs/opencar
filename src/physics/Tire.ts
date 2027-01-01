@@ -152,9 +152,11 @@ export class Tire {
     this.stretchX = (this.stretchX + dt * vs) / (1 + (dt * rolling) / lengthX);
     this.stretchY = (this.stretchY + dt * vy) / (1 + (dt * rolling) / lengthY);
 
+    // A heavily loaded tire needs more slip for its grip, so its cornering stiffness grows more slowly than the load.
+    const tanPeakAngle = this.tanPeakAngle * Math.max(0.2, load / c.nominalLoad) ** 0.25;
     const camberSlip = c.camberThrust * lean;
     let sx = this.stretchX / (lengthX * c.peakSlipRatio);
-    let sy = this.stretchY / (lengthY * this.tanPeakAngle);
+    let sy = this.stretchY / (lengthY * tanPeakAngle);
     const wound = Math.hypot(sx, sy);
     if (wound > MAX_SLIP) {
       const k = MAX_SLIP / wound;
@@ -165,7 +167,7 @@ export class Tire {
     }
     this.slipRatio = this.stretchX / lengthX;
     this.slipAngle = Math.atan(this.stretchY / lengthY);
-    sy += camberSlip / this.tanPeakAngle;
+    sy += camberSlip / tanPeakAngle;
     const s = Math.hypot(sx, sy);
     this.slip = s;
 
@@ -198,7 +200,7 @@ export class Tire {
     if (slow > 0) {
       const wheelMass = c.inertia / (c.radius * c.radius);
       fx += slow * vs * 1.2 * Math.sqrt(((limitX * this.peakSlope) / (lengthX * c.peakSlipRatio)) * wheelMass);
-      fy -= slow * vy * 0.5 * Math.sqrt(((limitY * this.peakSlope) / (lengthY * this.tanPeakAngle)) * (load / 9.81));
+      fy -= slow * vy * 0.5 * Math.sqrt(((limitY * this.peakSlope) / (lengthY * tanPeakAngle)) * (load / 9.81));
       const over = Math.hypot(fx / (limitX || 1), fy / (limitY || 1));
       if (over > 1) {
         fx /= over;

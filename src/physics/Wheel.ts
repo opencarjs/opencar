@@ -32,6 +32,7 @@ const SAVED = [
   'brakeTorque',
   'brakeEnergy',
   'absRelease',
+  'absSlip',
 ] as const;
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
 export type AxleName = 'front' | 'rear';
@@ -94,6 +95,8 @@ export class Wheel {
   brakeTorque = 0;
   /** 1 lets the driver brake fully, lower values are ABS releasing. */
   absRelease = 1;
+  /** Slip that ABS saw last. */
+  private absSlip = 0;
   /** Energy the brake absorbed this step, in J. */
   brakeEnergy = 0;
 
@@ -136,6 +139,7 @@ export class Wheel {
     this.deflection = 0;
     this.grounded = false;
     this.absRelease = 1;
+    this.absSlip = 0;
   }
 
   reset(config: CarConfig): void {
@@ -237,9 +241,14 @@ export class Wheel {
   updateAbs(enabled: boolean, speed: number, dt: number): void {
     if (!enabled || speed < 2 || !this.grounded) {
       this.absRelease = 1;
+      this.absSlip = this.tire.slipRatio;
       return;
     }
-    const error = 1 + this.tire.slipRatio / this.tireConfig.peakSlipRatio;
+    const { slipRatio } = this.tire,
+      rate = (slipRatio - this.absSlip) / dt;
+    this.absSlip = slipRatio;
+    // Looks ahead, or the wheel is long past the peak before the pressure is down.
+    const error = 1 + (slipRatio + 0.02 * rate) / this.tireConfig.peakSlipRatio;
     // Changes in proportion to what is let through now. The steps then suit ice as well as dry asphalt.
     this.absRelease = clamp(this.absRelease * Math.exp(dt * Math.max(-40, error * (error < 0 ? 16 : 8))), 0.002, 1);
   }

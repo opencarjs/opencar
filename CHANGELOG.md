@@ -22,6 +22,8 @@
 - Clutch and differentials heat up when they slip. With `mechanicalDamage.clutch` and `mechanicalDamage.differentials`, both off by default, they also wear out, burn and break. `car.wearClutch()` and `car.breakDifferential()` do it by command.
 - ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
+- Handling closer to real cars, checked against magazine tests: ABS stops from 100 km/h are 3 to 5 m shorter, launches are quicker, and the tires answer less sharply and lose grip more gradually under load. New options: `suspension.*.antiPitch` and `steering.casterTrail`.
+- In a slide, you can always steer as far into it as the car is going.
 - `car.disableAudio()` turns sound off again.
 - Wheels of your own model keep the size and turn they have in the model, and textures of your own are never disposed.
 - `MeshWorld` leaves cars out, so it can read your whole scene.

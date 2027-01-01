@@ -355,7 +355,13 @@ export class Drivetrain {
       const shaftRpm = Math.abs(this.shaftSpeed) / RPM,
         low = e.idleRpm * 1.05;
       const launch = clamp01((this.rpm - low) / Math.max(1, t.launchRpm - low)) ** 3;
-      const rolling = smoothstep(e.idleRpm * 0.9, e.idleRpm * 1.3, shaftRpm);
+      // Driving off hard, it keeps slipping until the wheels have caught up with the engine, or the revs would fall off boost.
+      const closes = lerp(
+        e.idleRpm * 1.3,
+        Math.max(e.idleRpm * 1.3, t.launchRpm),
+        this.gear === 1 || this.gear === -1 ? this.throttle : 0,
+      );
+      const rolling = smoothstep(e.idleRpm * 0.9, closes, shaftRpm);
       const feed = t.clutchEngageTime > 0 ? clamp01((this.sinceShift - t.shiftTime) / t.clutchEngageTime) : 1;
       this.clutchEngagement = Math.max(launch * tractionLimit, rolling) * feed;
     } else {
