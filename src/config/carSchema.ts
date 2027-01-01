@@ -109,6 +109,8 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
       slipHeating: unit(0.5),
       coolingAtRest: nonNegative(12, 'W/K'),
       coolingPerSpeed: nonNegative(2.2, 'W/K per m/s'),
+      /** Heat that passes between tread and road. */
+      roadContact: nonNegative(10, 'W/K'),
       /** Grip multiplier against tread temperature. */
       grip: curve('degC', 'multiplier', [
         [0, 0.82],
@@ -129,18 +131,16 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
         [1, 0.6],
       ]),
     }),
-    /** A locked wheel slides on one spot and grinds it flat. From then on the tire thumps. */
+    /** How flat spots form. They only do with `tireDamage.flatSpots` on. */
     flatSpots: object({
-      /** Depth lost per megajoule of sliding while locked. 0 disables flat spots. */
+      /** Depth lost per megajoule of sliding while locked. */
       rate: nonNegative(0.008, 'm/MJ'),
       /** Depth that counts as a flat spot in `car.state` and fires the event. */
       minDepth: positive(0.001, 'm'),
     }),
-    /** A burst tire sinks onto its rim, drags, and has little grip until it is repaired. */
+    /** What bursts a tire, and how it drives then. Only `car.blowTire()` bursts one unless `tireDamage.blowouts` is on. */
     blowout: object({
-      /** Turn this off to rule out every cause but `car.blowTire()`. */
-      enabled: bool(true),
-      /** Tread temperature that bursts it. Half a minute of donuts stays below the default, a long burnout does not. */
+      /** Tread temperature that harms it. It bursts after a second or two, sooner if hotter. Half a minute of donuts stays below the default. */
       temperature: positive(260, 'degC'),
       /** Load from a kerb or a landing that bursts it. */
       impactLoad: positive(50_000, 'N'),
@@ -201,6 +201,8 @@ const surface = object({
   roughness: num(0, { min: 0, max: 0.2, unit: 'm' }),
   /** 0 squeals like pavement, 1 crunches like gravel. */
   looseness: unit(0),
+  /** Set this where the ground does not follow `simulation.roadTemperature`. */
+  temperature: optional(num(0, { min: -100, max: 300, unit: 'degC' })),
 });
 
 export const carSchema = object({
@@ -416,6 +418,16 @@ export const carSchema = object({
     creaseFrequency: positive(4.5, '1/m'),
   }),
 
+  /** Damage that driving does to tires. All of it is off until you turn it on. Can be changed while driving. */
+  tireDamage: object({
+    /** Wheels that slide while locked grind flat spots into their tires, which then shake and thump. */
+    flatSpots: bool(false),
+    /** Tires burst from heat, hard hits and when worn through. */
+    blowouts: bool(false),
+    /** How fast tires suffer. 1 is realistic, 0 stops all damage and wear. */
+    rate: num(1, { min: 0, max: 1000 }),
+  }),
+
   /** Ground types by name. A world reports one of these names for each hit. Add your own freely. */
   surfaces: record(surface, {
     asphalt: { grip: 1, roughness: 0.0015 },
@@ -424,8 +436,8 @@ export const carSchema = object({
     dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7 },
     gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1 },
     grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55 },
-    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5 },
-    ice: { grip: 0.12, looseness: 0.05 },
+    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5, temperature: -3 },
+    ice: { grip: 0.12, looseness: 0.05, temperature: -5 },
   }),
 
   audio: object({
@@ -580,7 +592,10 @@ export const carSchema = object({
     /** Longest frame simulated. Longer ones slow down instead of spiralling. */
     maxFrameTime: num(0.1, { min: 0.005, max: 1, unit: 's' }),
     gravity: num(9.81, { min: 0, max: 100, unit: 'm/s^2' }),
+    /** Air temperature. Cools brakes and tires. */
     ambientTemperature: num(22, { min: -100, max: 200, unit: 'degC' }),
+    /** Temperature of the road. Sun can make tarmac much hotter than the air. */
+    roadTemperature: num(30, { min: -100, max: 300, unit: 'degC' }),
   }),
 });
 

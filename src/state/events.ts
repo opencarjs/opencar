@@ -46,6 +46,8 @@ export interface CarEventMap {
   repair: Record<string, never>;
   /** A light switch moved. For what is lit at any moment, watch `state.lamps`. */
   lights: LightsEvent;
+  /** A new tire was fitted with `repairTires`. */
+  tireRepair: { readonly wheel: WheelIndex };
   /** A locked wheel ground a flat spot into its tire. Fired once per tire until it is repaired. */
   flatSpot: { readonly wheel: WheelIndex; readonly depth: number };
   /** A part changed its state, by command, by itself or in a crash. */

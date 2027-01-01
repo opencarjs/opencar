@@ -34,6 +34,8 @@ export class Tire {
   temperature = 0;
   /** 0 is new, 1 is worn out. */
   wear = 0;
+  /** Harm from heat and hits, from 0 to 1. At 1 the tire bursts. */
+  damage = 0;
   /** Air left, from 1 down to 0 after a blowout. */
   pressure = 1;
   readonly flatSpots = new FlatSpots(() => this.config.radius);
@@ -63,10 +65,9 @@ export class Tire {
     this.tanPeakAngle = Math.tan(config.peakSlipAngle * DEG);
   }
 
-  /** A new tire of the same make. */
+  /** A new tire of the same make. Air comes back over the next moments, or the car would jump. */
   repair(): void {
-    this.wear = 0;
-    this.pressure = 1;
+    this.wear = this.damage = 0;
     this.temperature = this.config.thermal.initialTemperature;
     this.flatSpots.reset();
   }
@@ -74,6 +75,7 @@ export class Tire {
   reset(): void {
     this.release();
     this.repair();
+    this.pressure = 1;
   }
 
   /** The tire left the ground. */
@@ -152,16 +154,25 @@ export class Tire {
   }
 
   /** Advances temperature and wear using power averaged over the step. */
-  updateCondition(slidingPower: number, load: number, speed: number, ambient: number, dt: number): void {
-    const { thermal: t, wear, rollingResistance } = this.config;
+  updateCondition(
+    slidingPower: number,
+    load: number,
+    speed: number,
+    air: number,
+    road: number,
+    damageRate: number,
+    dt: number,
+  ): void {
+    const { thermal: t, wear, rollingResistance, nominalLoad } = this.config;
     if (t.enabled) {
       const heating = t.slipHeating * slidingPower + 0.5 * rollingResistance * load * speed;
-      const cooling = t.coolingAtRest + t.coolingPerSpeed * speed;
+      const toAir = t.coolingAtRest + t.coolingPerSpeed * speed,
+        toRoad = t.roadContact * Math.min(2, load / nominalLoad);
       // Implicit in temperature, so extreme cooling settings stay stable.
       this.temperature =
-        (this.temperature + (dt / t.heatCapacity) * (heating + cooling * ambient)) /
-        (1 + (dt * cooling) / t.heatCapacity);
+        (this.temperature + (dt / t.heatCapacity) * (heating + toAir * air + toRoad * road)) /
+        (1 + (dt * (toAir + toRoad)) / t.heatCapacity);
     }
-    this.wear = clamp01(this.wear + (slidingPower * dt * wear.rate) / 1e6);
+    this.wear = clamp01(this.wear + (slidingPower * dt * wear.rate * damageRate) / 1e6);
   }
 }

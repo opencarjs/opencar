@@ -4,7 +4,7 @@ import { eitherSignal, throwIfAborted } from './abort.js';
 import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
 import type { CarPart, PartCommand, PartStates } from './parts/part.js';
-import { type CarInput, CarSimulation, type Pose } from './physics/CarSimulation.js';
+import { type CarInput, CarSimulation, type CarTemperatures, type Pose } from './physics/CarSimulation.js';
 import type { CarCommand, CarState } from './state/carState.js';
 import type { AnyCarEventListener, CarEventListener, CarEventName, WheelIndex } from './state/events.js';
 import type { ReadonlyStore } from './state/store.js';
@@ -204,6 +204,16 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.simulation.reset(pose);
     this.syncPose();
     this.view.update();
+  }
+
+  /** Fits new tires while driving: on all wheels, or on those you name, such as `repairTires(0, 1)` for the front. */
+  repairTires(...wheels: readonly WheelIndex[]): void {
+    this.simulation.repairTires(...wheels);
+  }
+
+  /** Air, road, tires and brakes in degC. */
+  get temperatures(): CarTemperatures {
+    return this.simulation.temperatures;
   }
 
   /** Fixes the body and the tires without stopping the car. */

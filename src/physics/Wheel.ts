@@ -48,6 +48,8 @@ export class Wheel {
   grounded = false;
   surface: SurfaceConfig = defaultCarConfig.surfaces['asphalt']!;
   surfaceName = 'asphalt';
+  /** Temperature of the ground under it in degC. */
+  roadTemperature = 0;
   readonly contactPoint = new Vector3();
   readonly contactNormal = new Vector3(0, 1, 0);
   readonly hit = new RayHit();
@@ -163,6 +165,7 @@ export class Wheel {
       return;
     }
     const error = 1 + this.tire.slipRatio / this.tireConfig.peakSlipRatio;
-    this.absRelease = clamp(this.absRelease + dt * clamp(error * (error < 0 ? 25 : 12), -25, 8), 0.05, 1);
+    // Changes in proportion to what is let through now. The steps then suit ice as well as dry asphalt.
+    this.absRelease = clamp(this.absRelease * Math.exp(dt * Math.max(-40, error * (error < 0 ? 16 : 8))), 0.002, 1);
   }
 }

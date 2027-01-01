@@ -2,14 +2,17 @@ import { describe, expect, it } from 'bun:test';
 
 import { BoxGeometry, Group, Mesh, PlaneGeometry } from 'three';
 
-import type { CarConfigInput } from '../src/config/index.js';
+import { type CarConfigInput, extendCarConfig } from '../src/config/index.js';
+import { presets } from '../src/config/presets.js';
 import type { CarSimulation } from '../src/physics/CarSimulation.js';
 import { FlatSpots } from '../src/physics/FlatSpots.js';
 import type { CarEventMap } from '../src/state/events.js';
 import { MeshWorld } from '../src/world/MeshWorld.js';
+import { FlatWorld } from '../src/world/VehicleWorld.js';
 import { run, simulate } from './helpers.js';
 
-const noAbs: CarConfigInput = { assists: { abs: false, autoReverse: false } };
+const damage: CarConfigInput = { tireDamage: { flatSpots: true, blowouts: true } };
+const noAbs: CarConfigInput = { ...damage, assists: { abs: false, autoReverse: false } };
 const blowouts = (car: CarSimulation): CarEventMap['blowout'][] => {
   const events: CarEventMap['blowout'][] = [];
   car.on('blowout', (e) => events.push(e));
@@ -35,19 +38,14 @@ describe('flat spots', () => {
       run(car, 6, () => car.forwardSpeed < 0.2);
       return car;
     };
-    expect(stop({ assists: { autoReverse: false } }).state.getState().tires).toEqual([
+    expect(stop({ ...damage, assists: { autoReverse: false } }).state.getState().tires).toEqual([
       'intact',
       'intact',
       'intact',
       'intact',
     ]);
     expect(stop(noAbs).state.getState().tires).toContain('flatSpotted');
-    expect(
-      stop({
-        ...noAbs,
-        tires: { front: { flatSpots: { rate: 0 } }, rear: { flatSpots: { rate: 0 } } },
-      }).state.getState().tires,
-    ).not.toContain('flatSpotted');
+    expect(stop({ assists: noAbs.assists! }).state.getState().tires).not.toContain('flatSpotted');
   });
 
   it('stay shallower than the tire if it is made smaller', () => {
@@ -105,35 +103,37 @@ describe('blowouts', () => {
     expect(events).toEqual([{ wheel: 2, cause: 'command' }]);
     expect(car.wheels[2]!.tire.pressure).toBeLessThan(0.01);
     car.repair();
+    run(car, 1);
     expect(car.wheels[2]!.tire.pressure).toBe(1);
     expect(car.state.getState().tires[2]).toBe('intact');
   });
 
   it('do not come back right after a repair', () => {
-    const car = simulate(),
+    const car = simulate(damage),
       events = blowouts(car);
-    car.wheels[0]!.tire.temperature = 300;
-    run(car, 0.1);
+    car.wheels[0]!.tire.temperature = 320;
+    run(car, 1);
     car.repair();
     run(car, 0.5);
     expect(events).toHaveLength(1);
     expect(car.state.getState().tires[0]).toBe('intact');
   });
 
-  it('come from heat and wear, unless turned off', () => {
-    const hot = (enabled: boolean): CarEventMap['blowout'][] => {
-      const car = simulate({ tires: { front: { blowout: { enabled } } } }),
+  it('come from heat and wear, but only if turned on', () => {
+    const hot = (config: CarConfigInput): CarEventMap['blowout'][] => {
+      const car = simulate(config),
         events = blowouts(car);
-      car.wheels[1]!.tire.temperature = 300;
+      car.wheels[1]!.tire.temperature = 320;
       car.wheels[0]!.tire.wear = 1;
-      run(car, 0.1);
+      run(car, 1);
       return events;
     };
-    expect(hot(true)).toEqual([
+    expect(hot(damage)).toEqual([
       { wheel: 0, cause: 'wear' },
       { wheel: 1, cause: 'heat' },
     ]);
-    expect(hot(false)).toEqual([]);
+    expect(hot({})).toEqual([]);
+    expect(hot({ tireDamage: { ...damage.tireDamage, rate: 0 } })).toEqual([]);
   });
 
   it('come from hitting a kerb fast, not from creeping over it', () => {
@@ -142,8 +142,8 @@ describe('blowouts', () => {
     kerb.position.set(0, 0.055, 40);
     world.add(kerb);
     world.updateMatrixWorld(true);
-    const hit = (speed: number): string[] => {
-      const car = simulate({}, { speed }, new MeshWorld(world)),
+    const hit = (speed: number, rate = 1): string[] => {
+      const car = simulate({ tireDamage: { blowouts: true, rate } }, { speed }, new MeshWorld(world)),
         events = blowouts(car);
       if (speed < 10) car.input.throttle = 0.2;
       run(car, 30 / speed, () => car.body.position.z > 16);
@@ -152,14 +152,109 @@ describe('blowouts', () => {
     };
     expect(hit(25)).toContain('impact');
     expect(hit(4)).toEqual([]);
+    expect(hit(25, 0.2)).toEqual([]);
   });
 
   it('leave hard driving alone', () => {
-    const car = simulate({ assists: { tractionControl: false } }, { speed: 15 }),
+    const car = simulate({ ...damage, assists: { tractionControl: false } }, { speed: 15 }),
       events = blowouts(car);
     car.input.throttle = 1;
     car.input.steer = 1;
     run(car, 20);
     expect(events).toEqual([]);
+  });
+});
+
+describe('tire damage', () => {
+  it('grows with a rate that can change while driving', () => {
+    const depthAfter = (rate: number): number => {
+      const car = simulate(noAbs, { speed: 30 });
+      car.configure(extendCarConfig(car.config, { tireDamage: { rate } }));
+      car.input.brake = 1;
+      run(car, 1.5);
+      return Math.max(...car.wheels.map((w) => w.tire.flatSpots.depth));
+    };
+    expect(depthAfter(0)).toBe(0);
+    expect(depthAfter(3) / depthAfter(1)).toBeCloseTo(3, 0);
+  });
+
+  it('never grinds away more than a tire has, even with blowouts off', () => {
+    const car = simulate({ ...noAbs, tireDamage: { flatSpots: true, rate: 500 } }, { speed: 30 });
+    car.input.brake = 1;
+    run(car, 3);
+    expect(Math.max(...car.wheels.map((w) => w.tire.flatSpots.depth))).toBeCloseTo(0.009, 6);
+  });
+
+  it('can be repaired tire by tire while driving, without a jolt', () => {
+    const car = simulate({}, { speed: 20 }),
+      repaired: number[] = [];
+    car.on('tireRepair', ({ wheel }) => repaired.push(wheel));
+    car.blowTire(0);
+    car.blowTire(3);
+    run(car, 1);
+    car.repairTires(0);
+    expect(car.state.getState().tires).toEqual(['intact', 'intact', 'intact', 'blown']);
+    let hardest = 0;
+    run(car, 1, () => void (hardest = Math.max(hardest, car.wheels[0]!.load)));
+    expect(hardest).toBeLessThan(2 * car.wheels[0]!.staticLoad);
+    car.repairTires();
+    expect(car.state.getState().tires).toEqual(['intact', 'intact', 'intact', 'intact']);
+    expect(repaired).toEqual([0, 0, 1, 2, 3]);
+  });
+});
+
+describe('temperatures', () => {
+  const tireAfter = (simulation: CarConfigInput['simulation'], ground = 'asphalt'): number => {
+    const car = simulate({ simulation: simulation! }, { speed: 20 }, new FlatWorld(0, ground));
+    run(car, 30);
+    return car.temperatures.tires[0]!;
+  };
+
+  it('of air and road pass to the tires', () => {
+    const normal = tireAfter({});
+    expect(tireAfter({ ambientTemperature: -10 })).toBeLessThan(normal - 2);
+    expect(tireAfter({ roadTemperature: 60 })).toBeGreaterThan(normal + 0.5);
+    expect(tireAfter({}, 'ice')).toBeLessThan(normal - 0.5);
+  });
+
+  it('can be read in one place', () => {
+    const car = simulate({ simulation: { ambientTemperature: 5, roadTemperature: 12 } }, {}, new FlatWorld(0, 'ice'));
+    run(car, 0.1);
+    const { air, road, tires, brakes } = car.temperatures;
+    expect(air).toBe(5);
+    expect(road).toEqual([-5, -5, -5, -5]);
+    expect(tires[0]).toBeCloseTo(65, 0);
+    expect(brakes[3]).toBeCloseTo(5, 1);
+  });
+});
+
+describe('ABS on ice', () => {
+  const brake = (abs: boolean, steer: number, preset: CarConfigInput): { car: CarSimulation; turning: number } => {
+    const car = simulate({ ...preset, assists: { abs, autoReverse: false } }, { speed: 14 }, new FlatWorld(0, 'ice'));
+    car.input.brake = 1;
+    car.input.steer = steer;
+    let turning = 0,
+      steps = 0;
+    run(car, 30, (time) => {
+      const [wheel] = car.wheels;
+      if (time > 1 && car.forwardSpeed > 4) {
+        turning += (wheel!.spin * wheel!.tireConfig.radius) / car.forwardSpeed;
+        steps++;
+      }
+      return car.body.velocity.length() < 0.5;
+    });
+    return { car, turning: turning / steps };
+  };
+
+  it.each(['gt', 'muscle', 'hotHatch'] as const)('keeps the %s steerable without stopping later', (name) => {
+    const straight = brake(true, 0, presets[name]),
+      locked = brake(false, 0, presets[name]);
+    expect(straight.turning).toBeGreaterThan(0.75);
+    expect(locked.turning).toBeLessThan(0.1);
+    expect(straight.car.body.position.z).toBeLessThan(locked.car.body.position.z * 1.02);
+    // Engine braking would spin it if nothing held against that.
+    const aside = Math.abs(brake(true, 0.4, presets[name]).car.body.position.x);
+    expect(aside).toBeGreaterThan(25);
+    expect(Math.abs(brake(false, 0.4, presets[name]).car.body.position.x)).toBeLessThan(5);
   });
 });

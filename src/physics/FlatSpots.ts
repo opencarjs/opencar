@@ -33,8 +33,8 @@ export class FlatSpots {
     return missing;
   }
 
-  /** Grinds the bottom of the tire deeper by `amount` metres. */
-  grind(rotation: number, amount: number): void {
+  /** Grinds the bottom of the tire deeper by `amount` metres, but never deeper than `most`. */
+  grind(rotation: number, amount: number, most = Infinity): void {
     if (amount <= 0) return;
     // A wheel that still creeps works on the spot it began.
     let spot = this.spots.find(
@@ -45,7 +45,7 @@ export class FlatSpots {
       if (this.spots.length === MOST) this.spots.sort((a, b) => b.depth - a.depth).pop();
       this.spots.push(spot);
     }
-    spot.depth = Math.min(spot.depth + amount, this.radius() * DEEPEST);
+    spot.depth = Math.min(spot.depth + amount, this.radius() * DEEPEST, Math.max(most, spot.depth));
     this.depth = Math.max(this.depth, spot.depth);
   }
 }

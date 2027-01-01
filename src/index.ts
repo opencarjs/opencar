@@ -12,7 +12,13 @@ export type * from './config/index.js';
 export { presets, type PresetName } from './config/presets.js';
 export { engineModels, type EngineModelId } from './audio/engineModels.js';
 export { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
-export { CarSimulation, type CarInput, type Headlamp, type Pose } from './physics/CarSimulation.js';
+export {
+  CarSimulation,
+  type CarInput,
+  type CarTemperatures,
+  type Headlamp,
+  type Pose,
+} from './physics/CarSimulation.js';
 export type {
   CarCommand,
   CarState,

@@ -44,6 +44,14 @@ export interface Pose {
   readonly speed?: number;
 }
 
+export interface CarTemperatures {
+  readonly air: number;
+  /** Ground under each wheel. */
+  readonly road: readonly number[];
+  readonly tires: readonly number[];
+  readonly brakes: readonly number[];
+}
+
 export interface Headlamp {
   level: number;
   height?: number;
@@ -93,6 +101,7 @@ export class CarSimulation {
   private readonly previousQuaternion = new Quaternion();
   private sprungRatio = 1;
   private accumulator = 0;
+  private dragThrottle = 0;
   private readonly up = new Vector3();
   private readonly forward = new Vector3();
   private readonly left = new Vector3();
@@ -118,6 +127,8 @@ export class CarSimulation {
     vy: 0,
     lean: 0,
     lift: 0,
+    /** Hardest hit so far while the load stays high, as a share of what bursts the tire. */
+    hit: 0,
     fx: 0,
     fy: 0,
     power: 0,
@@ -261,6 +272,7 @@ export class CarSimulation {
     this.forwardSpeed = pose.speed ?? 0;
     this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
+    this.dragThrottle = 0;
     this.reversing = false;
     this.repair();
     this.updateState(0, 0);
@@ -268,6 +280,32 @@ export class CarSimulation {
     this.previousQuaternion.copy(body.quaternion);
     this.position.copy(ground);
     this.quaternion.copy(body.quaternion);
+  }
+
+  /** Fits new tires, on the given wheels or on all of them. Works while driving. */
+  repairTires(...wheels: readonly WheelIndex[]): void {
+    const errors: unknown[] = [];
+    for (const w of this.wheels) {
+      if (wheels.length > 0 && !wheels.includes(w.index)) continue;
+      w.tire.repair();
+      try {
+        this.events.emit('tireRepair', { wheel: w.index });
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0) throw errors[0];
+  }
+
+  /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
+  get temperatures(): CarTemperatures {
+    const each = (read: (w: Wheel) => number): readonly number[] => this.wheels.map(read);
+    return {
+      air: this.config.simulation.ambientTemperature,
+      road: each((w) => w.surface.temperature ?? this.config.simulation.roadTemperature),
+      tires: each((w) => w.tire.temperature),
+      brakes: each((w) => w.brakeTemperature),
+    };
   }
 
   /** Straightens the body and fits new tires. */
@@ -315,7 +353,7 @@ export class CarSimulation {
     this.controlTraction(dt);
     if (config.transmission.mode === 'automatic')
       drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
-    drivetrain.update(gas, clamp01(this.input.clutch), this.tractionLimit, dt);
+    drivetrain.update(Math.max(gas, this.cancelEngineBraking(dt)), clamp01(this.input.clutch), this.tractionLimit, dt);
     this.brake(brake, dt);
     for (const w of wheels) this.findGround(w);
 
@@ -394,6 +432,25 @@ export class CarSimulation {
         (w.suspension.camber + w.suspension.camberGain * (w.compression + w.suspension.rideHeight)) * DEG +
         clamp(w.damage.x * w.side * 0.8, -0.2, 0.2);
     }
+  }
+
+  /**
+   * On ice, engine braking alone can make the driven wheels slide. Once ABS has let go of their brakes and
+   * they still slide, this opens the throttle just enough to let them roll. Returns that throttle.
+   */
+  private cancelEngineBraking(dt: number): number {
+    const dragged =
+      this.config.assists.abs &&
+      this.input.handbrake < 0.05 &&
+      this.wheels.some(
+        (w) =>
+          this.drivetrain.isDriven(w) &&
+          w.grounded &&
+          w.absRelease < 0.1 &&
+          w.tire.slipRatio < -w.tireConfig.peakSlipRatio,
+      );
+    this.dragThrottle = clamp(this.dragThrottle + (dragged ? 0.7 : -2) * dt, 0, 0.1);
+    return this.dragThrottle;
   }
 
   private controlTraction(dt: number): void {
@@ -529,7 +586,8 @@ export class CarSimulation {
   private applyWheelForces(substeps: number, dt: number): void {
     const { body, up, tmp: t } = this,
       speed = body.velocity.length(),
-      { ambientTemperature } = this.config.simulation;
+      { ambientTemperature: air, roadTemperature } = this.config.simulation,
+      { rate } = this.config.tireDamage;
     this.steeringTorque = 0;
     for (const w of this.wheels) {
       const c = this.corners[w.index]!;
@@ -543,33 +601,46 @@ export class CarSimulation {
           .addScaledVector(c.leftward, c.fy * k);
         body.addForceAt(t.a, w.contactPoint);
       }
-      w.tire.updateCondition(c.power / substeps, w.load, speed, ambientTemperature, dt);
+      w.roadTemperature = w.surface.temperature ?? roadTemperature;
+      w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, rate, dt);
       w.updateBrakeHeat(this.config, speed, dt);
       if (w.axle === 'front') this.steeringTorque += w.tire.aligningTorque;
     }
   }
 
-  /** Flat spots, air loss, and everything that bursts a tire. */
+  /** Air pressure, flat spots, and everything that bursts a tire. */
   private wearTire(w: Wheel, dt: number): void {
     const { tire, tireConfig: c } = w,
       { flatSpots: spots, blowout } = c,
+      { flatSpots, blowouts, rate } = this.config.tireDamage,
       corner = this.corners[w.index]!;
     if (this.events.state.tires[w.index] === 'blown') {
       tire.pressure *= Math.exp(-dt / 0.12);
       return;
     }
+    tire.pressure = Math.min(1, tire.pressure + dt / 0.6);
     const sliding = Math.hypot(corner.vx, corner.vy);
-    if (spots.rate > 0 && w.grounded && sliding > 1 && Math.abs(w.spin) * c.radius < sliding * 0.04) {
-      tire.flatSpots.grind(w.rotation, (spots.rate * tire.slidingPower * dt) / 1e6);
+    if (flatSpots && w.grounded && sliding > 1 && Math.abs(w.spin) * c.radius < sliding * 0.04) {
+      tire.flatSpots.grind(w.rotation, (rate * spots.rate * tire.slidingPower * dt) / 1e6, blowout.flatSpotDepth);
       const { depth } = tire.flatSpots;
       if (depth >= spots.minDepth && this.events.state.tires[w.index] === 'intact')
         this.events.emit('flatSpot', { wheel: w.index, depth });
     }
-    if (!blowout.enabled) return;
-    if (tire.temperature >= blowout.temperature) this.blowTire(w.index, 'heat');
-    else if (w.load >= blowout.impactLoad && this.body.velocity.length() >= blowout.impactSpeed)
-      this.blowTire(w.index, 'impact');
-    else if (tire.wear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth) this.blowTire(w.index, 'wear');
+    const hit = w.load / blowout.impactLoad,
+      before = corner.hit;
+    // One hit lasts several steps. Only its peak counts.
+    corner.hit = hit < 0.5 ? 0 : Math.max(before, hit);
+    if (!blowouts) return;
+    const over = tire.temperature - blowout.temperature;
+    if (over >= 0) {
+      tire.damage += rate * (0.5 + over / 40) * dt;
+      if (tire.damage >= 1) this.blowTire(w.index, 'heat');
+    }
+    if (hit >= 1 && hit > before && this.body.velocity.length() >= blowout.impactSpeed) {
+      tire.damage += rate * (hit - (before < 1 ? 0 : before));
+      if (tire.damage >= 1) this.blowTire(w.index, 'impact');
+    }
+    if (rate > 0 && (tire.wear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth)) this.blowTire(w.index, 'wear');
   }
 
   /** Lights the right lamps, and catches what changed without an event, such as the gear after a reset. */

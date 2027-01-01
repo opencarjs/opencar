@@ -4,7 +4,9 @@
 
 - State and events: `car.state` is a store in the style of zustand, `car.send()` drives typed state machines, and `car.onAny()` hears every event.
 - Lights: daytime running lights, low and high beams that light the road, front and rear fog lamps, a flashing rain light, tail, brake and reverse lights, indicators and hazard lights. Your own model can have them too.
-- Tires: flat spots from locked wheels, and blowouts from heat, kerbs, wear or `car.blowTire(0)`. Blowouts are on by default. Turn them off with `tires.front.blowout.enabled` and the same for `rear`.
+- Tire damage, off by default: `tireDamage.flatSpots`, `tireDamage.blowouts`, and a `rate` you can change while driving. `car.repairTires()` fits new tires on the move, and `car.blowTire(0)` bursts one.
+- Temperatures: tires now also trade heat with the road (`simulation.roadTemperature`, and `temperature` per surface). Read them all from `car.temperatures`.
+- ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
 - `car.repair()` now also fits new tires.
 - The spokes of the built-in wheels blur when they turn fast. They used to seem to stand still or roll slowly, which hid wheelspin.

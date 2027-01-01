@@ -165,12 +165,28 @@ The rain light flashes like on a race car and does not need the headlights. With
 
 Headlights are three real spotlights per car. For traffic, set `lights.beams.enabled: false`: the lamps still glow.
 
-## Tire damage
+## Tires and temperatures
+
+Driving does not damage tires unless you turn it on:
+
+```ts
+const car = new Car({ tireDamage: { flatSpots: true, blowouts: true } });
+car.configure({ tireDamage: { rate: 3 } }); // three times as fast, from now on. 0 stops it
+```
 
 - **Flat spots:** a wheel that slides while locked grinds one spot flat. The tire then shakes and thumps with every turn. ABS prevents most of it.
-- **Blowouts:** from overheating, hitting a kerb fast, wearing through, or `car.blowTire(0)`. The car sinks onto the rim and pulls to that side.
+- **Blowouts:** from overheating, hitting a kerb fast, or wearing through. The car sinks onto the rim and pulls to that side.
 
-`car.repair()` fits new tires. Limits are in `tires.front.flatSpots` and `tires.front.blowout`. Set `blowout.enabled: false` for both axles if tires should only burst when you call `blowTire`.
+`car.blowTire(0)` bursts a tire even with damage off. `car.repairTires()` fits new ones while you drive, or only some with `car.repairTires(0, 1)`. `car.repair()` mends everything. Limits are in `tires.front.flatSpots` and `tires.front.blowout`.
+
+Tires trade heat with the air and the road, and grip depends on their temperature:
+
+```ts
+car.configure({ simulation: { ambientTemperature: 31, roadTemperature: 48 } });
+car.temperatures; // { air, road, tires, brakes } in °C, the last three per wheel
+```
+
+Ice and snow have their own `temperature`. Give any entry in `surfaces` one.
 
 ## Parts and scripts
 
@@ -261,18 +277,20 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                              |                                                                                                                            |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                        |
-| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                               |
-| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                              |
-| `car.simulation.steeringTorque`              | For force feedback                                                                                                         |
-| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`. Returns an unsubscribe function |
-| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                             |
-| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                   |
-| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                               |
-| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                 |
-| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                            |
+|                                              |                                                                                                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                      |
+| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                                             |
+| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                                            |
+| `car.simulation.steeringTorque`              | For force feedback                                                                                                                       |
+| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                           |
+| `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                   |
+| `car.temperatures`                           | Air, road, tires and brakes in °C                                                                                                        |
+| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                 |
+| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                             |
+| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                               |
+| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                                          |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 

@@ -39,6 +39,8 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
     case 'flatSpot':
     case 'blowout':
       return tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, name) : t));
+    case 'tireRepair':
+      return tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, 'repair') : t));
     case 'repair':
       return tires((t) => tireMachine.next(t, 'repair'));
     case 'part':

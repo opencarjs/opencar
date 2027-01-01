@@ -177,9 +177,10 @@ export const curve = (xUnit: string, yUnit: string, value: Curve): CurveField =>
   yUnit,
 });
 export const object = <S extends Shape>(shape: S): ObjectField<S> => ({ kind: 'object', shape });
+type LeafInside<F> = F extends OptionalField<infer I> ? Leaf<I> : Leaf<F>;
 export const record = <S extends Shape>(
   item: ObjectField<S>,
-  value: Readonly<Record<string, { readonly [K in keyof NoInfer<S>]?: Leaf<NoInfer<S>[K]> }>>,
+  value: Readonly<Record<string, { readonly [K in keyof NoInfer<S>]?: LeafInside<NoInfer<S>[K]> }>>,
 ): RecordField<ObjectField<S>> => ({
   kind: 'record',
   item,
