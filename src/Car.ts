@@ -1,4 +1,4 @@
-import { type AudioListener, Group, type Quaternion, type Vector3 } from 'three';
+import { type AudioListener, Group, Matrix4, type Quaternion, Vector3 } from 'three';
 
 import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
@@ -15,6 +15,10 @@ export interface CarOptions {
   readonly position?: Vector3;
   readonly quaternion?: Quaternion;
 }
+
+const IDENTITY = new Matrix4(),
+  ONE = new Vector3(1, 1, 1),
+  worldPose = new Matrix4();
 
 /** Changes to these sections need new geometry or materials. */
 const looks = (c: CarConfig): string =>
@@ -48,6 +52,7 @@ export class Car extends Group {
   private readonly model: CarModel | undefined;
   private audioRequest: Promise<CarAudio> | null = null;
   private disposed = false;
+  private underTransform = false;
 
   /** @throws {CarConfigError} if the config is invalid. */
   constructor(config: CarConfigInput | readonly CarConfigInput[] = {}, options: CarOptions = {}) {
@@ -95,9 +100,23 @@ export class Car extends Group {
     this.audio?.update(dt);
   }
 
+  /** Physics runs in world space, so undo whatever transform the parent adds. */
   private syncPose(): void {
-    this.position.copy(this.simulation.position);
-    this.quaternion.copy(this.simulation.quaternion);
+    const { position, quaternion } = this.simulation;
+    this.parent?.updateWorldMatrix(true, false);
+    if (!this.parent || this.parent.matrixWorld.equals(IDENTITY)) {
+      this.position.copy(position);
+      this.quaternion.copy(quaternion);
+      if (this.underTransform) this.scale.setScalar(1);
+      this.underTransform = false;
+      return;
+    }
+    this.underTransform = true;
+    this.matrix
+      .copy(this.parent.matrixWorld)
+      .invert()
+      .multiply(worldPose.compose(position, quaternion, ONE))
+      .decompose(this.position, this.quaternion, this.scale);
   }
 
   /** Retunes the running car. Only what you pass changes. */

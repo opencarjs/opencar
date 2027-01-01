@@ -124,7 +124,7 @@ const ROWS: readonly Row[] = PART_NAMES.flatMap((part) =>
   Array.from({ length: PARTS[part] }, (_, step) => ({ part, step })),
 );
 
-class BodyShape {
+export class BodyShape {
   readonly length: number;
   readonly half: number;
   readonly low: number;
@@ -142,20 +142,18 @@ class BodyShape {
       y = (k: Keys): number => low + tall * spline(k, s);
     const w = half * spline(WIDTH, s),
       top = y(ROOFLINE),
-      belt = Math.min(y(BELT), top - 0.01),
       bottom = y(UNDERSIDE),
+      // Details have a fixed size, but shrink rather than fold over on a very flat body.
+      belt = Math.min(y(BELT), top - Math.min(0.01, (top - bottom) * 0.1)),
+      rise = Math.min(0.075, (belt - bottom) * 0.3),
       topWidth = Math.min(w * 0.97, half * spline(TOP_WIDTH, s));
-    const crown = 0.035,
-      edge = Math.max(belt + 0.004, top - crown);
+    const edge = top - Math.min(0.035, (top - belt) * 0.88);
     const middle = lerp(bottom, belt, 0.5);
     const corners: Record<Part, (t: number) => [number, number]> = {
       floor: (t) => [w * 0.9 * t, bottom],
-      sill: (t) => [
-        w * (0.9 + 0.075 * Math.sin((t * Math.PI) / 2)),
-        bottom + 0.075 * (1 - Math.cos((t * Math.PI) / 2)),
-      ],
+      sill: (t) => [w * (0.9 + 0.075 * Math.sin((t * Math.PI) / 2)), bottom + rise * (1 - Math.cos((t * Math.PI) / 2))],
       // The flank tucks in low down and turns over towards the shoulder.
-      lower: (t) => [w * (0.975 + 0.025 * Math.sin((t * Math.PI) / 2)), lerp(bottom + 0.075, middle, t)],
+      lower: (t) => [w * (0.975 + 0.025 * Math.sin((t * Math.PI) / 2)), lerp(bottom + rise, middle, t)],
       upper: (t) => [w * (1 - 0.055 * t ** 2.6), lerp(middle, belt, t)],
       window: (t) => [lerp(w * 0.945, topWidth, t ** 1.12), lerp(belt, edge, 1 - (1 - t) ** 1.15)],
       roof: (t) => [topWidth * Math.cos((t * Math.PI) / 2), edge + (top - edge) * Math.sin((t * Math.PI) / 2)],

@@ -1,5 +1,5 @@
-import type { Mesh } from 'three';
-import { Color, Group, MeshStandardMaterial, type Object3D } from 'three';
+import type { Material, Mesh } from 'three';
+import { Color, Group, type Object3D } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
@@ -9,7 +9,7 @@ import { isMesh } from '../three.js';
 import { type BodyMaterials, createBodyMaterials, createBodyModel } from './bodyModel.js';
 import { brakeGlow } from './glow.js';
 import { SoftSkin } from './SoftSkin.js';
-import { createWheelMaterials, createWheelModel, type WheelModel } from './wheelModel.js';
+import { canGlow, createWheelMaterials, createWheelModel, type WheelModel } from './wheelModel.js';
 
 /** Your own artwork in place of the built-in model. */
 export interface CarModel {
@@ -20,7 +20,10 @@ export interface CarModel {
    * spins around X. Leave out to keep the built-in wheels.
    */
   readonly wheels?: readonly [Object3D, Object3D, Object3D, Object3D];
-  /** Meshes inside `wheels` that glow when hot, in the same order. Needs emissive-capable materials. */
+  /**
+   * Meshes inside `wheels` that glow when hot, in the same order. Any material with an
+   * `emissive` colour works: Standard, Physical, Lambert, Phong or Toon.
+   */
   readonly brakeDiscs?: readonly [Mesh, Mesh, Mesh, Mesh];
   /** Return false for meshes that must not bend. Everything bends by default. */
   readonly deformable?: (mesh: Mesh) => boolean;
@@ -32,11 +35,12 @@ export class CarView extends Group {
   readonly bodywork: Object3D;
   private readonly wheelModels: readonly WheelModel[];
   private readonly materials: BodyMaterials | null;
-  private readonly ownedMaterials: MeshStandardMaterial[] = [];
+  private readonly ownedMaterials: Material[] = [];
+  /** Undoes what was done to your own model. */
+  private readonly giveBack: (() => void)[] = [];
   private skin: SoftSkin | null = null;
   private skinned: unknown = null;
   private readonly glowColor = new Color();
-  private readonly discColors: readonly (Color | null)[];
 
   constructor(
     private readonly simulation: CarSimulation,
@@ -49,7 +53,7 @@ export class CarView extends Group {
       this.materials = null;
     } else {
       this.materials = createBodyMaterials(config);
-      this.ownedMaterials.push(...Object.values<MeshStandardMaterial>(this.materials));
+      this.ownedMaterials.push(...Object.values<Material>(this.materials));
       this.bodywork = createBodyModel(config, this.materials);
     }
     // A carrier keeps whatever transform the model's own root has.
@@ -58,7 +62,7 @@ export class CarView extends Group {
     this.add(carrier);
 
     const wheelMaterials = createWheelMaterials(config);
-    this.ownedMaterials.push(...Object.values<MeshStandardMaterial>(wheelMaterials));
+    this.ownedMaterials.push(...Object.values<Material>(wheelMaterials));
     this.wheelModels = simulation.wheels.map((wheel, i) => {
       const custom = model?.wheels?.[i];
       let built: WheelModel;
@@ -67,22 +71,29 @@ export class CarView extends Group {
           spinner = new Group();
         spinner.add(custom);
         hub.add(spinner);
-        const disc = model.brakeDiscs?.[i];
-        if (disc) disc.material = (Array.isArray(disc.material) ? disc.material[0]! : disc.material).clone();
-        built = {
-          hub,
-          spinner,
-          tire: null,
-          disc: disc?.material instanceof MeshStandardMaterial ? (disc as WheelModel['disc']) : null,
-        };
-      } else built = createWheelModel(wheel, wheelMaterials);
-      if (built.disc) this.ownedMaterials.push(built.disc.material);
+        built = { hub, spinner, tire: null, glowing: this.adoptDisc(model.brakeDiscs?.[i]) };
+      } else {
+        built = createWheelModel(wheel, wheelMaterials);
+        this.ownedMaterials.push(...built.glowing.map((g) => g.material));
+      }
       built.hub.rotation.order = 'YZX';
       this.add(built.hub);
       return built;
     });
-    this.discColors = this.wheelModels.map(({ disc }) => disc && disc.material.color.clone());
     this.update();
+  }
+
+  /** Gives a custom disc its own materials, because each one glows by itself and wheels often share them. */
+  private adoptDisc(disc: Mesh | undefined): WheelModel['glowing'] {
+    if (!disc) return [];
+    const original = disc.material;
+    const copies = (Array.isArray(original) ? original : [original]).map((material) => material.clone());
+    disc.material = Array.isArray(original) ? copies : copies[0]!;
+    this.ownedMaterials.push(...copies);
+    this.giveBack.push(() => {
+      disc.material = original;
+    });
+    return copies.filter(canGlow).map((material) => ({ material, color: material.color.clone() }));
   }
 
   /** Call once per rendered frame, after the simulation has advanced. */
@@ -90,11 +101,11 @@ export class CarView extends Group {
     const { simulation } = this,
       { config, softBody } = simulation;
     if (softBody !== this.skinned) {
-      // Un-bend before measuring against a new lattice.
-      this.skin?.restore();
+      // The old skin puts the undamaged shape back, which the new one then measures.
+      this.skin?.dispose();
       this.skinned = softBody;
       const carrier = this.bodywork.parent!;
-      this.skin = softBody && new SoftSkin(carrier, softBody, this.model?.deformable);
+      this.skin = softBody && new SoftSkin(carrier, softBody, config, this.model?.deformable);
     }
     this.skin?.update(config);
     simulation.wheels.forEach((wheel, i) => this.poseWheel(wheel, this.wheelModels[i]!, config));
@@ -107,7 +118,7 @@ export class CarView extends Group {
     m.reverseLight.emissiveIntensity = simulation.drivetrain.gear < 0 ? 2 : 0;
   }
 
-  private poseWheel(wheel: Wheel, { hub, spinner, tire, disc }: WheelModel, config: CarConfig): void {
+  private poseWheel(wheel: Wheel, { hub, spinner, tire, glowing }: WheelModel, config: CarConfig): void {
     hub.position.copy(wheel.restPosition).add(wheel.damage);
     hub.position.y += wheel.compression;
     const lean = -wheel.side * wheel.camber;
@@ -124,21 +135,21 @@ export class CarView extends Group {
         wheel.rotation,
       );
     }
-    const { index } = wheel;
-    if (disc) {
-      const intensity = brakeGlow(wheel.brakeTemperature, config.brakes.glow, this.glowColor);
-      // Reflected daylight would wash the glow out to a pale pink.
-      const shade = intensity > 0 ? 1 - 0.85 * Math.min(1, intensity / config.brakes.glow.intensity) ** 0.5 : 1;
-      disc.material.color.copy(this.discColors[index]!).multiplyScalar(shade);
-      disc.material.emissive.copy(this.glowColor);
-      disc.material.emissiveIntensity = intensity;
+    if (glowing.length === 0) return;
+    const intensity = brakeGlow(wheel.brakeTemperature, config.brakes.glow, this.glowColor);
+    // Reflected daylight would wash the glow out to a pale pink.
+    const shade = intensity > 0 ? 1 - 0.85 * Math.min(1, intensity / config.brakes.glow.intensity) ** 0.5 : 1;
+    for (const { material, color } of glowing) {
+      material.color.copy(color).multiplyScalar(shade);
+      material.emissive.copy(this.glowColor);
+      material.emissiveIntensity = intensity;
     }
   }
 
   override dispose(): void {
-    // Your own model may be reused by the next view, so hand it back unbent.
-    if (this.model) this.skin?.restore();
+    // Your own model may be reused by the next view, so hand it back as it came.
     this.skin?.dispose();
+    for (const undo of this.giveBack) undo();
     for (const material of this.ownedMaterials) material.dispose();
     const free = (root: Object3D): void =>
       root.traverse((object) => {

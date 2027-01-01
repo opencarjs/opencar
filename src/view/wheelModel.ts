@@ -2,11 +2,13 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  type Color,
   CylinderGeometry,
   DoubleSide,
   ExtrudeGeometry,
   Group,
   LatheGeometry,
+  type Material,
   Mesh,
   MeshStandardMaterial,
   Shape,
@@ -76,7 +78,7 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
         if (i === AROUND || j === profile.length - 1) continue;
         const a = i * profile.length + j,
           b = a + profile.length;
-        index.push(a, b, a + 1, b, b + 1, a + 1);
+        index.push(a, a + 1, b, b, a + 1, b + 1);
       }
     geometry.setIndex(index);
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(count * 3), 3));
@@ -215,13 +217,19 @@ function discGeometry(brake: BrakeConfig, tire: TireConfig): BufferGeometry {
   ).rotateZ(-Math.PI / 2);
 }
 
+/** Standard, Physical, Lambert, Phong and Toon materials all qualify. */
+export type GlowMaterial = Material & { color: Color; emissive: Color; emissiveIntensity: number };
+export const canGlow = (material: Material): material is GlowMaterial =>
+  'emissive' in material && 'color' in material && 'emissiveIntensity' in material;
+
 export interface WheelModel {
   /** Steers, leans and travels with the hub. */
   readonly hub: Group;
   /** Spins. */
   readonly spinner: Group;
   readonly tire: TireMesh | null;
-  readonly disc: Mesh<BufferGeometry, MeshStandardMaterial> | null;
+  /** Materials that light up with the brake, and their cold colour. */
+  readonly glowing: readonly { readonly material: GlowMaterial; readonly color: Color }[];
 }
 
 export type WheelMaterials = {
@@ -260,5 +268,5 @@ export function createWheelModel(wheel: Wheel, materials: WheelMaterials): Wheel
   for (const mesh of [disc, rim, tire, caliper]) mesh.castShadow = mesh.receiveShadow = true;
   spinner.add(rim, disc);
   hub.add(spinner, tire, caliper);
-  return { hub, spinner, tire, disc };
+  return { hub, spinner, tire, glowing: [{ material: disc.material, color: disc.material.color.clone() }] };
 }

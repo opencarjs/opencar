@@ -7,6 +7,9 @@ import type { SoftBody } from '../physics/SoftBody.js';
 import { isMesh } from '../three.js';
 
 interface Skin {
+  readonly mesh: Mesh;
+  /** The mesh's own geometry, put back when the skin is disposed. */
+  readonly original: BufferGeometry;
   readonly geometry: BufferGeometry;
   /** Car frame to mesh frame. */
   readonly toMesh: Matrix4;
@@ -23,17 +26,22 @@ interface Skin {
 /** Bends any meshes along with a {@link SoftBody} lattice. Runs on the CPU only when the body changes. */
 export class SoftSkin {
   private readonly skins: Skin[] = [];
-  private revision = -1;
+  private revision: number;
+  private creaseDepth: number;
+  private creaseFrequency: number;
   private readonly offsets: Float64Array;
 
-  /** `root` must be placed in the car's frame. Geometries are cloned, so originals stay intact. */
+  /** `root` must be placed in the car's frame. Bends copies of the geometries, so originals stay intact. */
   constructor(
     root: Object3D,
     private readonly body: SoftBody,
+    { softBody }: CarConfig,
     filter: (mesh: Mesh) => boolean = () => true,
   ) {
     this.offsets = new Float64Array(body.nodes.length);
     this.revision = body.revision;
+    this.creaseDepth = softBody.creaseDepth;
+    this.creaseFrequency = softBody.creaseFrequency;
     root.updateWorldMatrix(true, true);
     const toCar = root.matrixWorld.clone().invert();
     root.traverse((object) => {
@@ -42,9 +50,10 @@ export class SoftSkin {
   }
 
   private add(mesh: Mesh, toCar: Matrix4): void {
-    const geometry = (mesh.geometry = mesh.geometry.clone());
+    const original = mesh.geometry;
+    if (!original.getAttribute('position')) return;
+    const geometry = (mesh.geometry = original.clone());
     const source = geometry.getAttribute('position');
-    if (!source) return;
     const { body } = this,
       count = source.count,
       matrix = toCar.clone().multiply(mesh.matrixWorld);
@@ -80,6 +89,8 @@ export class SoftSkin {
     if (restNormals) geometry.setAttribute('normal', new BufferAttribute(restNormals.slice(), 3));
     const faceNormals = restNormals && vertexNormals(geometry, new Float32Array(count * 3));
     this.skins.push({
+      mesh,
+      original,
       geometry,
       toMesh: matrix.clone().invert(),
       rest,
@@ -91,13 +102,17 @@ export class SoftSkin {
     });
   }
 
-  /** Call once per frame. Does nothing while the body keeps its shape. */
-  update(config: CarConfig): void {
+  /** Call once per frame. Does nothing while the body keeps its shape and the creases their settings. */
+  update({ softBody: { creaseDepth, creaseFrequency } }: CarConfig): void {
     const { body, offsets } = this;
-    if (body.revision === this.revision) return;
+    if (body.revision === this.revision && creaseDepth === this.creaseDepth && creaseFrequency === this.creaseFrequency)
+      return;
+    if (creaseFrequency !== this.creaseFrequency) for (const skin of this.skins) skin.creases = null;
     this.revision = body.revision;
+    this.creaseDepth = creaseDepth;
+    this.creaseFrequency = creaseFrequency;
     for (let i = 0; i < offsets.length; i++) offsets[i] = body.nodes[i]! - body.rest[i]!;
-    for (const skin of this.skins) this.bend(skin, config.softBody.creaseDepth, config.softBody.creaseFrequency);
+    for (const skin of this.skins) this.bend(skin, creaseDepth, creaseFrequency);
   }
 
   private bend(skin: Skin, creaseDepth: number, creaseFrequency: number): void {
@@ -146,6 +161,7 @@ export class SoftSkin {
     }
     position.needsUpdate = true;
     geometry.computeBoundingSphere();
+    if (geometry.boundingBox) geometry.computeBoundingBox();
     const { restNormals, faceNormals } = skin;
     if (!restNormals || !faceNormals) return;
     // Add the change in shape to the authored normals, which keeps hard edges and baked shading.
@@ -164,14 +180,12 @@ export class SoftSkin {
     normal.needsUpdate = true;
   }
 
-  /** Puts every mesh back into its undamaged shape. */
-  restore(): void {
-    this.offsets.fill(0);
-    for (const skin of this.skins) this.bend(skin, 0, 1);
-  }
-
+  /** Gives every mesh its own undamaged geometry back and frees the copies. */
   dispose(): void {
-    for (const { geometry } of this.skins) geometry.dispose();
+    for (const { mesh, original, geometry } of this.skins) {
+      if (mesh.geometry === geometry) mesh.geometry = original;
+      geometry.dispose();
+    }
   }
 }
 
