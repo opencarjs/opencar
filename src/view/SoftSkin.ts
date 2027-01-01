@@ -23,6 +23,9 @@ interface Skin {
   creases: Float32Array | null;
 }
 
+/** Metal that trembles by less than this, in metres, is not worth redrawing. */
+const VISIBLE = 0.0003;
+
 /** Bends any meshes along with a {@link SoftBody} lattice. Runs on the CPU only when the body changes. */
 export class SoftSkin {
   private readonly skins: Skin[] = [];
@@ -109,10 +112,15 @@ export class SoftSkin {
     const { body, offsets } = this;
     if (body.revision === this.revision && creaseDepth === this.creaseDepth && creaseFrequency === this.creaseFrequency)
       return;
+    const restyled = creaseDepth !== this.creaseDepth || creaseFrequency !== this.creaseFrequency;
     if (creaseFrequency !== this.creaseFrequency) for (const skin of this.skins) skin.creases = null;
     this.revision = body.revision;
     this.creaseDepth = creaseDepth;
     this.creaseFrequency = creaseFrequency;
+    let moved = restyled;
+    for (let i = 0; i < offsets.length && !moved; i++)
+      moved = Math.abs(body.nodes[i]! - body.rest[i]! - offsets[i]!) > VISIBLE;
+    if (!moved) return;
     for (let i = 0; i < offsets.length; i++) offsets[i] = body.nodes[i]! - body.rest[i]!;
     for (const skin of this.skins) this.bend(skin, creaseDepth, creaseFrequency);
   }
@@ -174,7 +182,7 @@ export class SoftSkin {
       const ax = restNormals[p]! + n[p]! - faceNormals[p]!,
         ay = restNormals[p + 1]! + n[p + 1]! - faceNormals[p + 1]!,
         az = restNormals[p + 2]! + n[p + 2]! - faceNormals[p + 2]!;
-      const length = Math.hypot(ax, ay, az) || 1;
+      const length = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
       n[p] = ax / length;
       n[p + 1] = ay / length;
       n[p + 2] = az / length;
@@ -225,14 +233,19 @@ function vertexNormals(geometry: BufferGeometry, out: Float32Array): Float32Arra
     const nx = uy * vz - uz * vy,
       ny = uz * vx - ux * vz,
       nz = ux * vy - uy * vx;
-    for (const q of [a, b, c]) {
-      out[q] = out[q]! + nx;
-      out[q + 1] = out[q + 1]! + ny;
-      out[q + 2] = out[q + 2]! + nz;
-    }
+    // Written out, because this runs for every triangle of a crashing car in every frame.
+    out[a] = out[a]! + nx;
+    out[a + 1] = out[a + 1]! + ny;
+    out[a + 2] = out[a + 2]! + nz;
+    out[b] = out[b]! + nx;
+    out[b + 1] = out[b + 1]! + ny;
+    out[b + 2] = out[b + 2]! + nz;
+    out[c] = out[c]! + nx;
+    out[c + 1] = out[c + 1]! + ny;
+    out[c + 2] = out[c + 2]! + nz;
   }
   for (let q = 0; q < out.length; q += 3) {
-    const length = Math.hypot(out[q]!, out[q + 1]!, out[q + 2]!) || 1;
+    const length = Math.sqrt(out[q]! ** 2 + out[q + 1]! ** 2 + out[q + 2]! ** 2) || 1;
     out[q] = out[q]! / length;
     out[q + 1] = out[q + 1]! / length;
     out[q + 2] = out[q + 2]! / length;
