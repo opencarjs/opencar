@@ -169,6 +169,12 @@ export class Wheel {
     this.updateFade(config);
   }
 
+  /** Fresh fluid is as cold as the air. */
+  renewBrakeFluid(config: CarConfig): void {
+    this.brakeLineTemperature = Math.min(this.brakeLineTemperature, config.simulation.ambientTemperature);
+    this.updateFade(config);
+  }
+
   private updateFade({ brakes: { fade, lines } }: CarConfig): void {
     this.brakeFade = fade.enabled ? Math.max(0, sampleCurve(fade.curve, this.brakeTemperature)) : 1;
     this.brakeLinePressure = fade.enabled ? clamp01(sampleCurve(lines.pressure, this.brakeLineTemperature)) : 1;

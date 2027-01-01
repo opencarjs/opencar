@@ -295,7 +295,19 @@ export const carSchema = object({
         [115, 1],
         [125, 0.8],
         [140, 0.45],
+        [200, 0],
       ]),
+    }),
+    /** What harms the engine, and how it runs then. It only takes harm with `mechanicalDamage.engine` on. */
+    damage: object({
+      /** Temperature of the metal that harms it, sooner if hotter. */
+      temperature: positive(165, 'degC'),
+      /** Revs that harm it, as a multiple of `limiterRpm`. Shifting down too far gets there. */
+      overRev: num(1.15, { min: 1, max: 10 }),
+      /** Torque left just before it seizes, as a fraction. */
+      torque: unit(0.5),
+      /** Multiplies friction once the oil is gone. */
+      dryFriction: num(3, { min: 1, max: 100 }),
     }),
   }),
 
@@ -342,6 +354,13 @@ export const carSchema = object({
         [135, 1],
         [170, 0.95],
       ]),
+    }),
+    /** What breaks gears. They only do with `mechanicalDamage.gears` on, and only the one under load. */
+    damage: object({
+      /** Fluid temperature that harms them, sooner if hotter. */
+      temperature: positive(190, 'degC'),
+      /** Multiplies `transmission.efficiency` once the fluid is gone. */
+      dryEfficiency: unit(0.8),
     }),
   }),
 
@@ -497,6 +516,22 @@ export const carSchema = object({
     blowouts: bool(false),
     /** How fast tires suffer. 1 is realistic, 0 stops all damage and wear. */
     rate: num(1, { min: 0, max: 1000 }),
+  }),
+
+  /** Damage to engine, gearbox and fluids. All of it is off until you turn it on. Can be changed while driving. */
+  mechanicalDamage: object({
+    /** Hard hits make fluids leak: coolant at the nose, oils under the car, brake fluid at the wheels. */
+    leaks: bool(false),
+    /** The engine suffers from heat, missing oil, too many revs and hard hits. */
+    engine: bool(false),
+    /** Gears break when driven hard while the gearbox is too hot or has lost its fluid. */
+    gears: bool(false),
+    /** How fast all of this happens, leaking included. 0 stops it. */
+    rate: num(1, { min: 0, max: 1000 }),
+    /** Closing speed from which a hit at the nose causes a leak. Other places take more. */
+    leakSpeed: nonNegative(12, 'm/s'),
+    /** Share of a full system that a leak loses per second. */
+    leakRate: nonNegative(0.02, '1/s'),
   }),
 
   /** Ground types by name. A world reports one of these names for each hit. Add your own freely. */

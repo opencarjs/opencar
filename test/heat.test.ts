@@ -150,13 +150,13 @@ describe('engine and gearbox', () => {
     expect(car.temperatures).toMatchObject({ engine: 90, coolant: 90, transmission: 80 });
   });
 
-  it('start over after a reset, but not after a repair', () => {
+  it('start over after a reset, while a repair only takes excess heat away', () => {
     const car = simulate();
-    car.drivetrain.heat.coolant = 130;
+    Object.assign(car.drivetrain.heat, { coolant: 130, transmission: 40 });
     car.repair();
-    expect(car.temperatures.coolant).toBe(130);
+    expect(car.temperatures).toMatchObject({ coolant: 90, transmission: 40 });
     car.reset();
-    expect(car.temperatures.coolant).toBe(90);
+    expect(car.temperatures).toMatchObject({ coolant: 90, transmission: 80 });
     expect(car.drivetrain.heat.torque).toBe(1);
   });
 });

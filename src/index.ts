@@ -14,6 +14,7 @@ export { engineModels, type EngineModelId } from './audio/engineModels.js';
 export { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 export {
   CarSimulation,
+  type CarFluids,
   type CarInput,
   type CarTemperatures,
   type Headlamp,
@@ -22,6 +23,8 @@ export {
 export type {
   CarCommand,
   CarState,
+  EngineCondition,
+  Fluid,
   LampName,
   Lamps,
   LightSwitch,
@@ -36,6 +39,9 @@ export type {
   CarEventMap,
   CarEventName,
   CollisionEvent,
+  EngineDamageCause,
+  GearBreakCause,
+  LeakCause,
   LightsEvent,
   WheelIndex,
 } from './state/events.js';

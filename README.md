@@ -133,7 +133,7 @@ audio: {
 
 ## State and events
 
-`car.state` holds everything that changes in steps: light switches, lit lamps, gear, engine, tires and parts. It has the shape of a [zustand](https://github.com/pmndrs/zustand) store, without needing zustand:
+`car.state` holds everything that changes in steps: light switches, lit lamps, gear, engine, gearbox, leaks, tires and parts. It has the shape of a [zustand](https://github.com/pmndrs/zustand) store, without needing zustand:
 
 ```ts
 car.state.getState().lights.headlights; // 'off', 'low' or 'high'
@@ -207,7 +207,40 @@ const car = new Car({
 });
 ```
 
-Every limit is a curve in `engine.thermal`, `transmission.thermal` and `brakes.lines`. Set `enabled: false` in the first two to leave heat out, and `brakes.fade.enabled: false` for brakes that never fade. `car.reset()` brings everything back to its starting temperature, `car.repair()` does not.
+Every limit is a curve in `engine.thermal`, `transmission.thermal` and `brakes.lines`. Set `enabled: false` in the first two to leave heat out, and `brakes.fade.enabled: false` for brakes that never fade. `car.reset()` brings everything back to its starting temperature. `car.repair()` cools down an engine or gearbox that is hotter than that.
+
+## Leaks, engine damage and broken gears
+
+Crashes and abuse do not harm the mechanics unless you turn it on:
+
+```ts
+const car = new Car({ mechanicalDamage: { leaks: true, engine: true, gears: true } });
+car.configure({ mechanicalDamage: { rate: 3 } }); // three times as fast, from now on. 0 stops it
+```
+
+- **Leaks:** hits at the nose cost coolant, those under the car engine oil and gearbox fluid, those at a wheel brake fluid. Nothing changes until about a quarter is left. Then:
+  - without `coolant` the engine overheats,
+  - without `engineOil` it loses torque and wears out,
+  - without `transmissionFluid` the gearbox wastes power, heats up and breaks gears,
+  - without `brakeFluid` only the handbrake works.
+- **Engine:** heat, missing oil, too many revs (such as shifting down far too early) and hard hits wear it down. A `damaged` engine has less torque. A `seized` one stops until you repair it.
+- **Gears:** the gear under load breaks when the gearbox runs hot or dry. A broken gear gives no drive. An automatic gearbox skips it, with a manual one you have to.
+
+You can also do all of this yourself, even with the damage off:
+
+```ts
+car.leak('coolant'); // also engineOil, transmissionFluid, brakeFluid
+car.damageEngine(0.4); // a share of its health. Without a number it seizes
+car.breakGear(3); // -1 is reverse
+
+car.fluids; // { coolant: 0.62, engineOil: 1, transmissionFluid: 1, brakeFluid: 1 }
+car.state.getState(); // { engineCondition: 'damaged', leaks: { coolant: true, ... }, brokenGears: [3], ... }
+
+car.refill('coolant'); // seals and fills up on the move. Everything without arguments
+car.repair(); // mends all of it
+```
+
+Limits are in `engine.damage`, `transmission.damage` and `mechanicalDamage`.
 
 ## Parts and scripts
 
@@ -298,20 +331,23 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                              |                                                                                                                                          |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                      |
-| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                                             |
-| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                                            |
-| `car.simulation.steeringTorque`              | For force feedback                                                                                                                       |
-| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`. Returns an unsubscribe function |
-| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                           |
-| `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                   |
-| `car.temperatures`                           | Air, road, tires, brakes, brake fluid, engine, coolant and gearbox in °C                                                                 |
-| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                 |
-| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                             |
-| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                               |
-| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                                          |
+|                                               |                                                                                                                                                                                         |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                   | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                     |
+| `car.speed`, `rpm`, `gear`                    | m/s, rpm, and -1 for reverse                                                                                                                                                            |
+| `car.simulation.wheels`                       | Load, slip, temperatures and more per wheel, front left first                                                                                                                           |
+| `car.simulation.steeringTorque`               | For force feedback                                                                                                                                                                      |
+| `car.on(name, fn)`                            | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`, `leak`, `refill`, `engineDamage`, `gearBreak`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`              | Switches and parts, and the store they live in                                                                                                                                          |
+| `car.repairTires(...wheels)`                  | New tires while driving. All of them without arguments                                                                                                                                  |
+| `car.temperatures`                            | Air, road, tires, brakes, brake fluid, engine, coolant and gearbox in °C                                                                                                                |
+| `car.fluids`                                  | What is left of each fluid, from 1 to 0                                                                                                                                                 |
+| `car.leak(fluid)`, `refill(...fluids)`        | Open a leak, or seal and fill up                                                                                                                                                        |
+| `car.damageEngine(amount)`, `breakGear(gear)` | Until `car.repair()`                                                                                                                                                                    |
+| `car.blowTire(wheel)`                         | 0 to 3, front left first                                                                                                                                                                |
+| `car.shiftUp()`, `shiftDown()`                | Manual gears                                                                                                                                                                            |
+| `car.reset({ position, quaternion, speed })`  | Move, repair, and optionally start rolling                                                                                                                                              |
+| `car.repair()`, `configure()`, `dispose()`    |                                                                                                                                                                                         |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 

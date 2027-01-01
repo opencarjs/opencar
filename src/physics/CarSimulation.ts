@@ -2,19 +2,21 @@ import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
-import type { CarCommand, CarState } from '../state/carState.js';
+import { type CarCommand, type CarState, type Fluid, fluidNames } from '../state/carState.js';
 import type {
   AnyCarEventListener,
   BlowoutCause,
   CarEventListener,
   CarEventName,
   CollisionEvent,
+  LeakCause,
   WheelIndex,
 } from '../state/events.js';
 import { EventSpine } from '../state/EventSpine.js';
-import type { ReadonlyStore } from '../state/store.js';
+import { callEach, type ReadonlyStore } from '../state/store.js';
 import type { VehicleWorld } from '../world/VehicleWorld.js';
 import { Drivetrain } from './Drivetrain.js';
+import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
 import { clamp, clamp01, DEG, lerp, noise3, sampleCurve } from './math.js';
 import { RigidBody } from './RigidBody.js';
@@ -59,6 +61,9 @@ export interface CarTemperatures {
   /** Gearbox fluid. */
   readonly transmission: number;
 }
+
+/** How full each system is, from 1 down to 0. */
+export type CarFluids = Readonly<Record<Fluid, number>>;
 
 export interface Headlamp {
   level: number;
@@ -105,6 +110,9 @@ export class CarSimulation {
 
   private readonly events = new EventSpine();
   private readonly lights = new Lights(this.events);
+  private readonly fluidSystems = new Fluids(this.events);
+  /** Fastest hit near the engine so far in this crash, and how long ago the last one was. */
+  private readonly engineHit = { speed: 0, age: 0 };
   /** Switches, lamps, gear, engine and tire conditions. Read it or subscribe to parts of it. */
   readonly state: ReadonlyStore<CarState> = this.events.store;
   private readonly centerOfMass = new Vector3();
@@ -151,7 +159,7 @@ export class CarSimulation {
     parts: readonly CarPart[] = [],
   ) {
     this.wheels = ([0, 1, 2, 3] as const).map((i) => new Wheel(i, config));
-    this.drivetrain = new Drivetrain(config, this.events);
+    this.drivetrain = new Drivetrain(config, this.events, this.fluidSystems);
     if (config.visuals.headlights) this.send('headlights.low');
     for (const { name, machine, breakage } of parts) {
       if (breakage && !machine?.events.includes('break'))
@@ -187,12 +195,79 @@ export class CarSimulation {
     );
   }
 
-  /** Breaks the parts that a hit reached. */
-  private breakParts({ point, speed }: CollisionEvent): void {
-    const at = this.tmp.a
+  /** Opens a leak. Does nothing if there is one already. */
+  leak(fluid: Fluid, cause: LeakCause = 'command'): void {
+    if (!this.events.state.leaks[fluid]) this.events.emit('leak', { fluid, cause });
+  }
+
+  /** Seals leaks and fills up, the given fluids or all of them. Works while driving. */
+  refill(...fluids: readonly Fluid[]): void {
+    const errors: unknown[] = [],
+      air = this.config.simulation.ambientTemperature;
+    const fill = (fluid: Fluid): void => {
+      if (fluid === 'coolant') this.drivetrain.heat.addCoolant(air);
+      else this.fluidSystems.fill(fluid);
+      if (fluid === 'brakeFluid') for (const w of this.wheels) w.renewBrakeFluid(this.config);
+      this.events.emit('refill', { fluid });
+    };
+    callEach(new Set(fluids.length > 0 ? fluids : fluidNames), fill, errors);
+    if (errors.length > 0) throw errors[0];
+  }
+
+  get fluids(): CarFluids {
+    return { ...this.fluidSystems.levels };
+  }
+
+  /** Harms the engine by a share of its health: 1 makes it seize. */
+  damageEngine(amount = 1): void {
+    this.drivetrain.damageEngine(amount, 'command');
+  }
+
+  /** Breaks a forward gear, or reverse with -1. */
+  breakGear(gear: number): void {
+    this.drivetrain.breakGear(gear, 'command');
+  }
+
+  /** What a hit does to the engine and to everything that holds a fluid. */
+  private breakMechanics({ point, speed }: CollisionEvent): void {
+    const { leaks, engine, rate, leakSpeed } = this.config.mechanicalDamage,
+      { length, wheelbase } = this.config.chassis;
+    if (rate === 0 || speed < leakSpeed) return;
+    const at = this.toCar(point, this.tmp.a),
+      near = (x: number, y: number, z: number, radius: number): boolean =>
+        at.distanceTo(this.tmp.c.set(x, y, z)) <= radius;
+    const atEngine = near(0, 0.2, wheelbase / 2, 1),
+      hit: Fluid[] = [],
+      errors: unknown[] = [];
+    if (leaks) {
+      if (near(0, 0.5, length * 0.45, 0.9)) hit.push('coolant');
+      if (speed >= leakSpeed * 1.3 && this.wheels.some(({ restPosition: p }) => near(p.x, p.y, p.z, 0.7)))
+        hit.push('brakeFluid');
+      if (speed >= leakSpeed * 1.5 && atEngine) hit.push('engineOil');
+      if (speed >= leakSpeed * 1.5 && near(0, 0.2, 0, 1)) hit.push('transmissionFluid');
+    }
+    callEach(new Set(hit), (fluid) => this.leak(fluid, 'impact'), errors);
+    if (engine && atEngine) {
+      // One crash lasts several steps. Only its peak counts.
+      const harm = (rate * (speed - Math.max(this.engineHit.speed, leakSpeed * 1.5))) / 40;
+      this.engineHit.age = 0;
+      this.engineHit.speed = Math.max(this.engineHit.speed, speed);
+      callEach(new Set([harm]), (amount) => this.drivetrain.damageEngine(amount, 'impact'), errors);
+    }
+    if (errors.length > 0) throw errors[0];
+  }
+
+  /** A point in the world, as the car sees it. */
+  private toCar(point: Vector3, out: Vector3): Vector3 {
+    return out
       .copy(point)
       .sub(this.carOrigin(this.tmp.b))
       .applyQuaternion(this.tmp.q.copy(this.body.quaternion).invert());
+  }
+
+  /** Breaks the parts that a hit reached. */
+  private breakParts({ point, speed }: CollisionEvent): void {
+    const at = this.toCar(point, this.tmp.a);
     const hit = this.parts.filter(({ definition: { breakage: b } }) => {
       if (!b || speed < b.speed) return false;
       return at.distanceTo(this.tmp.c.set(...breakagePoint(b, this.config))) <= b.radius;
@@ -324,17 +399,26 @@ export class CarSimulation {
     };
   }
 
-  /** Straightens the body and fits new tires. */
+  /** Straightens the body, fits new tires, mends engine and gearbox, and fills everything up. */
   repair(): void {
+    const { seized } = this.drivetrain;
+    for (const fluid of fluidNames) this.fluidSystems.fill(fluid);
+    this.drivetrain.repair();
+    this.engineHit.speed = 0;
     this.softBody?.repair();
     for (const w of this.wheels) {
       w.damage.set(0, 0, 0);
       w.tire.repair();
+      w.renewBrakeFluid(this.config);
     }
     try {
       this.events.emit('repair', {});
     } finally {
-      this.sendToParts(this.parts, 'repair');
+      try {
+        if (seized) this.drivetrain.startEngine();
+      } finally {
+        this.sendToParts(this.parts, 'repair');
+      }
     }
   }
 
@@ -393,6 +477,9 @@ export class CarSimulation {
     this.applyWheelForces(substeps, dt);
     this.applyBodyForces();
     for (const w of wheels) this.wearTire(w, dt);
+    this.fluidSystems.step(config, dt);
+    drivetrain.updateDamage(dt);
+    if ((this.engineHit.age += dt) > 0.5) this.engineHit.speed = 0;
     this.updateState(brake, dt);
 
     this.softBody?.step(body, this.centerOfMass, this.world, dt);
@@ -406,7 +493,11 @@ export class CarSimulation {
       try {
         this.events.emit('collision', event);
       } finally {
-        this.breakParts(event);
+        try {
+          this.breakMechanics(event);
+        } finally {
+          this.breakParts(event);
+        }
       }
     }
   }
@@ -488,11 +579,12 @@ export class CarSimulation {
 
   private brake(pedal: number, dt: number): void {
     const { config, wheels } = this,
-      speed = Math.abs(this.forwardSpeed);
+      speed = Math.abs(this.forwardSpeed),
+      fluid = this.fluidSystems.supply('brakeFluid');
     for (const w of wheels) {
       w.updateAbs(config.assists.abs, speed, dt);
       const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
-      w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease * w.brakeLinePressure + hand) * w.brakeFade;
+      w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease * w.brakeLinePressure * fluid + hand) * w.brakeFade;
     }
     if (config.assists.stabilityControl && this.forwardSpeed > 5) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
@@ -514,6 +606,7 @@ export class CarSimulation {
             0.7 *
             target.absRelease *
             target.brakeLinePressure *
+            fluid *
             target.brakeFade,
         );
       }

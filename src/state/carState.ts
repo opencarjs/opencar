@@ -31,6 +31,18 @@ export const tireMachine = createMachine('intact', {
   blown: { repair: 'intact' },
 });
 
+export const engineMachine = createMachine('healthy', {
+  healthy: { damage: 'damaged', seize: 'seized' },
+  damaged: { seize: 'seized', repair: 'healthy' },
+  seized: { repair: 'healthy' },
+});
+
+export const fluidNames = ['coolant', 'engineOil', 'transmissionFluid', 'brakeFluid'] as const;
+/** Something that can leak out of the car. */
+export type Fluid = (typeof fluidNames)[number];
+/** A `damaged` engine has lost some of its torque. A `seized` one does not turn until it is repaired. */
+export type EngineCondition = StateOf<typeof engineMachine>;
+
 type LightMachines = typeof lightMachines;
 export type LightSwitch = keyof LightMachines;
 export type LightSwitches = { readonly [K in LightSwitch]: StateOf<LightMachines[K]> };
@@ -58,6 +70,11 @@ export type Lamps = Readonly<Record<LampName, boolean>>;
 /** Everything about the car that changes in steps rather than smoothly. Plain data, so it can be saved or sent. */
 export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly engine: 'running' | 'stalled';
+  readonly engineCondition: EngineCondition;
+  /** What is leaking. For how much is left, read `car.fluids`. */
+  readonly leaks: Readonly<Record<Fluid, boolean>>;
+  /** Gears that are gone, lowest first. `-1` is reverse. */
+  readonly brokenGears: readonly number[];
   /** The gear that is engaged. `0` is neutral, `-1` reverse. */
   readonly gear: number;
   /** Where the switches are. */
@@ -71,6 +88,9 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
 
 export const initialCarState = (): CarState => ({
   engine: 'running',
+  engineCondition: engineMachine.initial,
+  leaks: { coolant: false, engineOil: false, transmissionFluid: false, brakeFluid: false },
+  brokenGears: [],
   gear: 0,
   lights: {
     headlights: lightMachines.headlights.initial,

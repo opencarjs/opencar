@@ -7,9 +7,10 @@
 - Tire damage, off by default: `tireDamage.flatSpots`, `tireDamage.blowouts`, and a `rate` you can change while driving. Flat spots show on the built-in tires, pulse in `steeringTorque`, and cost some speed and grip. `car.repairTires()` fits new tires on the move, and `car.blowTire(0)` bursts one.
 - Temperatures: tires now also trade heat with the road (`simulation.roadTemperature`, and `temperature` per surface). Read them all from `car.temperatures`.
 - Engine, coolant, gearbox fluid and brake fluid have temperatures too. An overheated engine loses torque, a hot gearbox loses more of it, and boiling brake fluid makes the pedal soft. Cars start warm, so normal driving is unchanged.
+- Mechanical damage, off by default: `mechanicalDamage.leaks`, `mechanicalDamage.engine` and `mechanicalDamage.gears`. Crashes make coolant, engine oil, gearbox fluid and brake fluid leak, engines wear out and seize, and gears break. `car.leak()`, `car.damageEngine()` and `car.breakGear()` do it by command, `car.refill()` seals and fills up, and `car.fluids` tells what is left.
 - ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
-- `car.repair()` now also fits new tires.
+- `car.repair()` now also fits new tires, mends engine and gearbox, and fills up all fluids.
 - The spokes of the built-in wheels blur when they turn fast. They used to seem to stand still or roll slowly, which hid wheelspin.
 
 ## 0.1.0

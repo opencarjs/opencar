@@ -1,8 +1,15 @@
 import type { CarConfig, DifferentialConfig } from '../config/index.js';
+import type { EngineDamageCause, GearBreakCause } from '../state/events.js';
 import type { EventSpine } from '../state/EventSpine.js';
+import type { Fluids } from './Fluids.js';
 import { clamp, clamp01, ease, lerp, RPM, sampleCurve, smoothstep } from './math.js';
 import { PowertrainHeat } from './PowertrainHeat.js';
 import type { Wheel } from './Wheel.js';
+
+/** Health below which the engine counts as damaged. */
+const DAMAGED = 0.7;
+/** Friction of a seized engine in N*m. */
+const SEIZED_FRICTION = 600;
 
 interface Shift {
   readonly from: number;
@@ -33,6 +40,10 @@ export class Drivetrain {
   clutchEngagement = 0;
   limiting = false;
   readonly heat: PowertrainHeat;
+  /** 1 is a healthy engine. At 0 it seizes. */
+  health = 1;
+  /** Harm done to each gear, from 0 to 1, where it breaks. */
+  private readonly gearHarm = new Map<number, number>();
   /** Heat made since the last update, in J. */
   private engineEnergy = 0;
   private gearEnergy = 0;
@@ -47,9 +58,10 @@ export class Drivetrain {
   constructor(
     private config: CarConfig,
     private readonly events: EventSpine,
+    private readonly fluids: Fluids,
   ) {
     this.engineSpeed = config.engine.idleRpm * RPM;
-    this.heat = new PowertrainHeat(config);
+    this.heat = new PowertrainHeat(config, fluids);
     this.configure(config);
   }
 
@@ -62,6 +74,37 @@ export class Drivetrain {
   /** The gear being selected, or the current one. */
   get targetGear(): number {
     return this.shift?.to ?? this.gear;
+  }
+
+  get seized(): boolean {
+    return this.events.state.engineCondition === 'seized';
+  }
+  isBroken(gear: number): boolean {
+    return this.events.state.brokenGears.includes(gear);
+  }
+
+  /** Harms the engine by a share of its health. */
+  damageEngine(amount: number, cause: EngineDamageCause): void {
+    if (this.seized || amount <= 0) return;
+    this.health = Math.max(0, this.health - amount);
+    if (this.health === 0) {
+      this.ignition = false;
+      this.events.emit('engineDamage', { condition: 'seized', cause });
+    } else if (this.health < DAMAGED && this.events.state.engineCondition === 'healthy')
+      this.events.emit('engineDamage', { condition: 'damaged', cause });
+  }
+
+  breakGear(gear: number, cause: GearBreakCause): void {
+    if (gear === 0 || !Number.isInteger(gear) || gear < -1 || gear > this.config.transmission.gears.length)
+      throw new Error(`There is no gear ${gear} to break`);
+    if (!this.isBroken(gear)) this.events.emit('gearBreak', { gear, cause });
+  }
+
+  /** Mends engine and gears. What the state says about them is up to the event that goes with it. */
+  repair(): void {
+    this.health = 1;
+    this.gearHarm.clear();
+    this.heat.cool();
   }
 
   configure(config: CarConfig): void {
@@ -105,22 +148,28 @@ export class Drivetrain {
     if (wheels.reduce((sum, w) => sum + w.spin, 0) < 0) this.gear = -1;
     else {
       this.gear = 1;
-      while (this.gear < t.gears.length && this.measureShaft(wheels) > enough) this.gear++;
+      while (this.gear < t.gears.length && this.measureShaft(wheels, this.nominalRatio()) > enough) this.gear++;
     }
-    this.engineSpeed = clamp(this.measureShaft(wheels), e.idleRpm * RPM, e.limiterRpm * RPM);
+    this.engineSpeed = clamp(this.measureShaft(wheels, this.nominalRatio()), e.idleRpm * RPM, e.limiterRpm * RPM);
   }
 
   isDriven(wheel: Wheel): boolean {
     return this.share[wheel.index]! > 0;
   }
 
-  /** Overall ratio from crank to wheels. Negative in reverse, 0 in neutral. */
+  /** Overall ratio from crank to wheels. Negative in reverse, 0 in neutral or if the gear is broken. */
   ratio(gear = this.gear): number {
+    return this.isBroken(gear) ? 0 : this.nominalRatio(gear);
+  }
+
+  private nominalRatio(gear = this.gear): number {
     const t = this.config.transmission;
     return gear === 0 ? 0 : t.finalDrive * (gear < 0 ? -t.reverse : t.gears[gear - 1]!);
   }
 
+  /** Does nothing for an engine that runs or has seized. */
   startEngine(): void {
+    if (this.seized) return;
     if (this.ignition && this.rpm > this.config.engine.idleRpm * 0.5) return;
     this.starter = 1.5;
     if (this.ignition) return;
@@ -147,10 +196,22 @@ export class Drivetrain {
     const up = lerp(t.upshiftRpmLight, t.upshiftRpmFull, this.shiftThrottle);
     const down = lerp(t.downshiftRpmLight, t.downshiftRpmFull, this.shiftThrottle);
     const rpmIn = (gear: number): number => ((speed / this.config.tires.rear.radius) * this.ratio(gear)) / RPM;
-    if (this.gear < t.gears.length && !braking && (rpmIn(this.gear) > up || this.limiterTime > 0.35))
-      this.selectGear(this.gear + 1);
-    else if (this.gear > 1 && rpmIn(this.gear) < down && rpmIn(this.gear - 1) < Math.min(up * 0.93, limiterRpm * 0.95))
-      this.selectGear(this.gear - 1);
+    const higher = this.nextWorkingGear(1),
+      lower = this.nextWorkingGear(-1);
+    if (this.isBroken(this.gear)) {
+      // The lower one pulls better, unless it would rev too high. With no higher one either, the car coasts until it fits.
+      const gear = lower && rpmIn(lower) < limiterRpm * 0.95 ? lower : higher;
+      if (gear) this.selectGear(gear);
+    } else if (higher && !braking && (rpmIn(this.gear) > up || this.limiterTime > 0.35)) this.selectGear(higher);
+    else if (lower && rpmIn(this.gear) < down && rpmIn(lower) < Math.min(up * 0.93, limiterRpm * 0.95))
+      this.selectGear(lower);
+  }
+
+  /** The nearest forward gear up or down from this one that is not broken, or 0. */
+  private nextWorkingGear(direction: 1 | -1): number {
+    let gear = this.gear + direction;
+    while (gear > 0 && this.isBroken(gear)) gear += direction;
+    return gear <= this.config.transmission.gears.length ? Math.max(0, gear) : 0;
   }
 
   /** Runs once per physics step: shifting, boost and the throttle body. */
@@ -188,16 +249,17 @@ export class Drivetrain {
     } else {
       this.clutchEngagement = 1 - clutchPedal;
     }
-    if (this.shift || this.gear === 0) this.clutchEngagement = 0;
+    // The automatic clutch also lets go of an engine that has seized, or it would lock the wheels.
+    if (this.shift || this.ratio() === 0 || (t.autoClutch && this.seized)) this.clutchEngagement = 0;
   }
 
   /** Gearbox input speed implied by the driven wheels, in rad/s. */
   shaftSpeed = 0;
 
-  private measureShaft(wheels: readonly Wheel[]): number {
+  private measureShaft(wheels: readonly Wheel[], ratio = this.ratio()): number {
     let average = 0;
     for (const w of wheels) average += w.spin * this.share[w.index]!;
-    return (this.shaftSpeed = average * this.ratio());
+    return (this.shaftSpeed = average * ratio);
   }
 
   /** Runs at the tire rate: integrates the crank and pushes torque through to the wheels. */
@@ -205,16 +267,22 @@ export class Drivetrain {
     const { engine: e, transmission: t, drivetrain: d } = this.config;
     const rpm = this.rpm;
     const friction = e.frictionTorque + (e.frictionPer1000Rpm * rpm) / 1000;
-    const peak = sampleCurve(e.torqueCurve, rpm) * (1 + e.turbo.torqueGain * this.boost) * this.heat.torque + friction;
+    const work = sampleCurve(e.torqueCurve, rpm) * (1 + e.turbo.torqueGain * this.boost);
+    // Heat takes its share of everything that combustion gives. An engine hot enough stops, and so cannot melt.
+    const peak = Math.max(1e-6, (work * lerp(e.damage.torque, 1, this.health) + friction) * this.heat.torque);
+    // Comes on top of the friction that the torque curve already allows for, so it costs torque.
+    const rubbing = this.seized
+      ? SEIZED_FRICTION
+      : friction * (e.damage.dryFriction - 1) * (1 - this.fluids.supply('engineOil'));
     this.limiting = rpm > (this.limiting ? e.limiterRpm - e.limiterHysteresis : e.limiterRpm);
     let drive = 0;
-    if (this.ignition && this.starter > 0 && rpm < e.idleRpm * 0.6) drive = friction + 45;
+    if (this.ignition && this.starter > 0 && rpm < e.idleRpm * 0.6) drive = friction + rubbing + 45;
     else if (this.ignition && !this.limiting) {
-      const idle = clamp01(friction / peak + (e.idleRpm - rpm) * 0.003);
+      const idle = clamp01((friction + rubbing) / peak + (e.idleRpm - rpm) * 0.003);
       drive = Math.max(this.throttle, rpm < e.idleRpm * 1.5 ? idle : 0) * peak;
     }
-    this.engineTorque = drive - friction;
-    this.engineEnergy += (e.thermal.wasteHeat * drive + friction) * this.engineSpeed * dt;
+    this.engineTorque = drive - friction - rubbing;
+    this.engineEnergy += (e.thermal.wasteHeat * drive + friction + rubbing) * this.engineSpeed * dt;
     this.engineSpeed = Math.max(0, this.engineSpeed + (this.engineTorque * dt) / e.inertia);
 
     const ratio = this.ratio();
@@ -249,6 +317,29 @@ export class Drivetrain {
   updateHeat(air: number, speed: number, dt: number): void {
     this.heat.step(this.engineEnergy, this.gearEnergy, air, speed, dt);
     this.engineEnergy = this.gearEnergy = 0;
+  }
+
+  /** Runs once per physics step: what heat, missing fluids and too many revs do to engine and gears. */
+  updateDamage(dt: number): void {
+    const { engine: e, transmission: t, mechanicalDamage: m } = this.config,
+      time = m.rate * dt;
+    if (m.engine && !this.seized) {
+      const hot = this.heat.engine - e.damage.temperature,
+        dry = 1 - this.fluids.supply('engineOil'),
+        fast = this.rpm / e.limiterRpm;
+      if (hot > 0) this.damageEngine(time * (0.02 + hot / 600), 'heat');
+      if (dry > 0) this.damageEngine(time * dry * fast * 0.06, 'oil');
+      if (fast > e.damage.overRev) this.damageEngine(time * (fast - e.damage.overRev) * 20, 'overRev');
+    }
+    if (!m.gears || this.ratio() === 0) return;
+    const hot = this.heat.transmission - t.damage.temperature,
+      dry = 1 - this.fluids.supply('transmissionFluid');
+    if (hot <= 0 && dry <= 0) return;
+    // Only teeth that carry load suffer.
+    const load = Math.min(2, Math.abs(this.clutchTorque * this.shaftSpeed) / 50_000);
+    const harm = (this.gearHarm.get(this.gear) ?? 0) + time * load * (dry * 0.05 + (hot > 0 ? 0.02 + hot / 600 : 0));
+    this.gearHarm.set(this.gear, harm);
+    if (harm >= 1) this.breakGear(this.gear, dry > 0 ? 'fluid' : 'heat');
   }
 
   private lock(
