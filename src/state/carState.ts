@@ -52,6 +52,17 @@ export type ClutchCondition = StateOf<typeof clutchMachine>;
 export const differentialNames = ['front', 'center', 'rear'] as const;
 export type Differential = (typeof differentialNames)[number];
 
+export const windowNames = ['windscreen', 'rearWindow', 'leftWindow', 'rightWindow'] as const;
+export const bodyPartNames = ['frontBumper', 'rearBumper', 'leftMirror', 'rightMirror', ...windowNames] as const;
+/** A piece of the body that can break. */
+export type BodyPart = (typeof bodyPartNames)[number];
+export const bodyPartMachine = createMachine('intact', {
+  intact: { crack: 'cracked', lose: 'gone' },
+  cracked: { lose: 'gone', repair: 'intact' },
+  gone: { repair: 'intact' },
+});
+export type BodyPartCondition = StateOf<typeof bodyPartMachine>;
+
 export const fluidNames = ['coolant', 'engineOil', 'transmissionFluid', 'brakeFluid', 'fuel'] as const;
 
 export const fuelMachine = createMachine('ok', {
@@ -126,6 +137,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly lamps: Lamps;
   /** Front left, front right, rear left, rear right. */
   readonly tires: readonly [TireCondition, TireCondition, TireCondition, TireCondition];
+  /** Bumpers, mirrors and windows. */
+  readonly body: Readonly<Record<BodyPart, BodyPartCondition>>;
   readonly attitude: Attitude;
   /** How deep the car is in the draft of another, 0 to 1. Set by your game with `car.emit('draft', { strength })`. */
   readonly draft: number;
@@ -156,6 +169,7 @@ export const initialCarState = (): CarState => ({
   },
   lamps: Object.fromEntries(lampNames.map((name) => [name, false])) as Record<LampName, boolean>,
   tires: ['intact', 'intact', 'intact', 'intact'],
+  body: Object.fromEntries(bodyPartNames.map((name) => [name, 'intact'])) as Record<BodyPart, BodyPartCondition>,
   attitude: attitudeMachine.initial,
   draft: 0,
   wind: { velocity: [0, 0, 0], gusts: 0 },

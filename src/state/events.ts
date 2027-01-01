@@ -2,6 +2,8 @@ import type { Vector3 } from 'three';
 
 import type {
   Attitude,
+  BodyPart,
+  BodyPartCondition,
   ClutchCondition,
   Differential,
   EngineCondition,
@@ -88,6 +90,8 @@ export interface CarEventMap {
   clutchDamage: { readonly condition: Exclude<ClutchCondition, 'healthy'>; readonly cause: ClutchDamageCause };
   /** `car.load` put the car back into an earlier state. What changed shows in `car.state`. */
   load: Record<string, never>;
+  /** A window cracked, or a piece of the body came off. */
+  bodyPart: { readonly part: BodyPart; readonly from: BodyPartCondition; readonly to: BodyPartCondition };
   /** The tank became low or empty, or has enough again. */
   fuelLevel: { readonly from: FuelLevel; readonly to: FuelLevel };
   /** A differential broke. */

@@ -1,4 +1,5 @@
 export { Car, type CarOptions } from './Car.js';
+export { LooseParts, type LoosePartsOptions } from './view/LooseParts.js';
 export { Rewind, type RewindOptions } from './Rewind.js';
 export { CarGroup, type CarGroupOptions, SimulationGroup } from './CarGroup.js';
 export {
@@ -29,6 +30,8 @@ export type {
   CarCommand,
   CarState,
   EngineCondition,
+  BodyPart,
+  BodyPartCondition,
   ClutchCondition,
   Differential,
   Fluid,

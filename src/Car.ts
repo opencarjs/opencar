@@ -14,7 +14,7 @@ import {
   type CarTemperatures,
   type Pose,
 } from './physics/CarSimulation.js';
-import type { CarCommand, CarState, Differential, Fluid } from './state/carState.js';
+import type { BodyPart, CarCommand, CarState, Differential, Fluid } from './state/carState.js';
 import type {
   AnyCarEventListener,
   CarEventListener,
@@ -305,6 +305,11 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.simulation.load(save);
     this.syncPose();
     this.view.jump();
+  }
+
+  /** Takes off a bumper or a mirror, or breaks a window. With `'crack'`, a window only cracks. */
+  breakBodyPart(part: BodyPart, how?: 'crack' | 'lose'): void {
+    this.simulation.breakBodyPart(part, how);
   }
 
   /** Litres in the tank, and what the engine burns. */

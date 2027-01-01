@@ -48,6 +48,13 @@ describe('rolling onto a kerb', () => {
     expect(high.car.body.position.y).toBeCloseTo(0.46 + 0.12, 1);
   });
 
+  it('scrapes over one a little higher than the floor, but not over a wall', () => {
+    const scrape = climb(14, 0.16);
+    expect(scrape.car.body.position.z).toBeGreaterThan(26);
+    expect(scrape.car.forwardSpeed).toBeGreaterThan(9);
+    expect(climb(14, 0.3).car.body.position.z).toBeLessThan(20);
+  });
+
   it('is reported once for each wheel', () => {
     const { hits } = climb(14, 0.1);
     expect(hits.map((h) => h.wheel).sort((a, b) => a - b)).toEqual([0, 1, 2, 3]);

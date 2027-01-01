@@ -323,6 +323,16 @@ export function createTabs(game: Game): readonly Tab[] {
           (v) => `${v.toFixed(1)} x`,
         ),
         toggle(
+          'Bumpers and mirrors come off',
+          (c) => c.bodyDamage.panels,
+          (panels) => ({ bodyDamage: { panels } }),
+        ),
+        toggle(
+          'Glass breaks',
+          (c) => c.bodyDamage.glass,
+          (glass) => ({ bodyDamage: { glass } }),
+        ),
+        toggle(
           'Crashes cause leaks',
           (c) => c.mechanicalDamage.leaks,
           (leaks) => ({ mechanicalDamage: { leaks } }),
@@ -388,6 +398,16 @@ export function createTabs(game: Game): readonly Tab[] {
           kind: 'action',
           label: 'Break the current gear',
           run: () => game.car.gear !== 0 && game.car.breakGear(game.car.gear),
+        },
+        { kind: 'action', label: 'Lose the front bumper', run: () => game.car.breakBodyPart('frontBumper') },
+        { kind: 'action', label: 'Crack the windscreen', run: () => game.car.breakBodyPart('windscreen', 'crack') },
+        {
+          kind: 'action',
+          label: 'Break all windows',
+          run: () => {
+            for (const part of ['windscreen', 'rearWindow', 'leftWindow', 'rightWindow'] as const)
+              game.car.breakBodyPart(part);
+          },
         },
         { kind: 'action', label: 'Wear out the clutch', run: () => game.car.wearClutch(0.5) },
         {
@@ -543,6 +563,7 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       name: 'View',
       rows: [
+        { kind: 'action', label: 'Back to the start', run: () => game.reset() },
         pick(
           'Camera',
           CameraRig.views,
