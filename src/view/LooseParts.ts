@@ -14,6 +14,8 @@ import {
 
 import type { Car } from '../Car.js';
 import { isWindow } from '../physics/bodyParts.js';
+import { CarHull } from '../physics/CarHull.js';
+import { Debris } from '../physics/Debris.js';
 import type { BodyPart } from '../state/carState.js';
 import { isMesh } from '../three.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
@@ -34,8 +36,13 @@ interface Flying {
   readonly half: Vector3;
   still: boolean;
 }
-interface Piece extends Flying {
+interface Piece {
   readonly object: Object3D;
+  readonly debris: Debris;
+  /** From the axes of its box to those of its meshes. */
+  readonly turned: Quaternion;
+  /** Middle of its meshes, as seen from the middle of its box. */
+  readonly offset: Vector3;
   /** Null once it is disposed. */
   car: AnyCar | null;
   readonly part: BodyPart;
@@ -47,8 +54,9 @@ const GRAVITY = 9.81;
 const DOWN = new Vector3(0, -1, 0);
 
 /**
- * Bumpers, mirrors and broken glass that fly off cars and come to lie on the ground. Add it to your scene next to
- * the cars, `watch` them, and call `update` once per frame.
+ * Bumpers, mirrors and broken glass that fly off cars. Bumpers and mirrors bounce off the world, and cars that are
+ * watched knock them about. Add it to your scene next to the cars, `watch` them, and call `update` once per frame,
+ * after the cars.
  */
 export class LooseParts extends Group {
   /** Lets `MeshWorld` leave them out of the ground. */
@@ -59,6 +67,7 @@ export class LooseParts extends Group {
   private nextShard = 0;
   private moving = 0;
   private readonly watching = new Map<AnyCar, () => void>();
+  private readonly hulls = new Map<AnyCar, CarHull>();
   private readonly most: number;
   private readonly hit = new RayHit();
   private readonly from = new Vector3();
@@ -128,8 +137,10 @@ export class LooseParts extends Group {
     const unwatch = (): void => {
       for (const off of offs) off();
       this.watching.delete(car);
+      this.hulls.delete(car);
     };
     this.watching.set(car, unwatch);
+    this.hulls.set(car, new CarHull(car.simulation));
     return unwatch;
   }
 
@@ -140,14 +151,27 @@ export class LooseParts extends Group {
     this.standStill();
     if (this.pieces.length >= this.most) this.drop(this.pieces.shift()!);
     this.add(object);
-    this.pieces.push({
-      ...this.launch(car, object.position, 1),
-      object,
-      // What sticks out further up is narrow, so it lies a little lower than its box.
-      half: new Box3().setFromObject(object).getSize(new Vector3()).multiplyScalar(0.45),
-      car,
-      part,
+    // Its box is measured along the car. Along the world it would be much too big for a bumper that flies off sideways.
+    const turned = car.simulation.body.quaternion.clone(),
+      along = turned.clone().invert(),
+      box = new Box3(),
+      corner = new Vector3();
+    object.traverse((child) => {
+      if (!isMesh(child)) return;
+      const position = child.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i++)
+        box.expandByPoint(corner.fromBufferAttribute(position, i).applyQuaternion(along));
     });
+    const middle = box.getCenter(new Vector3()),
+      // What sticks out furthest is thin, so the box is a little smaller.
+      half = box.getSize(new Vector3()).multiplyScalar(0.47).clampScalar(0.015, 5);
+    const debris = new Debris(half, /Bumper/.test(part) ? 7 : 1.2),
+      start = this.launch(car, object.position, 1);
+    debris.body.position.copy(middle).applyQuaternion(turned).add(object.position);
+    debris.body.quaternion.copy(turned);
+    debris.body.velocity.copy(start.velocity);
+    debris.body.angularVelocity.copy(start.spin);
+    this.pieces.push({ object, debris, turned: along, offset: middle.negate(), car, part });
     this.place(this.pieces.at(-1)!);
   }
 
@@ -208,10 +232,12 @@ export class LooseParts extends Group {
         for (const piece of [...this.pieces, ...this.shards]) if (piece.car === car) piece.car = null;
       }
     const step = Math.min(dt, 1 / 20);
+    const moving = this.pieces.length > 0 ? Array.from(this.hulls.values()) : [];
+    for (const hull of moving) hull.update();
     for (const piece of this.pieces) {
-      if (piece.still) continue;
-      this.fly(piece, step);
-      this.place(piece);
+      const rested = piece.debris.still;
+      if (step > 0) piece.debris.update(step, this.world, moving);
+      if (!rested || !piece.debris.still) this.place(piece);
     }
     if (this.moving === 0) return;
     this.moving = 0;
@@ -229,6 +255,14 @@ export class LooseParts extends Group {
   private fly(part: Flying, dt: number): void {
     const { position, velocity, spin, quaternion, half } = part;
     velocity.y -= GRAVITY * dt;
+    // Splinters drop where they hit a wall.
+    const way = velocity.length() * dt;
+    if (
+      way > 1e-4 &&
+      this.world.raycast(position, this.axis.copy(velocity).normalize(), way, this.hit.reset()) &&
+      Math.abs(this.hit.normal.y) < 0.6
+    )
+      velocity.addScaledVector(this.hit.normal, -1.2 * velocity.dot(this.hit.normal));
     position.addScaledVector(velocity, dt);
     const turning = spin.length();
     if (turning > 1e-4)
@@ -257,9 +291,9 @@ export class LooseParts extends Group {
     if (velocity.lengthSq() < 0.05 && turning < 0.4 && flat < 0.02) part.still = true;
   }
 
-  private place({ object, position, quaternion }: Piece): void {
-    object.position.copy(position);
-    object.quaternion.copy(quaternion);
+  private place({ object, debris: { body }, turned, offset }: Piece): void {
+    object.position.copy(offset).applyQuaternion(body.quaternion).add(body.position);
+    object.quaternion.copy(body.quaternion).multiply(turned);
   }
 
   private forget(which: (car: AnyCar | null, part: BodyPart) => boolean): void {

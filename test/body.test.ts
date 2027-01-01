@@ -146,7 +146,8 @@ describe('LooseParts', () => {
     wait(6);
     const { x, y, z: end } = bumper!.position;
     expect(y).toBeWithin(0.02, 0.35);
-    expect(Math.abs(new Vector3(0, 1, 0).applyQuaternion(bumper!.quaternion).y)).toBeGreaterThan(0.98);
+    // On its back or on its edge, but not standing on one end.
+    expect(Math.abs(new Vector3(1, 0, 0).applyQuaternion(bumper!.quaternion).y)).toBeLessThan(0.05);
     wait(1);
     expect(bumper!.position.toArray()).toEqual([x, y, end]);
     car.dispose();
