@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { engineModelIds } from '../src/audio/engineModels.js';
+import { type EngineModelId, engineModelIds } from '../src/audio/engineModels.js';
 import {
   CarConfigError,
   carConfigJsonSchema,
@@ -78,11 +78,56 @@ describe('config', () => {
     expect(issuesOf(json)[0]?.path).toBe(path);
   });
 
-  it('accepts custom surfaces and is safe against odd keys', () => {
-    const c = parseCarConfig(JSON.parse('{"surfaces":{"lava":{"grip":0.3},"__proto__":{"grip":9}}}'));
+  it('accepts custom surfaces, whatever they are called', () => {
+    const c = parseCarConfig(
+      JSON.parse('{"surfaces":{"lava":{"grip":0.3},"__proto__":{"grip":9},"constructor":{"grip":2}}}'),
+    );
     expect(c.surfaces['lava']).toMatchObject({ grip: 0.3, roughness: 0 });
     expect(c.surfaces['asphalt']!.grip).toBe(1);
-    expect(({} as { grip?: number }).grip).toBeUndefined();
+    expect(Object.hasOwn(c.surfaces, '__proto__')).toBe(true);
+    expect(c.surfaces['__proto__']).toMatchObject({ grip: 9, roughness: 0 });
+    expect(c.surfaces['constructor']).toMatchObject({ grip: 2 });
+    expect(extendCarConfig(c, {}).surfaces['__proto__']).toMatchObject({ grip: 9 });
+    expect(resolveCarConfig().surfaces['constructor']).toBeUndefined();
+  });
+
+  it.each([new Date(), new Map(), /x/, new Error('no')])('rejects %p, which is no plain object', (value) => {
+    expect(issuesOf(value)[0]?.path).toBe('(root)');
+  });
+
+  it('rejects lists with holes', () => {
+    // oxlint-disable-next-line no-sparse-arrays -- the point of the test
+    const hole = [, 1, 1];
+    const paths = issuesOf({
+      softBody: { resolution: hole },
+      chassis: { inertiaScale: hole },
+      audio: { engine: { overrides: { exhaust: Array(2) } } },
+    }).map((i) => i.path);
+    expect(paths).toContain('softBody.resolution.0');
+    expect(paths).toContain('chassis.inertiaScale.0');
+    expect(paths).toContain('audio.engine.overrides.exhaust.1');
+    const curve: unknown[] = [[0, 1]];
+    curve[2] = [2, 1];
+    expect(issuesOf({ engine: { torqueCurve: curve } })[0]?.path).toBe('engine.torqueCurve');
+    const point: unknown[] = [0];
+    point.length = 2;
+    expect(issuesOf({ engine: { torqueCurve: [point] } })[0]?.path).toBe('engine.torqueCurve');
+  });
+
+  it('shares defaults that nobody can change', () => {
+    const frozen = (v: unknown): boolean =>
+      typeof v !== 'object' || v === null || (Object.isFrozen(v) && Object.values(v).every(frozen));
+    expect(frozen(defaultCarConfig)).toBe(true);
+    expect(frozen(resolveCarConfig(presets.muscle))).toBe(true);
+  });
+
+  it('checks firing angles against the cycle of the chosen engine', () => {
+    const at = (model: EngineModelId, fireAngle: number): readonly { path: string }[] =>
+      issuesOf({ audio: { engine: { model, overrides: { cylinders: [{ fireAngle }] } } } });
+    expect(at('twin-rotor-rotary', 900)).toEqual([]);
+    expect(at('muscle-v8', 720)).toEqual([]);
+    expect(at('muscle-v8', 900)[0]?.path).toBe('audio.engine.overrides.cylinders.0.fireAngle');
+    expect(at('two-stroke-dirt-bike', 400)).toHaveLength(1);
   });
 
   it('survives a JSON round trip', () => {

@@ -162,17 +162,17 @@ export const oneOf = <const T extends string>(values: readonly T[], value: NoInf
 });
 export const vec3 = (value: Vec3, options: NumericOptions = {}): Vec3Field => ({
   kind: 'vec3',
-  default: value,
+  default: Object.freeze([...value]),
   ...numeric(options),
 });
 export const list = (value: readonly number[], options: NumericOptions = {}): NumberListField => ({
   kind: 'list',
-  default: value,
+  default: Object.freeze([...value]),
   ...numeric(options),
 });
 export const curve = (xUnit: string, yUnit: string, value: Curve): CurveField => ({
   kind: 'curve',
-  default: value,
+  default: Object.freeze(value.map(([x, y]) => Object.freeze([x, y] as const))),
   xUnit,
   yUnit,
 });
@@ -195,8 +195,17 @@ export interface ConfigIssue {
   readonly message: string;
 }
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
+/** Object literals and parsed JSON, also from another window. Not arrays, dates, maps or class instances. */
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const prototype: unknown = Object.getPrototypeOf(v);
+  return prototype === null || Object.getPrototypeOf(prototype) === null;
+}
+/** Turns holes into `undefined`. Array methods skip holes, which would let them through unchecked. */
+const dense = (values: readonly unknown[]): unknown[] => Array.from(values);
+/** Reads a user-chosen key such as "__proto__" without reaching into the prototype. */
+const own = (from: Readonly<Record<string, unknown>>, key: string): unknown =>
+  Object.hasOwn(from, key) ? from[key] : undefined;
 const show = (v: unknown): string =>
   typeof v === 'string' ? `"${v}"` : Array.isArray(v) ? 'an array' : isPlainObject(v) ? 'an object' : String(v);
 
@@ -266,14 +275,14 @@ export function resolveField(
   }
 
   if (field.kind === 'record') {
-    const from = isPlainObject(base) ? base : field.default;
+    const from: Readonly<Record<string, unknown>> = isPlainObject(base) ? base : field.default;
     if (input !== undefined && !isPlainObject(input)) fail(`expected an object, got ${show(input)}`);
     const over = isPlainObject(input) ? input : {};
     // Null prototype: user-chosen keys like "constructor" must not resolve to Object members.
     const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
     for (const key of new Set([...Object.keys(from), ...Object.keys(over)])) {
-      const entry = resolveField(field.item, undefined, from[key], at(key), issues);
-      out[key] = resolveField(field.item, entry, over[key], at(key), issues);
+      const entry = resolveField(field.item, undefined, own(from, key), at(key), issues);
+      out[key] = resolveField(field.item, entry, own(over, key), at(key), issues);
     }
     return Object.freeze(out);
   }
@@ -285,7 +294,12 @@ export function resolveField(
     if (input === undefined) return base ?? [];
     if (!Array.isArray(input) || input.length === 0)
       return (fail(`expected a non-empty array, got ${show(input)}`), base ?? []);
-    return Object.freeze(input.map((v: unknown, i) => resolveField(field.item, undefined, v, at(i), issues)));
+    return Object.freeze(
+      dense(input).map((v, i) => {
+        if (v === undefined) fail('must not be empty', at(i));
+        return resolveField(field.item, undefined, v, at(i), issues);
+      }),
+    );
   }
 
   const fallback = base === undefined ? field.default : base;
@@ -315,20 +329,21 @@ export function resolveField(
       if (field.kind === 'vec3' && input.length !== 3) return reject(`expected exactly 3 numbers, got ${input.length}`);
       if (input.length === 0) return reject('must not be empty');
       const before = issues.length;
-      input.forEach((v, i) => {
+      const values = dense(input);
+      values.forEach((v, i) => {
         const issue = numberIssue(v, field);
         if (issue) fail(issue, at(i));
       });
-      return issues.length > before ? fallback : Object.freeze([...(input as number[])]);
+      return issues.length > before ? fallback : Object.freeze(values);
     }
     case 'curve': {
       const ok = (p: unknown): p is [number, number] =>
-        Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
-      if (!Array.isArray(input) || input.length === 0 || !input.every(ok))
-        return reject('expected a non-empty array of [x, y] number pairs');
-      if (input.some((p, i) => i > 0 && p[0] <= input[i - 1]![0]))
+        Array.isArray(p) && p.length === 2 && dense(p).every((n) => typeof n === 'number' && Number.isFinite(n));
+      const points = Array.isArray(input) ? dense(input) : [];
+      if (points.length === 0 || !points.every(ok)) return reject('expected a non-empty array of [x, y] number pairs');
+      if (points.some((p, i) => i > 0 && p[0] <= points[i - 1]![0]))
         return reject('x values must be strictly increasing');
-      return Object.freeze(input.map((p) => Object.freeze([p[0], p[1]])));
+      return Object.freeze(points.map((p) => Object.freeze([p[0], p[1]])));
     }
   }
 }

@@ -411,8 +411,8 @@ export const carSchema = object({
         cylinders: optional(
           array(
             object({
-              /** Crank angle at which it fires, over a 720 degree cycle. */
-              fireAngle: num(0, { min: 0, max: 720, unit: 'deg' }),
+              /** Crank angle at which it fires. A cycle is 720 degrees, or 360 for two-strokes and 1080 for rotaries. */
+              fireAngle: num(0, { min: 0, max: 1080, unit: 'deg' }),
               /** Exhaust bank. Uneven firing within a bank makes a V8 burble. */
               bank: num(0, { min: 0, max: 3, integer: true }),
               /** Unequal headers give a boxer its rumble. */

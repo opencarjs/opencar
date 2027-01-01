@@ -1,3 +1,4 @@
+import { engineCycles } from '../audio/engineModels.js';
 import { type CarConfig, type CarConfigInput, carSchema } from './carSchema.js';
 import { type ConfigIssue, defaultOf, resolveField, toJsonSchema } from './schema.js';
 
@@ -47,6 +48,15 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
     brakes.glow.startTemperature < brakes.glow.fullTemperature,
     'brakes.glow.startTemperature',
     'must be below brakes.glow.fullTemperature',
+  );
+  const { model, overrides } = c.audio.engine,
+    cycle = engineCycles[model];
+  overrides.cylinders?.forEach(({ fireAngle }, i) =>
+    check(
+      fireAngle <= cycle,
+      `audio.engine.overrides.cylinders.${i}.fireAngle`,
+      `must be within the ${cycle} degree cycle of ${model}, got ${fireAngle}`,
+    ),
   );
 }
 
