@@ -49,7 +49,15 @@ export interface CarTemperatures {
   /** Ground under each wheel. */
   readonly road: readonly number[];
   readonly tires: readonly number[];
+  /** Discs. */
   readonly brakes: readonly number[];
+  /** Brake fluid at each wheel. */
+  readonly brakeLines: readonly number[];
+  /** Metal and oil. */
+  readonly engine: number;
+  readonly coolant: number;
+  /** Gearbox fluid. */
+  readonly transmission: number;
 }
 
 export interface Headlamp {
@@ -303,11 +311,16 @@ export class CarSimulation {
   /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
   get temperatures(): CarTemperatures {
     const each = (read: (w: Wheel) => number): readonly number[] => this.wheels.map(read);
+    const { engine, coolant, transmission } = this.drivetrain.heat;
     return {
       air: this.config.simulation.ambientTemperature,
       road: each((w) => w.surface.temperature ?? this.config.simulation.roadTemperature),
       tires: each((w) => w.tire.temperature),
       brakes: each((w) => w.brakeTemperature),
+      brakeLines: each((w) => w.brakeLineTemperature),
+      engine,
+      coolant,
+      transmission,
     };
   }
 
@@ -479,7 +492,7 @@ export class CarSimulation {
     for (const w of wheels) {
       w.updateAbs(config.assists.abs, speed, dt);
       const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
-      w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease + hand) * w.brakeFade;
+      w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease * w.brakeLinePressure + hand) * w.brakeFade;
     }
     if (config.assists.stabilityControl && this.forwardSpeed > 5) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
@@ -500,6 +513,7 @@ export class CarSimulation {
             target.brake.maxTorque *
             0.7 *
             target.absRelease *
+            target.brakeLinePressure *
             target.brakeFade,
         );
       }
@@ -593,6 +607,7 @@ export class CarSimulation {
       { ambientTemperature: air, roadTemperature } = this.config.simulation,
       { rate } = this.config.tireDamage;
     this.steeringTorque = 0;
+    this.drivetrain.updateHeat(air, speed, dt);
     for (const w of this.wheels) {
       const c = this.corners[w.index]!;
       body.addForceAt(t.a.copy(up).multiplyScalar(c.lift / substeps), c.mount);

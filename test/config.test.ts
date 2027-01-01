@@ -67,6 +67,7 @@ describe('config', () => {
     ],
     [{ engine: { torqueCurve: [] } }, 'engine.torqueCurve'],
     [{ engine: { idleRpm: 9000 } }, 'engine.idleRpm'],
+    [{ engine: { thermal: { radiator: { opens: 99 } } } }, 'engine.thermal.radiator.opens'],
     [{ chassis: { mass: NaN } }, 'chassis.mass'],
     [{ softBody: { resolution: [2, 2] } }, 'softBody.resolution'],
     [{ softBody: { resolution: [2.5, 2, 2] } }, 'softBody.resolution.0'],

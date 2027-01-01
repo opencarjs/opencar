@@ -75,12 +75,12 @@ car.configure({ suspension: { front: { springRate: 60_000 } } }); // while drivi
 | Section                  | What it covers                                            |
 | ------------------------ | --------------------------------------------------------- |
 | `chassis`                | Mass, balance, size, inertia                              |
-| `engine`                 | Torque curve, limiter, inertia, turbo                     |
-| `transmission`           | Gears, automatic or manual, clutch, shift points          |
+| `engine`                 | Torque curve, limiter, inertia, turbo, cooling            |
+| `transmission`           | Gears, automatic or manual, clutch, shift points, heat    |
 | `drivetrain`             | RWD, FWD or AWD, and each differential                    |
 | `steering`, `suspension` | Geometry, springs, dampers, bars, travel                  |
 | `tires`                  | Grip, slip curve, stiffness, heat, wear                   |
-| `brakes`                 | Torque, disc heat, fade curve, glow                       |
+| `brakes`                 | Torque, disc heat, fade curve, brake fluid, glow          |
 | `aero`, `assists`        | Drag, downforce, ABS, traction and stability control      |
 | `softBody`               | Crush strength, yield, lattice resolution, creasing       |
 | `surfaces`               | Grip and roughness by name. Add your own                  |
@@ -183,10 +183,31 @@ Tires trade heat with the air and the road, and grip depends on their temperatur
 
 ```ts
 car.configure({ simulation: { ambientTemperature: 31, roadTemperature: 48 } });
-car.temperatures; // { air, road, tires, brakes } in °C, the last three per wheel
+car.temperatures; // in °C: air, engine, coolant, transmission, and per wheel: road, tires, brakes, brakeLines
 ```
 
 Ice and snow have their own `temperature`. Give any entry in `surfaces` one.
+
+The rest of the car heats up too. In normal driving nothing changes, but heat has a price when you overdo it:
+
+| Temperature    | Heated by                           | Cooled by                               | Too hot                                    |
+| -------------- | ----------------------------------- | --------------------------------------- | ------------------------------------------ |
+| `engine`       | Combustion and friction             | Coolant                                 | Heats the coolant                          |
+| `coolant`      | The engine                          | The radiator, once the thermostat opens | Above 115 °C the engine loses torque       |
+| `transmission` | What the gearbox loses, and coolant | Air                                     | Above 135 °C the gearbox loses more        |
+| `brakeLines`   | The discs, slowly                   | Air                                     | Above 230 °C the fluid boils: a soft pedal |
+
+Cars start warm. For a cold start, which costs some torque until the coolant is warm:
+
+```ts
+const car = new Car({
+  simulation: { ambientTemperature: -5 },
+  engine: { thermal: { initialTemperature: -5 } },
+  transmission: { thermal: { initialTemperature: -5 } },
+});
+```
+
+Every limit is a curve in `engine.thermal`, `transmission.thermal` and `brakes.lines`. Set `enabled: false` in the first two to leave heat out, and `brakes.fade.enabled: false` for brakes that never fade. `car.reset()` brings everything back to its starting temperature, `car.repair()` does not.
 
 ## Parts and scripts
 
@@ -286,7 +307,7 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 | `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`. Returns an unsubscribe function |
 | `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                           |
 | `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                   |
-| `car.temperatures`                           | Air, road, tires and brakes in °C                                                                                                        |
+| `car.temperatures`                           | Air, road, tires, brakes, brake fluid, engine, coolant and gearbox in °C                                                                 |
 | `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                 |
 | `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                             |
 | `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                               |

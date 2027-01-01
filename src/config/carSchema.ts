@@ -265,6 +265,38 @@ export const carSchema = object({
       /** Rpm at which full boost becomes available. */
       fullBoostRpm: num(3200, { min: 100, max: 30_000, unit: 'rpm' }),
     }),
+    /** Heat of the engine and its coolant. */
+    thermal: object({
+      enabled: bool(true),
+      /** Of engine and coolant after a reset. Lower it for a cold start. */
+      initialTemperature: num(90, { min: -100, max: 300, unit: 'degC' }),
+      /** Heat left in the engine per unit of work done by combustion. The exhaust takes the rest. */
+      wasteHeat: nonNegative(0.7),
+      /** Energy to heat the metal and oil by one degree. */
+      heatCapacity: positive(60_000, 'J/K'),
+      coolantHeatCapacity: positive(28_000, 'J/K'),
+      /** Heat that passes between engine and coolant. */
+      coolantContact: nonNegative(6000, 'W/K'),
+      /** Heat that the engine gives straight to the air. */
+      airContact: nonNegative(15, 'W/K'),
+      radiator: object({
+        /** With the fan running. */
+        coolingAtRest: nonNegative(300, 'W/K'),
+        coolingPerSpeed: nonNegative(45, 'W/K per m/s'),
+        /** Coolant temperature at which the thermostat starts to let coolant through. */
+        opens: num(82, { min: -100, max: 300, unit: 'degC' }),
+        fullyOpen: num(95, { min: -100, max: 300, unit: 'degC' }),
+      }),
+      /** Engine torque multiplier against coolant temperature. */
+      torque: curve('degC', 'multiplier', [
+        [-20, 0.8],
+        [40, 0.95],
+        [70, 1],
+        [115, 1],
+        [125, 0.8],
+        [140, 0.45],
+      ]),
+    }),
   }),
 
   transmission: object({
@@ -291,6 +323,26 @@ export const carSchema = object({
     upshiftRpmFull: num(7350, { min: 200, max: 30_000, unit: 'rpm' }),
     downshiftRpmLight: num(1300, { min: 100, max: 30_000, unit: 'rpm' }),
     downshiftRpmFull: num(3900, { min: 100, max: 30_000, unit: 'rpm' }),
+    /** Heat of the gearbox and its fluid. What `efficiency` loses ends up here. */
+    thermal: object({
+      enabled: bool(true),
+      /** After a reset. Lower it for a cold start. */
+      initialTemperature: num(80, { min: -100, max: 300, unit: 'degC' }),
+      /** Energy to heat the fluid and housing by one degree. */
+      heatCapacity: positive(40_000, 'J/K'),
+      /** Heat that passes between the fluid and the engine's coolant. */
+      coolantContact: nonNegative(200, 'W/K'),
+      coolingAtRest: nonNegative(10, 'W/K'),
+      coolingPerSpeed: nonNegative(2, 'W/K per m/s'),
+      /** Multiplies `transmission.efficiency`, against fluid temperature. */
+      efficiency: curve('degC', 'multiplier', [
+        [-20, 0.9],
+        [20, 0.96],
+        [55, 1],
+        [135, 1],
+        [170, 0.95],
+      ]),
+    }),
   }),
 
   drivetrain: object({
@@ -359,6 +411,21 @@ export const carSchema = object({
         [560, 0.82],
         [700, 0.55],
         [900, 0.32],
+      ]),
+    }),
+    /** Brake fluid in the lines and calipers. It boils long after the discs got hot, and then the pedal goes soft. */
+    lines: object({
+      /** Energy to heat one caliper and its fluid by one degree. */
+      heatCapacity: positive(4000, 'J/K'),
+      /** Heat from the disc. Already part of the disc's own cooling. */
+      discContact: nonNegative(10, 'W/K'),
+      coolingAtRest: nonNegative(4, 'W/K'),
+      coolingPerSpeed: nonNegative(0.3, 'W/K per m/s'),
+      /** Share of the pedal that reaches the brake against fluid temperature. Ignored while `fade.enabled` is off. */
+      pressure: curve('degC', 'multiplier', [
+        [230, 1],
+        [260, 0.55],
+        [300, 0.15],
       ]),
     }),
     glow: object({
@@ -596,7 +663,7 @@ export const carSchema = object({
     /** Longest frame simulated. Longer ones slow down instead of spiralling. */
     maxFrameTime: num(0.1, { min: 0.005, max: 1, unit: 's' }),
     gravity: num(9.81, { min: 0, max: 100, unit: 'm/s^2' }),
-    /** Air temperature. Cools brakes and tires. */
+    /** Air temperature. Cools brakes, tires, engine and gearbox. */
     ambientTemperature: num(22, { min: -100, max: 200, unit: 'degC' }),
     /** Temperature of the road. Sun can make tarmac much hotter than the air. */
     roadTemperature: num(30, { min: -100, max: 300, unit: 'degC' }),

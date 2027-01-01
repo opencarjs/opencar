@@ -42,6 +42,7 @@ export type {
 export { createMachine, type EventOf, type Machine, type StateOf } from './state/machine.js';
 export { createStore, type Listener, type ReadonlyStore, type Store, type SubscribeOptions } from './state/store.js';
 export type { Drivetrain } from './physics/Drivetrain.js';
+export type { PowertrainHeat } from './physics/PowertrainHeat.js';
 export type { SoftBody } from './physics/SoftBody.js';
 export type { FlatFace, FlatSpots } from './physics/FlatSpots.js';
 export type { Tire } from './physics/Tire.js';

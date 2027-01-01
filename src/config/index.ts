@@ -24,6 +24,8 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
     'must be smaller than the idle-to-limiter range',
   );
   check(e.stallRpm < e.idleRpm, 'engine.stallRpm', 'must be below engine.idleRpm');
+  const { opens, fullyOpen } = e.thermal.radiator;
+  check(opens < fullyOpen, 'engine.thermal.radiator.opens', 'must be below engine.thermal.radiator.fullyOpen');
   check(t.launchRpm > e.idleRpm, 'transmission.launchRpm', 'must be above engine.idleRpm');
   check(
     t.downshiftRpmLight < t.upshiftRpmLight,

@@ -211,7 +211,7 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.simulation.repairTires(...wheels);
   }
 
-  /** Air, road, tires and brakes in degC. */
+  /** Air, road, tires, brakes, brake fluid, engine, coolant and gearbox fluid in degC. */
   get temperatures(): CarTemperatures {
     return this.simulation.temperatures;
   }

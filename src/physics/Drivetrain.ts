@@ -1,6 +1,7 @@
 import type { CarConfig, DifferentialConfig } from '../config/index.js';
 import type { EventSpine } from '../state/EventSpine.js';
 import { clamp, clamp01, ease, lerp, RPM, sampleCurve, smoothstep } from './math.js';
+import { PowertrainHeat } from './PowertrainHeat.js';
 import type { Wheel } from './Wheel.js';
 
 interface Shift {
@@ -31,6 +32,10 @@ export class Drivetrain {
   /** 0 is fully released, 1 fully engaged. */
   clutchEngagement = 0;
   limiting = false;
+  readonly heat: PowertrainHeat;
+  /** Heat made since the last update, in J. */
+  private engineEnergy = 0;
+  private gearEnergy = 0;
   private shift: Shift | null = null;
   private sinceShift = 10;
   private shiftThrottle = 0;
@@ -44,6 +49,7 @@ export class Drivetrain {
     private readonly events: EventSpine,
   ) {
     this.engineSpeed = config.engine.idleRpm * RPM;
+    this.heat = new PowertrainHeat(config);
     this.configure(config);
   }
 
@@ -60,6 +66,7 @@ export class Drivetrain {
 
   configure(config: CarConfig): void {
     this.config = config;
+    this.heat.configure(config);
     const { layout, frontTorqueSplit } = config.drivetrain;
     const front = layout === 'fwd' ? 1 : layout === 'rwd' ? 0 : frontTorqueSplit;
     this.share[0] = this.share[1] = front / 2;
@@ -85,7 +92,10 @@ export class Drivetrain {
       this.engineTorque =
       this.shaftSpeed =
       this.clutchEngagement =
+      this.engineEnergy =
+      this.gearEnergy =
         0;
+    this.heat.reset();
   }
 
   /** Picks a gear for the speed the wheels already have, and brings the revs up to it. */
@@ -195,7 +205,7 @@ export class Drivetrain {
     const { engine: e, transmission: t, drivetrain: d } = this.config;
     const rpm = this.rpm;
     const friction = e.frictionTorque + (e.frictionPer1000Rpm * rpm) / 1000;
-    const peak = sampleCurve(e.torqueCurve, rpm) * (1 + e.turbo.torqueGain * this.boost) + friction;
+    const peak = sampleCurve(e.torqueCurve, rpm) * (1 + e.turbo.torqueGain * this.boost) * this.heat.torque + friction;
     this.limiting = rpm > (this.limiting ? e.limiterRpm - e.limiterHysteresis : e.limiterRpm);
     let drive = 0;
     if (this.ignition && this.starter > 0 && rpm < e.idleRpm * 0.6) drive = friction + 45;
@@ -204,6 +214,7 @@ export class Drivetrain {
       drive = Math.max(this.throttle, rpm < e.idleRpm * 1.5 ? idle : 0) * peak;
     }
     this.engineTorque = drive - friction;
+    this.engineEnergy += (e.thermal.wasteHeat * drive + friction) * this.engineSpeed * dt;
     this.engineSpeed = Math.max(0, this.engineSpeed + (this.engineTorque * dt) / e.inertia);
 
     const ratio = this.ratio();
@@ -217,7 +228,9 @@ export class Drivetrain {
       const torque = clamp((this.engineSpeed - shaft) / (give * dt), -capacity, capacity);
       this.clutchTorque = torque;
       this.engineSpeed = Math.max(0, this.engineSpeed - (torque * dt) / e.inertia);
-      axleTorque = torque * ratio * (torque > 0 ? t.efficiency : 1);
+      const efficiency = torque > 0 ? t.efficiency * this.heat.efficiency : 1;
+      axleTorque = torque * ratio * efficiency;
+      this.gearEnergy += (1 - efficiency) * Math.abs(torque * shaft) * dt;
       for (const w of wheels) w.spin += (axleTorque * this.share[w.index]! * dt) / w.tireConfig.inertia;
     }
     const coasting = this.clutchTorque < 0;
@@ -230,6 +243,12 @@ export class Drivetrain {
       this.ignition = false;
       this.events.emit('stall', {});
     }
+  }
+
+  /** Runs once per physics step: warms engine, coolant and gearbox with what the last step lost. */
+  updateHeat(air: number, speed: number, dt: number): void {
+    this.heat.step(this.engineEnergy, this.gearEnergy, air, speed, dt);
+    this.engineEnergy = this.gearEnergy = 0;
   }
 
   private lock(
