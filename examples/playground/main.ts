@@ -61,25 +61,29 @@ let view = 0;
 let car = new Car(presets.gt, { world });
 scene.add(car);
 
+/** Set by the click, not by the sound being ready, so a preset chosen while it loads gets sound too. */
+let soundWanted = false;
+
 async function choosePreset(name: PresetName): Promise<void> {
-  const hadSound = car.audio !== null;
   car.dispose();
   car = new Car(presets[name], { world });
   scene.add(car);
   choice.engine = car.config.audio.engine.model;
   buildGui();
-  if (hadSound) await car.enableAudio(listener);
+  if (soundWanted) await car.enableAudio(listener);
 }
 
 const button = document.querySelector<HTMLButtonElement>('#sound')!;
 button.addEventListener('click', () => {
   button.disabled = true;
+  soundWanted = true;
   button.textContent = 'Starting the engine…';
   car.enableAudio(listener).then(
     () => (button.textContent = 'Sound is on'),
     (error: unknown) => {
       console.error(error);
       button.disabled = false;
+      soundWanted = false;
       button.textContent = 'Sound failed. Try again';
     },
   );
@@ -163,7 +167,7 @@ buildGui();
 
 const held = new Set<string>();
 addEventListener('keydown', (e) => {
-  if (e.repeat || e.target instanceof HTMLInputElement) return;
+  if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
   held.add(e.code);
   if (e.code === 'KeyE') car.shiftUp();
   if (e.code === 'KeyQ') car.shiftDown();
@@ -205,7 +209,7 @@ function moveCamera(dt: number): void {
       .copy(car.position)
       .addScaledVector(heading, -6.4)
       .setY(car.position.y + 2.1);
-  else goal.copy(car.position).add(look.set(-4.2, 1.1, 3.4));
+  else goal.copy(car.position).add(look.set(-4.2, 1.1, 3.4).applyQuaternion(car.quaternion));
   eye.lerp(goal, 1 - Math.exp(-dt * 7));
   camera.position.copy(eye);
   camera.lookAt(look.copy(car.position).setY(car.position.y + 0.75));
