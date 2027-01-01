@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Cars are calmer to drive,** above all with a thumb stick. At high speed the wheels turn less far and not as fast, the default car has more grip at the rear, and stability control is on by default, except in `presets.rally`, `feels.simulation` and `feels.drift`. A quick flick left and right at 144 km/h used to spin the default car. `assists.stabilityControl: false` turns it off.
+- `steering.curve` bends the input, for thumb sticks. `steering.response` says how fast the wheels turn, against speed.
+- Stability control waits while the handbrake is on.
+
 ## 0.3.0
 
 ### New

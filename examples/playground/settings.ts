@@ -42,6 +42,8 @@ export interface Game {
   paintCar(paint: HexColor): void;
   readonly feel: Feel;
   chooseFeel(name: Feel): void;
+  /** 1 turns the wheels as far as the stick, more holds back around the middle. */
+  gentleness: number;
   /** 0 to 1. */
   volume: number;
   readonly rig: CameraRig;
@@ -586,6 +588,16 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       name: 'Assists',
       rows: [
+        {
+          kind: 'range',
+          label: 'Steering sensitivity',
+          min: 0,
+          max: 1,
+          // From 3, very gentle, to 1, direct.
+          get: () => (3 - game.gentleness) / 2,
+          set: (value) => (game.gentleness = 3 - 2 * value),
+          format: (value) => `${(value * 100).toFixed(0)} %`,
+        },
         toggle(
           'Anti-lock brakes',
           (c) => c.assists.abs,

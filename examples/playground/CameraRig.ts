@@ -68,7 +68,7 @@ export class CameraRig {
       // Nose up or down says nothing about where the car points, so keep the last heading there.
       const direction = Math.hypot(forward.x, forward.z) > 0.2 ? Math.atan2(forward.x, forward.z) : (this.heading ?? 0);
       this.heading ??= direction;
-      this.heading = wrap(this.heading + wrap(direction - this.heading) * ease(dt, 0.16));
+      this.heading = wrap(this.heading + wrap(direction - this.heading) * ease(dt, 0.22));
       const angle = this.heading + this.pan;
       camera.position.set(
         car.position.x - Math.sin(angle) * view.distance,

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 
+import { Vector3 } from 'three';
+
 import type { CarConfigInput } from '../src/config/index.js';
 import { type PresetName, presets } from '../src/config/presets.js';
+import type { CarSimulation } from '../src/physics/CarSimulation.js';
 import { run, simulate } from './helpers.js';
 
 /**
@@ -104,4 +107,90 @@ it('keeps the nose up under braking with sloped links', () => {
     return car.wheels[0].compression - car.wheels[2].compression;
   };
   expect(dive(0.2)).toBeLessThan(dive(0) - 0.004);
+});
+
+describe('calm steering', () => {
+  const sideways = (car: CarSimulation): number => {
+    const side = new Vector3(1, 0, 0).applyQuaternion(car.body.quaternion),
+      ahead = new Vector3(0, 0, 1).applyQuaternion(car.body.quaternion);
+    return Math.abs(Math.atan2(car.body.velocity.dot(side), car.body.velocity.dot(ahead))) * (180 / Math.PI);
+  };
+  const hold = (car: CarSimulation, speed: number): void => {
+    car.input.throttle = Math.max(0, Math.min(1, (speed - car.forwardSpeed) * 0.8 + 0.2));
+  };
+  const widest = (preset: PresetName, speed: number, steer: (time: number) => number): number => {
+    const car = simulate({ ...presets[preset], assists: { stabilityControl: true } }, { speed });
+    let most = 0;
+    run(car, 3.5, (time) => {
+      car.input.steer = steer(time);
+      hold(car, speed);
+      most = Math.max(most, sideways(car));
+      return false;
+    });
+    return most;
+  };
+
+  it('does not spin from a quick flick to both sides, at any speed', () => {
+    for (const preset of Object.keys(presets) as PresetName[])
+      for (const speed of [25, 40, 55])
+        expect(widest(preset, speed, (t) => (t < 0.5 ? 1 : t < 1 ? -1 : 0))).toBeLessThan(25);
+  });
+
+  it('keeps the default car in line through a fast corner, even without help', () => {
+    for (const speed of [25, 40, 55]) {
+      const car = simulate({ assists: { stabilityControl: false } }, { speed });
+      let most = 0;
+      run(car, 3, () => {
+        car.input.steer = 0.6;
+        hold(car, speed);
+        most = Math.max(most, sideways(car));
+        return false;
+      });
+      expect(most).toBeLessThan(12);
+    }
+  });
+
+  it('bends the input as told', () => {
+    const angle = (steer: number, curve?: readonly (readonly [number, number])[]): number => {
+      const car = simulate(curve ? { steering: { curve } } : {});
+      car.input.steer = steer;
+      run(car, 1);
+      return car.steerAngle;
+    };
+    const gentle = [
+      [0, 0],
+      [0.5, 0.2],
+      [1, 1],
+    ] as const;
+    expect(angle(0.5, gentle)).toBeCloseTo(angle(0.2), 5);
+    expect(angle(-0.5, gentle)).toBeCloseTo(-angle(0.5, gentle), 5);
+    expect(angle(1, gentle)).toBeCloseTo(angle(1), 5);
+    expect(angle(0, gentle)).toBeCloseTo(0, 9);
+  });
+
+  it('turns the wheels as fast as told, against speed', () => {
+    const after = (speed: number, response: readonly (readonly [number, number])[]): number => {
+      const car = simulate({ steering: { response, speedLimit: [[0, 0.2]] } }, { speed });
+      car.input.steer = 1;
+      run(car, 0.1);
+      return Math.abs(car.steerAngle) / (35 * 0.2 * (Math.PI / 180));
+    };
+    const slower = [
+      [0, 5],
+      [40, 2],
+    ] as const;
+    expect(after(0, slower)).toBeCloseTo(0.5, 1);
+    expect(after(40, slower)).toBeCloseTo(0.2, 1);
+  });
+
+  it('leaves the handbrake to whoever pulls it', () => {
+    const turn = (stabilityControl: boolean): number => {
+      const car = simulate({ assists: { stabilityControl } }, { speed: 18 });
+      Object.assign(car.input, { steer: 1, handbrake: 1 });
+      run(car, 1.2);
+      return sideways(car);
+    };
+    expect(turn(true)).toBeGreaterThan(20);
+    expect(turn(true)).toBeCloseTo(turn(false), 5);
+  });
 });
