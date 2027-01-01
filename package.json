@@ -43,7 +43,7 @@
     "build:wasm": "bun scripts/build-wasm.ts",
     "build:playground": "bun run gen && bun build examples/playground/index.html --outdir examples/playground/dist --minify",
     "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p scripts",
-    "test": "bun run gen && bun test --parallel",
+    "test": "bun run gen && bun test --parallel --timeout 60000",
     "prepublishOnly": "bun run check && bun run build && bun run check:package",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",

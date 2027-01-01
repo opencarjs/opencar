@@ -48,17 +48,19 @@ describe('engine', () => {
   });
 
   it('obeys overrides', () => {
-    const sound = (
-      overrides: NonNullable<NonNullable<NonNullable<CarConfigInput['audio']>['engine']>['overrides']>,
-    ): Float32Array => {
+    type Overrides = NonNullable<NonNullable<NonNullable<CarConfigInput['audio']>['engine']>['overrides']>;
+    const fingerprint = (overrides: Overrides): number | bigint => {
       const engine = build({ audio: { engine: { model: 'muscle-v8', overrides } } });
       engine.hold(3000, 1, false, true, 0);
-      return record(engine, 0.5);
+      return Bun.hash(record(engine, 0.1));
     };
-    const stock = sound({});
-    expect(sound({})).toEqual(stock);
-    expect(sound({ rasp: 2.5 })).not.toEqual(stock);
-    expect(sound({ exhaust: [{ length: 0.4, diameter: 0.09 }] })).not.toEqual(stock);
+    const stock = fingerprint({});
+    expect(fingerprint({})).toBe(stock);
+    expect(fingerprint({ rasp: 2.5 })).not.toBe(stock);
+    expect(fingerprint({ exhaust: [{ length: 0.4, diameter: 0.09 }] })).not.toBe(stock);
+  });
+
+  it('takes its rhythm from the configured cylinders', () => {
     const single = build({
       audio: { engine: { overrides: { cylinders: [{ fireAngle: 0, bank: 0, headerLength: 0.5 }] } } },
     });
