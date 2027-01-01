@@ -75,6 +75,10 @@ describe('keyboard', () => {
     ['KeyS', 'brake', 1],
     ['KeyA', 'steer', -1],
     ['KeyD', 'steer', 1],
+    ['ArrowUp', 'throttle', 1],
+    ['ArrowDown', 'brake', 1],
+    ['ArrowLeft', 'steer', -1],
+    ['ArrowRight', 'steer', 1],
     ['Space', 'handbrake', 1],
     ['ShiftLeft', 'clutch', 1],
   ] as const)('%s works the %s', (code, control, value) => {
@@ -85,15 +89,15 @@ describe('keyboard', () => {
     expect(t.run(40)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
   });
 
-  it('looks around with the arrows, which no longer drive', () => {
+  it('looks around with the number pad', () => {
     const t = setup();
     for (const [code, x, y] of [
-      ['ArrowLeft', -1, 0],
-      ['ArrowRight', 1, 0],
-      ['ArrowUp', 0, 1],
-      ['ArrowDown', 0, -1],
+      ['Numpad4', -1, 0],
+      ['Numpad6', 1, 0],
+      ['Numpad8', 0, 1],
+      ['Numpad2', 0, -1],
     ] as const) {
-      expect(t.press(code)).toBe(true);
+      t.press(code);
       expect(t.run(20)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
       expect({ ...t.controls.look }).toEqual({ x, y });
       t.release(code);

@@ -3,6 +3,7 @@ import { Car, MeshWorld } from 'opencarjs';
 import * as THREE from 'three';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 document.body.append(renderer.domElement);
 
@@ -33,7 +34,7 @@ const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1500);
 const listener = new THREE.AudioListener();
 camera.add(listener);
 // Browsers only allow sound after a click or a key press.
-addEventListener('pointerdown', () => void car.enableAudio(listener), { once: true });
+addEventListener('click', () => void car.enableAudio(listener), { once: true });
 
 const keys = new Set<string>();
 addEventListener('keydown', (event) => {
@@ -42,6 +43,18 @@ addEventListener('keydown', (event) => {
 });
 addEventListener('keyup', (event) => keys.delete(event.code));
 const held = (...codes: string[]): number => (codes.some((code) => keys.has(code)) ? 1 : 0);
+
+// On a phone: hold to drive, slide sideways to steer, and use a second finger to brake.
+const fingers = new Map<number, { from: number; to: number }>();
+addEventListener('pointerdown', ({ pointerType, pointerId, clientX }) => {
+  if (pointerType === 'touch') fingers.set(pointerId, { from: clientX, to: clientX });
+});
+addEventListener('pointermove', ({ pointerId, clientX }) => {
+  const finger = fingers.get(pointerId);
+  if (finger) finger.to = clientX;
+});
+for (const type of ['pointerup', 'pointercancel'] as const)
+  addEventListener(type, ({ pointerId }) => fingers.delete(pointerId));
 
 const resize = (): void => {
   renderer.setSize(innerWidth, innerHeight);
@@ -57,11 +70,15 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.max(0, now - before) / 1000;
   before = now;
 
-  car.input.throttle = held('ArrowUp', 'KeyW');
-  car.input.brake = held('ArrowDown', 'KeyS'); // drives backwards once the car stands still
-  car.input.steer = held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA');
+  const [finger] = fingers.values();
+  car.input.throttle = finger && fingers.size === 1 ? 1 : held('ArrowUp', 'KeyW');
+  car.input.brake = fingers.size > 1 ? 1 : held('ArrowDown', 'KeyS'); // drives backwards once the car stands still
+  car.input.steer = finger ? (finger.to - finger.from) / 80 : held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA');
   car.input.handbrake = held('Space');
   car.update(dt);
+
+  // Over the edge of the world.
+  if (car.position.y < -10) car.reset({ position: new THREE.Vector3() });
 
   behind.set(0, 2.4, -6.5).applyQuaternion(car.quaternion).add(car.position);
   behind.y = Math.max(behind.y, car.position.y + 1.5);

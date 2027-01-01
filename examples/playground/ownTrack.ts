@@ -24,10 +24,19 @@ export interface OwnTrack {
   readonly roads: readonly Mesh[];
 }
 
+/** Its message is meant for the player. */
+export class UnusableTrack extends Error {}
+
 /** Reads a track from a `.glb` file that somebody has on their computer. It never leaves that computer. */
 export async function readTrack(file: Blob): Promise<OwnTrack> {
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
-    { scene } = await loader.parseAsync(await file.arrayBuffer(), '');
+    { scene } = await loader.parseAsync(await file.arrayBuffer(), '').catch((error: unknown) => {
+      if (/DRACO/i.test(String(error)))
+        throw new UnusableTrack('This file is packed with Draco, which is not supported here');
+      if (/KTX2/i.test(String(error)))
+        throw new UnusableTrack('This file has KTX2 textures, which are not supported here');
+      throw error;
+    });
   const roads: { readonly mesh: Mesh; readonly size: number }[] = [],
     meshes: Mesh[] = [];
   scene.updateMatrixWorld(true);
@@ -56,7 +65,7 @@ export async function readTrack(file: Blob): Promise<OwnTrack> {
       roads.push({ mesh, size: x * z * (ROAD.test(names) ? 1000 : 1) });
     }
   }
-  if (meshes.length === 0) throw new Error('There is nothing in this file to drive on');
+  if (meshes.length === 0) throw new UnusableTrack('There is nothing in this file to drive on');
   const root = new Group().add(scene);
   fit(root);
   return { root, roads: roads.sort((a, b) => b.size - a.size).map((r) => r.mesh) };

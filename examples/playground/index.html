@@ -23,6 +23,20 @@
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body class="loading" data-device="keyboard">
+    <script>
+      // Whatever goes wrong before the first picture, such as a browser without WebGL, should not look like loading.
+      {
+        const explain = () => {
+          const { classList } = document.body;
+          if (!classList.contains('loading')) return;
+          classList.add('failed');
+          document.querySelector('#loading span').textContent =
+            'This needs WebGL, and it could not start here. Turn on hardware acceleration in your browser settings, or try another browser.';
+        };
+        addEventListener('error', explain, true);
+        addEventListener('unhandledrejection', explain);
+      }
+    </script>
     <div id="loading" role="status">
       <p>OpenCar</p>
       <span>Building the track</span>
@@ -38,15 +52,18 @@
         </p>
       </div>
       <div id="help">
-        <span class="keyboard"><kbd>W</kbd> <kbd>S</kbd> Gas and brake</span>
-        <span class="keyboard"><kbd>A</kbd> <kbd>D</kbd> Steer</span>
+        <span class="keyboard"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows Drive</span>
         <span class="keyboard"><kbd>Space</kbd> Handbrake</span>
-        <span class="keyboard"><kbd>Arrows</kbd> Look around</span>
+        <span class="keyboard"><kbd>R</kbd> Rewind</span>
+        <span class="keyboard"><kbd>F</kbd> Repair</span>
+        <span class="keyboard">Drag to look around</span>
         <span class="gamepad"><kbd>RT</kbd> <kbd>LT</kbd> Gas and brake</span>
         <span class="gamepad"><kbd>A</kbd> Handbrake</span>
-        <span class="gamepad"><kbd>RS</kbd> Look around</span>
+        <span class="gamepad"><kbd>Y</kbd> Rewind</span>
+        <span class="gamepad"><kbd>View</kbd> Repair</span>
       </div>
-      <div id="message" role="status"></div>
+      <div id="stuck" role="status"></div>
+      <div id="message" role="status" popover="manual"></div>
     </div>
     <dialog id="menu" aria-labelledby="menu-title">
       <h1 id="menu-title">OpenCar</h1>

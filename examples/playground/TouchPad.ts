@@ -8,6 +8,7 @@ const BUTTONS: readonly { readonly action: Action; readonly label: string; reado
   { action: 'menu', label: '☰', name: 'Menu' },
   { action: 'camera', label: 'View', name: 'Switch camera' },
   { action: 'recover', label: 'Flip', name: 'Back onto the wheels' },
+  { action: 'repair', label: 'Repair', name: 'Repair the car' },
 ];
 
 /**

@@ -26,14 +26,32 @@ export class Laps {
     this.write();
   }
 
+  /** Takes back time, and quarters that the car leaves through their beginning. */
+  rewind(car: Car, seconds: number): void {
+    if (this.quarter < 0) return;
+    this.time -= seconds;
+    // Back over the line: what was driven before it is over.
+    if (this.time <= 0) {
+      this.reset();
+      return;
+    }
+    const quarter = this.quarterOf(car);
+    if (quarter !== null && quarter === this.quarter - 1) this.quarter = quarter;
+    this.write();
+  }
+
+  private quarterOf(car: Car): number | null {
+    const near = this.circuit.nearest(car.position.x, car.position.z, 20),
+      n = this.circuit.points.length;
+    return near ? Math.floor((((near.index - START + n) % n) / n) * 4) : null;
+  }
+
   /** Returns what to tell the player when a lap is done. */
   update(car: Car, dt: number): string | null {
-    const near = this.circuit.nearest(car.position.x, car.position.z, 20);
+    const quarter = this.quarterOf(car);
     if (this.quarter >= 0) this.time += dt;
     let message: string | null = null;
-    if (near) {
-      const n = this.circuit.points.length,
-        quarter = Math.floor((((near.index - START + n) % n) / n) * 4);
+    if (quarter !== null) {
       if (quarter === 0 && this.quarter === 3) {
         const first = this.best === null,
           record = this.best === null || this.time < this.best;

@@ -1,6 +1,7 @@
 import {
   ACESFilmicToneMapping,
   AudioListener,
+  Box3,
   type BufferGeometry,
   type Color,
   DirectionalLight,
@@ -41,11 +42,11 @@ import {
 import { CameraRig } from './CameraRig.js';
 import { Circuit } from './circuit.js';
 import { conceptConfig, loadConceptCar } from './conceptCar.js';
-import { type Action, Controls } from './controls.js';
+import { type Action, Controls, lookWithMouse } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { LeakEffects } from './LeakEffects.js';
-import { findStart, readTrack } from './ownTrack.js';
+import { findStart, readTrack, UnusableTrack } from './ownTrack.js';
 import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
 import { type CarName, createTabs, type Feel, type Stunt } from './settings.js';
@@ -154,7 +155,8 @@ const DEMO: CarConfigInput = {
   // A full tank lasts about ten minutes of hard driving.
   fuel: { consumption: true, rate: 4 },
   bodyDamage: { panels: true, glass: true },
-  mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true },
+  // Slower than in the library, so that one crash does not end a visit.
+  mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true, rate: 0.35 },
 };
 /** What is fitted to the car, chosen in the menu. */
 const extras = { wing: true, popUps: true };
@@ -166,7 +168,8 @@ const buildCar = (config: CarConfigInput | readonly CarConfigInput[]): AnyCar =>
 let car = buildCar([presets[preset], DEMO]);
 scene.add(car);
 const rivals = new Rivals(car, world, circuit);
-rivals.amount = 3;
+// Phones have less power to spare.
+rivals.amount = matchMedia('(pointer: coarse)').matches ? 1 : 3;
 scene.add(rivals);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track, circuit);
@@ -214,15 +217,16 @@ function listen(): void {
   current.on('leak', ({ fluid }) => hud.say(`${FLUID_NAMES[fluid]} is leaking`));
   current.on('refill', () => hud.say('Leaks sealed and filled up'));
   current.on('fuelLevel', ({ to }) => {
-    if (to !== 'ok') hud.say(to === 'low' ? 'Fuel is low' : 'Out of fuel. Fill up in the menu, or repair');
+    if (to === 'low') hud.say('Fuel is low');
   });
-  current.on('engineDamage', ({ condition }) =>
-    hud.say(condition === 'seized' ? 'Engine seized. Repair the car to go on' : 'Engine damaged'),
-  );
+  // For what stops the car, the HUD has a note that stays.
+  current.on('engineDamage', ({ condition }) => {
+    if (condition === 'damaged') hud.say('Engine damaged');
+  });
   current.on('gearBreak', ({ gear }) => hud.say(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
-  current.on('clutchDamage', ({ condition }) =>
-    hud.say(condition === 'burnt' ? 'Clutch burnt through' : 'Clutch is slipping'),
-  );
+  current.on('clutchDamage', ({ condition }) => {
+    if (condition === 'worn') hud.say('Clutch is slipping');
+  });
   current.on('differentialBreak', ({ differential }) =>
     hud.say(`${differential[0]!.toUpperCase()}${differential.slice(1)} differential broken`),
   );
@@ -252,6 +256,7 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
   if (soundWanted) void turnSoundOn();
 }
 async function choosePreset(name: CarName): Promise<void> {
+  const before = preset;
   preset = name;
   let next: CarModel | null = null;
   if (name === 'concept') {
@@ -260,6 +265,7 @@ async function choosePreset(name: CarName): Promise<void> {
       next = await loadConceptCar();
     } catch (error) {
       console.error(error);
+      if (preset === name) preset = before;
       hud.say('The concept car could not be loaded');
       return;
     }
@@ -324,15 +330,21 @@ const reset = (): void => {
   hud.laps.reset();
   rig.snap();
 };
-let rivalsBefore = 3;
+let rivalsBefore = rivals.amount,
+  /** Where the ground ends. Below it there is only falling. */
+  lowest = new Box3().setFromObject(ourTrack).min.y,
+  asked = 0;
 /** Exchanges the race track for one from a file, or brings ours back. */
 async function useTrack(file: File | null): Promise<void> {
+  const request = ++asked;
   try {
     if (file) {
       hud.say(`Reading ${file.name}`);
       // Lets the message show before the work begins.
       await new Promise((resolve) => setTimeout(resolve, 60));
       const own = await readTrack(file);
+      // Something else was chosen while this was loading.
+      if (request !== asked) return;
       if (ourTrack.parent) rivalsBefore = rivals.amount;
       rivals.amount = 0;
       track.clear();
@@ -348,9 +360,10 @@ async function useTrack(file: File | null): Promise<void> {
     }
   } catch (error) {
     console.error(error);
-    hud.say('This file could not be read. It has to be a .glb');
+    hud.say(error instanceof UnusableTrack ? error.message : 'This file could not be read. It has to be a .glb');
     return;
   }
+  lowest = new Box3().setFromObject(track).min.y;
   rivals.onCircuit = hud.onCircuit = file === null;
   reset();
   hud.say(file ? 'Drive!' : 'Back on our track');
@@ -424,6 +437,7 @@ const controls = new Controls({
     if (device === 'gamepad' && listener.context.state === 'suspended') hud.say('Click once to turn the sound on');
   },
 });
+lookWithMouse(renderer.domElement, controls);
 const touchPad = new TouchPad(controls, (action) => actions[action]());
 document.querySelector('#hud')!.after(touchPad.element);
 addEventListener('pointerdown', ({ pointerType }) => {
@@ -552,7 +566,10 @@ let film = new Rewind([]),
   cast: readonly AnyCar[] = [],
   rewound = false,
   watched: (() => void)[] = [];
+/** Seconds that the last frame took back. */
+let back = 0;
 function move(dt: number): void {
+  back = 0;
   const now = [car, ...rivals.cars];
   if (now.length !== cast.length || now.some((c, i) => c !== cast[i])) {
     cast = now;
@@ -564,11 +581,15 @@ function move(dt: number): void {
   if (controls.rewinding) {
     if (!rewound) hud.say(film.available > 0.5 ? 'Rewinding' : 'Nothing to rewind');
     rewound = true;
-    film.back(dt * 2);
+    back = film.back(dt * 2) ? dt * 2 : 0;
     for (const each of cast) each.render(dt);
     return;
   }
   rewound = false;
+  if (car.position.y < lowest - 25) {
+    reset();
+    hud.say('Back to the start');
+  }
   // Moves the player's car too, because they can hit each other.
   rivals.update(dt);
   film.record(dt);
@@ -588,7 +609,7 @@ function frame(dt: number): void {
     loose.update(passed);
     leaks.update([car, ...rivals.cars], passed);
   }
-  hud.update(car, passed, rivals.cars);
+  hud.update(car, passed, rivals.cars, passed > 0 ? back : 0);
   renderer.render(scene, camera);
 }
 function loop(time: number): void {
