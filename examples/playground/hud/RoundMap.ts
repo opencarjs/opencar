@@ -17,10 +17,11 @@ export function mapShapes(track: Object3D): Shape[] {
   track.traverse((object) => {
     if (!isMesh(object)) return;
     const { geometry, matrixWorld, userData } = object;
+    if (userData['map'] === 'none' || userData['map'] === 'road') return;
     geometry.computeBoundingBox();
     const { min, max } = geometry.boundingBox!;
-    // The ground itself is the background.
-    if (max.x - min.x > 300) return;
+    // The floor of the infield is the background.
+    if (max.x - min.x > 140) return;
     const corners = [
       [min.x, min.z],
       [max.x, min.z],
@@ -32,21 +33,27 @@ export function mapShapes(track: Object3D): Shape[] {
       return [p.x, p.z] as const;
     });
     const surface: unknown = userData['surface'];
-    const color = { gravel: '#a8906a', grass: '#6f8f46', ice: '#cfe6ee', wet: '#5f7480' }[String(surface)];
+    const color = { gravel: '#a8906a', grass: '#6f8f46', ice: '#cfe6ee', wet: '#5f7480', asphalt: '#2b3036' }[
+      String(surface)
+    ];
     shapes.push({ outline, kind: color ? 'ground' : 'obstacle', color: color ?? '#ffffff' });
   });
   return shapes;
 }
 
 /** Metres from the middle of the map to its edge. */
-const RANGE = 62;
+const RANGE = 95;
 
 /** A round map that turns with the car, which sits a little below the middle to show more of what is ahead. */
 export class RoundMap {
   readonly element = document.createElement('canvas');
   private readonly context = this.element.getContext('2d')!;
 
-  constructor(private readonly shapes: readonly Shape[]) {
+  constructor(
+    private readonly shapes: readonly Shape[],
+    /** The middle of the race track, and its width in metres. */
+    private readonly road: { readonly line: readonly Vector3[]; readonly width: number },
+  ) {
     this.element.id = 'map';
     this.element.setAttribute('role', 'img');
     this.element.setAttribute('aria-label', 'Map of the surroundings');
@@ -88,6 +95,16 @@ export class RoundMap {
       c.moveTo(car.position.x - 120, z);
       c.lineTo(car.position.x + 120, z);
     }
+    c.stroke();
+    c.beginPath();
+    for (const { x, z } of this.road.line) c.lineTo(x, z);
+    c.closePath();
+    c.lineJoin = 'round';
+    c.strokeStyle = 'rgb(236 240 242 / 0.5)';
+    c.lineWidth = this.road.width + 2.5 / scale;
+    c.stroke();
+    c.strokeStyle = '#2b3036';
+    c.lineWidth = this.road.width;
     c.stroke();
     for (const { outline, kind, color } of this.shapes) {
       c.beginPath();

@@ -197,6 +197,32 @@ body.showroom #dial {
   fill: #ffc43d;
 }
 
+#laps {
+  position: absolute;
+  top: var(--edge);
+  right: var(--edge);
+  display: grid;
+  justify-items: end;
+  font-style: italic;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 0.5);
+  visibility: hidden;
+}
+#laps.on {
+  visibility: visible;
+}
+#laps output {
+  font-size: 42px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+#laps span {
+  font-size: 17px;
+  font-weight: 600;
+}
+.in-menu #laps {
+  visibility: hidden;
+}
+
 #left {
   position: absolute;
   left: var(--edge);
@@ -588,4 +614,38 @@ body[data-device='gamepad'] .keyboard {
     animation: none;
     transition: none !important;
   }
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: #10151c;
+  color: #fff;
+  font-style: italic;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.5s,
+    visibility 0.5s;
+}
+.loading #loading {
+  opacity: 1;
+  visibility: visible;
+}
+#loading p {
+  margin: 0;
+  padding: 4px 22px 8px;
+  background: var(--pink);
+  font-size: 54px;
+  font-weight: 700;
+  transform: skewX(-9deg);
+}
+#loading span {
+  font-size: 20px;
+  font-weight: 600;
 }
