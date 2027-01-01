@@ -1,13 +1,16 @@
 import type { Vector3 } from 'three';
 
 export interface CollisionEvent {
-  /** World position. Reused between events: copy it to keep it. */
+  /** Centre of the impact in world space. Reused between events: copy it to keep it. */
   readonly point: Vector3;
-  /** Points from the obstacle to the car. Reused between events. */
+  /** Direction of the push on the car, away from the obstacle. Reused between events. */
   readonly normal: Vector3;
   /** Closing speed in m/s. */
   readonly speed: number;
-  /** Momentum exchanged in N*s. Apply the opposite to your own dynamic objects. */
+  /**
+   * Momentum the obstacle gave the car along `normal` in this step, in N*s, without friction.
+   * Push your own dynamic objects with `-normal * impulse` at `point`.
+   */
   readonly impulse: number;
   readonly surface: string;
   /** Whatever the world attached to the hit, such as a mesh. */
@@ -17,7 +20,7 @@ export interface CollisionEvent {
 export interface CarEventMap {
   /** A gear engaged. `0` is neutral, `-1` reverse. */
   shift: { readonly from: number; readonly to: number };
-  /** Bodywork touched something. Fired at most once per physics step, for the hardest contact. */
+  /** Bodywork touched something. Fired at most once per physics step, for the object hit hardest. */
   collision: CollisionEvent;
   /** The engine died from being dragged below `engine.stallRpm`. */
   stall: Record<string, never>;
@@ -39,6 +42,9 @@ export class Emitter {
   }
 
   emit<K extends CarEventName>(name: K, event: CarEventMap[K]): void {
-    this.listeners[name]?.forEach((listener) => listener(event));
+    const listeners = this.listeners[name];
+    if (!listeners) return;
+    // Visit a copy, so listeners added by a listener wait for the next event.
+    for (const listener of Array.from(listeners)) if (listeners.has(listener)) listener(event);
   }
 }

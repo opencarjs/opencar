@@ -97,8 +97,11 @@ export class Wheel {
     this.camber = this.suspension.camber * DEG;
     this.hubSpeed = this.spin = this.suspensionForce = this.brakeTorque = this.brakeEnergy = 0;
     this.load = this.staticLoad;
+    this.deflection = 0;
+    this.grounded = false;
     this.brakeTemperature = config.simulation.ambientTemperature;
     this.absRelease = 1;
+    this.updateFade(config);
   }
 
   /** Spring, damper, bump stops and anti-roll bar. */
@@ -139,7 +142,10 @@ export class Wheel {
     // No amount of cooling takes the disc below the air around it.
     this.brakeTemperature = Math.max(Math.min(ambient, this.brakeTemperature), this.brakeTemperature + change);
     this.brakeEnergy = 0;
-    const { fade } = config.brakes;
+    this.updateFade(config);
+  }
+
+  private updateFade({ brakes: { fade } }: CarConfig): void {
     this.brakeFade = fade.enabled ? Math.max(0, sampleCurve(fade.curve, this.brakeTemperature)) : 1;
   }
 

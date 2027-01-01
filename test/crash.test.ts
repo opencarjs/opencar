@@ -59,6 +59,29 @@ describe('crashes', () => {
     expect(bent(0)).toBeLessThan(bent(0.9) - 0.15);
   });
 
+  it('report the momentum the wall took, including the hard stop', () => {
+    const car = simulate({}, { position: new Vector3(0, 0, 20), speed: 50 }, world);
+    const wall = scene.children[1];
+    let momentum = 0,
+      sideways = 0,
+      deepest = 0;
+    car.on('collision', ({ object, normal, point, impulse }) => {
+      // The nose also scrapes the ground as it dives. That is a separate object.
+      if (object !== wall) return;
+      momentum += impulse * -normal.z;
+      sideways += impulse * point.x;
+    });
+    const before = car.body.velocity.z;
+    run(car, 0.4, () => {
+      deepest = Math.max(deepest, car.softBody!.maxDamage);
+    });
+    expect(deepest).toBeCloseTo(car.config.softBody.maxDeformation, 2);
+    const lost = (before - car.body.velocity.z) * car.body.mass;
+    expect(Math.abs(momentum / lost - 1)).toBeLessThan(0.05);
+    // A head-on crash pushes at the middle of the car, not at whichever node was hit hardest.
+    expect(Math.abs(sideways / momentum)).toBeLessThan(0.1);
+  });
+
   it('bring the car to rest on its roof', () => {
     const car = simulate(
       {},

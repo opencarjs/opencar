@@ -17,8 +17,12 @@ interface Contact {
   depth: number;
   /** Depth left over once the crumple zone is used up. */
   excess: number;
+  /** Closing speed before the impact. */
+  speed: number;
+  /** Impulse from crushing metal. */
+  crushImpulse: number;
   /** Accumulated hard-stop impulse. */
-  impulse: number;
+  stopImpulse: number;
   readonly point: Vector3;
   readonly normal: Vector3;
   readonly velocity: Vector3;
@@ -69,6 +73,7 @@ export class SoftBody {
   /** Pool of contacts; only the first `contacts` are live. */
   private readonly found: Contact[] = [];
   private readonly hard: Contact[] = [];
+  private readonly impact = { point: new Vector3(), normal: new Vector3() };
 
   constructor(private config: CarConfig) {
     const { softBody: s, chassis: c } = config;
@@ -210,9 +215,9 @@ export class SoftBody {
 
   /**
    * Finds contacts and adds crush forces to the body. `centerOfMass` is in the car's frame.
-   * Returns the hardest contact, or null. Call {@link resolveHardContacts} after integrating velocity.
+   * After integrating velocity, call {@link resolveHardContacts} and then {@link describeImpact}.
    */
-  step(body: RigidBody, centerOfMass: Vector3, world: VehicleWorld, dt: number): CollisionEvent | null {
+  step(body: RigidBody, centerOfMass: Vector3, world: VehicleWorld, dt: number): void {
     const t = this.t,
       s = this.config.softBody;
     this.hard.length = 0;
@@ -222,18 +227,16 @@ export class SoftBody {
     t.half.addScalar(0.03);
     const near = world.mayOverlap?.(t.center, t.half, body.quaternion) ?? true;
     this.contacts = 0;
-    let event: CollisionEvent | null = null;
-    if (near) event = this.collide(body, origin, world, dt);
+    if (near) this.collide(body, origin, world, dt);
     else if (this.awake) this.touching.fill(0);
     if (this.contacts > 0) {
       this.awake = true;
       this.calm = 0;
     }
     if (this.awake) this.relax(dt, s);
-    return event;
   }
 
-  private collide(body: RigidBody, origin: Vector3, world: VehicleWorld, dt: number): CollisionEvent | null {
+  private collide(body: RigidBody, origin: Vector3, world: VehicleWorld, dt: number): void {
     const t = this.t,
       s = this.config.softBody,
       { anchors, rest, patch, planes, found } = this;
@@ -263,7 +266,9 @@ export class SoftBody {
         node: 0,
         depth: 0,
         excess: 0,
-        impulse: 0,
+        speed: 0,
+        crushImpulse: 0,
+        stopImpulse: 0,
         point: new Vector3(),
         normal: new Vector3(),
         velocity: new Vector3(),
@@ -282,10 +287,6 @@ export class SoftBody {
       this.contacts++;
     }
 
-    let hardest = 0,
-      closing = 0,
-      impulse = 0,
-      worst: Contact | null = null;
     for (let i = 0; i < this.contacts; i++) {
       const contact = found[i]!,
         { node: n, normal, point, depth } = contact,
@@ -328,23 +329,10 @@ export class SoftBody {
         contact.excess = this.yieldAnchor(p, local.x, local.y, local.z, depth - s.elasticLimit, s.maxDeformation);
         if (contact.excess > 1e-4) this.hard.push(contact);
       }
-      impulse += push * dt;
-      if (push > hardest) {
-        hardest = push;
-        closing = Math.max(0, -vn);
-        worst = contact;
-      }
+      contact.speed = Math.max(0, -vn);
+      contact.crushImpulse = push * dt;
+      contact.stopImpulse = 0;
     }
-    return (
-      worst && {
-        point: worst.point,
-        normal: worst.normal,
-        speed: closing,
-        impulse,
-        surface: worst.surface,
-        object: worst.object,
-      }
-    );
   }
 
   /** Moves an anchor for good, up to the deformation limit. Returns the distance it could not move. */
@@ -452,15 +440,14 @@ export class SoftBody {
     if (this.hard.length === 0) return;
     const t = this.t,
       { friction } = this.config.softBody;
-    for (const contact of this.hard) contact.impulse = 0;
     for (let iteration = 0; iteration < 12; iteration++) {
       for (const contact of this.hard) {
         const { point, normal, velocity } = contact;
         const vn = body.velocityAt(point, t.velocity).sub(velocity).dot(normal);
         // Clamp the running total, not each push: later contacts may take back what earlier ones overdid.
-        const total = Math.max(0, contact.impulse - vn * body.effectiveMass(point, normal));
-        const j = total - contact.impulse;
-        contact.impulse = total;
+        const total = Math.max(0, contact.stopImpulse - vn * body.effectiveMass(point, normal));
+        const j = total - contact.stopImpulse;
+        contact.stopImpulse = total;
         const tangent = t.velocity.addScaledVector(normal, -vn),
           slide = tangent.length();
         t.force.copy(normal).multiplyScalar(j);
@@ -474,5 +461,29 @@ export class SoftBody {
     let deepest = this.hard[0]!;
     for (const contact of this.hard) if (contact.excess > deepest.excess) deepest = contact;
     body.position.addScaledVector(deepest.normal, Math.min(0.05, deepest.excess * 0.3));
+  }
+
+  /** Sums up this step's contacts with whatever was hit hardest, or returns null if nothing was. */
+  describeImpact(): CollisionEvent | null {
+    const contacts = this.found.slice(0, this.contacts),
+      strength = (c: Contact): number => c.crushImpulse + c.stopImpulse;
+    let hardest: Contact | null = null;
+    for (const c of contacts) if (strength(c) > (hardest ? strength(hardest) : 0)) hardest = c;
+    if (!hardest) return null;
+    const { point, normal } = this.impact;
+    point.set(0, 0, 0);
+    normal.set(0, 0, 0);
+    let total = 0;
+    for (const c of contacts) {
+      if (c.object !== hardest.object) continue;
+      point.addScaledVector(c.point, strength(c));
+      normal.addScaledVector(c.normal, strength(c));
+      total += strength(c);
+    }
+    const impulse = normal.length();
+    if (impulse < 1e-9) return null;
+    point.divideScalar(total);
+    normal.divideScalar(impulse);
+    return { point, normal, speed: hardest.speed, impulse, surface: hardest.surface, object: hardest.object };
   }
 }

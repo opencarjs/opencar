@@ -146,7 +146,7 @@ export class CarSimulation {
     const { body } = this;
     if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
     const ground = pose.position ? pose.position.clone() : this.carOrigin(new Vector3());
-    const lift = Math.max(0, (this.config.suspension.front.rideHeight + this.config.suspension.rear.rideHeight) / 2);
+    const lift = (this.config.suspension.front.rideHeight + this.config.suspension.rear.rideHeight) / 2;
     if (pose.position) ground.addScaledVector(new Vector3(0, 1, 0).applyQuaternion(body.quaternion), lift);
     body.position.copy(this.centerOfMass).applyQuaternion(body.quaternion).add(ground);
     body.velocity.set(0, 0, 0);
@@ -160,7 +160,8 @@ export class CarSimulation {
       for (const w of this.wheels) w.spin = pose.speed / w.tireConfig.radius;
       this.drivetrain.matchSpeed(this.wheels);
     }
-    this.steerAngle = this.forwardSpeed = this.accumulator = 0;
+    this.forwardSpeed = pose.speed ?? 0;
+    this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
     this.reversing = false;
     this.repair();
@@ -224,10 +225,11 @@ export class CarSimulation {
     this.applyWheelForces(substeps, dt);
     this.applyBodyForces();
 
-    const event = this.softBody?.step(body, this.centerOfMass, this.world, dt) ?? null;
+    this.softBody?.step(body, this.centerOfMass, this.world, dt);
     body.integrateVelocity(dt);
     this.softBody?.resolveHardContacts(body);
     body.integratePosition(dt);
+    const event = this.softBody?.describeImpact();
     if (event) {
       this.bendSuspension();
       this.events.emit('collision', event);
@@ -313,7 +315,11 @@ export class CarSimulation {
         const target = oversteer ? wheels[turningLeftTooMuch ? 1 : 0]! : wheels[turningLeftTooMuch ? 3 : 2]!;
         target.brakeTorque = Math.max(
           target.brakeTorque,
-          Math.min(1, (Math.abs(error) - 0.1) * 3) * target.brake.maxTorque * 0.7 * target.absRelease,
+          Math.min(1, (Math.abs(error) - 0.1) * 3) *
+            target.brake.maxTorque *
+            0.7 *
+            target.absRelease *
+            target.brakeFade,
         );
       }
     }

@@ -64,7 +64,9 @@ export class Drivetrain {
     const front = layout === 'fwd' ? 1 : layout === 'rwd' ? 0 : frontTorqueSplit;
     this.share[0] = this.share[1] = front / 2;
     this.share[2] = this.share[3] = (1 - front) / 2;
-    if (this.gear > config.transmission.gears.length) this.gear = config.transmission.gears.length;
+    const top = config.transmission.gears.length;
+    if (this.gear > top) this.gear = top;
+    if (this.shift && this.shift.to > top) this.shift = null;
   }
 
   reset(): void {
@@ -81,18 +83,20 @@ export class Drivetrain {
       this.starter =
       this.clutchTorque =
       this.engineTorque =
+      this.shaftSpeed =
+      this.clutchEngagement =
         0;
   }
 
   /** Picks a gear for the speed the wheels already have, and brings the revs up to it. */
   matchSpeed(wheels: readonly Wheel[]): void {
-    const { engine: e, transmission: t } = this.config,
-      { gears } = t;
-    for (
+    const { engine: e, transmission: t } = this.config;
+    const enough = ((t.upshiftRpmLight + t.upshiftRpmFull) / 2) * RPM;
+    if (wheels.reduce((sum, w) => sum + w.spin, 0) < 0) this.gear = -1;
+    else {
       this.gear = 1;
-      this.gear < gears.length && this.measureShaft(wheels) / RPM > (t.upshiftRpmLight + t.upshiftRpmFull) / 2;
-    )
-      this.gear++;
+      while (this.gear < t.gears.length && this.measureShaft(wheels) > enough) this.gear++;
+    }
     this.engineSpeed = clamp(this.measureShaft(wheels), e.idleRpm * RPM, e.limiterRpm * RPM);
   }
 

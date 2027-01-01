@@ -2,9 +2,10 @@ import { describe, expect, it } from 'bun:test';
 
 import { Quaternion, Vector3 } from 'three';
 
+import { extendCarConfig } from '../src/config/index.js';
 import { type PresetName, presets } from '../src/config/presets.js';
 import { FlatWorld, type RayHit, type VehicleWorld } from '../src/world/VehicleWorld.js';
-import { kmh, run, simulate } from './helpers.js';
+import { kmh, run, simulate, STEP } from './helpers.js';
 
 const names = Object.keys(presets) as PresetName[];
 
@@ -14,6 +15,10 @@ describe.each(names)('%s', (name) => {
     run(car, 3);
     expect(car.body.velocity.length()).toBeLessThan(1e-3);
     const load = car.wheels.reduce((sum, w) => sum + w.load, 0);
+    for (const w of car.wheels) expect(Math.abs(w.compression + w.suspension.rideHeight)).toBeLessThan(0.004);
+    const { front, rear } = car.config.suspension;
+    const height = car.config.chassis.centerOfMassHeight + (front.rideHeight + rear.rideHeight) / 2;
+    expect(Math.abs(car.body.position.y - height)).toBeLessThan(0.004);
     expect(load / (car.config.chassis.mass * 9.81)).toBeCloseTo(1, 1);
     expect(
       Math.hypot(
@@ -113,14 +118,22 @@ describe('handling', () => {
   });
 
   it('gives the same result every time and at any frame rate', () => {
-    const drive = (fps: number): number => {
+    const drive = (fps: number): number[] => {
       const car = simulate();
       Object.assign(car.input, { throttle: 0.8, steer: 0.2 });
       for (let i = 0; i < fps * 4; i++) car.advance(1 / fps);
-      return car.position.length();
+      const { position, quaternion, body, drivetrain } = car;
+      return [...position, ...quaternion, ...body.velocity, ...body.angularVelocity, drivetrain.rpm / 1000];
     };
-    expect(drive(60)).toBe(drive(60));
-    expect(drive(30)).toBeCloseTo(drive(120), 0);
+    const reference = drive(60);
+    expect(drive(60)).toEqual(reference);
+    for (const fps of [30, 75, 120]) {
+      const other = drive(fps);
+      // Rounding may leave one fixed step more or less in the accumulator: 1/240 s at about 15 m/s.
+      reference.forEach((value, i) =>
+        expect(Math.abs(value - other[i]!), `value ${i} at ${fps} fps`).toBeLessThan(0.1),
+      );
+    }
   });
 
   it('retunes while driving without a jolt', () => {
@@ -147,5 +160,69 @@ describe('handling', () => {
     run(car, 6);
     expect(Number.isFinite(car.body.position.length() + car.body.angularVelocity.length())).toBe(true);
     expect(car.body.position.y).toBeGreaterThan(-0.5);
+  });
+
+  it('survives losing the gear it is shifting into', () => {
+    const car = simulate({}, { speed: 40 });
+    car.drivetrain.selectGear(6);
+    car.step(STEP);
+    car.configure(extendCarConfig(car.config, { transmission: { gears: [3.6, 2.2, 1.5] } }));
+    run(car, 1);
+    expect(car.drivetrain.gear).toBeLessThanOrEqual(3);
+    expect(Number.isFinite(car.drivetrain.rpm + car.body.velocity.length())).toBe(true);
+  });
+
+  it('stability control cannot outbrake faded discs', () => {
+    const torque = (temperature: number): number => {
+      const car = simulate({ assists: { stabilityControl: true } }, { speed: 25 });
+      for (const w of car.wheels) w.brakeTemperature = temperature;
+      car.step(STEP);
+      car.body.angularVelocity.y = 1.5;
+      car.step(STEP);
+      return Math.max(...car.wheels.map((w) => w.brakeTorque));
+    };
+    const fresh = torque(200);
+    expect(fresh).toBeGreaterThan(500);
+    expect(torque(900) / fresh).toBeCloseTo(0.32, 1);
+  });
+});
+
+describe('reset', () => {
+  it('reports the speed it was given at once, in a fitting gear', () => {
+    const car = simulate({}, { speed: 40 });
+    expect(car.forwardSpeed).toBe(40);
+    expect(car.drivetrain.gear).toBeGreaterThan(2);
+    run(car, 0.5);
+    expect(car.forwardSpeed).toBeGreaterThan(38);
+  });
+
+  it('rolls backwards in reverse', () => {
+    const car = simulate({}, { speed: -5 });
+    expect(car.forwardSpeed).toBe(-5);
+    expect(car.drivetrain.gear).toBe(-1);
+    expect(car.drivetrain.rpm).toBeGreaterThan(1500);
+    run(car, 0.3);
+    expect(car.forwardSpeed).toBeLessThan(-4);
+  });
+
+  it.each([-0.05, 0, 0.1])('puts the wheels on the ground with a ride height of %d m', (rideHeight) => {
+    const car = simulate({ suspension: { front: { rideHeight }, rear: { rideHeight } } });
+    car.step(STEP);
+    for (const w of car.wheels) expect(w.load / (w.staticLoad + w.tireConfig.mass * 9.81)).toBeCloseTo(1, 0);
+  });
+
+  it('forgets everything about the drive before it', () => {
+    const car = simulate({}, { speed: 45 });
+    Object.assign(car.input, { throttle: 1, steer: 0.4 });
+    run(car, 2);
+    for (const w of car.wheels) w.brakeTemperature = 900;
+    car.step(STEP);
+    Object.assign(car.input, { throttle: 0, steer: 0 });
+    car.reset({ position: new Vector3(0, 30, 0), quaternion: new Quaternion() });
+    expect([car.drivetrain.shaftSpeed, car.drivetrain.clutchEngagement]).toEqual([0, 0]);
+    for (const w of car.wheels) {
+      expect([w.deflection, w.grounded]).toEqual([0, false]);
+      expect(w.brakeFade).toBeCloseTo(0.9, 1);
+    }
   });
 });

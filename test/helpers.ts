@@ -17,11 +17,12 @@ export function simulate(
   return car;
 }
 
+/** Steps the car, until `each` returns true. Returns the time simulated. */
 export function run(car: CarSimulation, seconds: number, each?: (time: number) => boolean | void): number {
   const steps = Math.round(seconds / STEP);
   for (let i = 1; i <= steps; i++) {
     car.step(STEP);
     if (each?.(i * STEP)) return i * STEP;
   }
-  return seconds;
+  return steps * STEP;
 }
