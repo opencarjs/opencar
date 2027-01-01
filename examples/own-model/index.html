@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>opencar: your own model</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #b9cfe0;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      #root {
+        height: 100vh;
+      }
+      p {
+        position: fixed;
+        left: 16px;
+        bottom: 12px;
+        margin: 0;
+        color: #10151b;
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <p>
+      Arrow keys or WASD to drive, Space for the handbrake, R to repair. Model: Eric Chadwick, DGG, changed, CC BY 4.0.
+      <a href="https://github.com/opencarjs/opencar/blob/main/examples/own-model">Code</a>
+    </p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

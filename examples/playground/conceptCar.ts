@@ -1,4 +1,4 @@
-import { BufferAttribute, type BufferGeometry, Group, Mesh, type MeshStandardMaterial, type Object3D } from 'three';
+import { BufferAttribute, type BufferGeometry, Group, type Material, Mesh, type Object3D } from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -60,28 +60,6 @@ export const conceptConfig = defineCarConfig({
   audio: { engine: { model: 'exotic-v10' } },
 });
 
-/** The textures were left out, and with them the colour of these materials: colour, metalness and roughness. */
-const LOOKS: Readonly<Record<string, readonly [color: string, metalness: number, roughness: number]>> = {
-  Tireside: ['#141416', 0, 0.85],
-  Tiretread: ['#101011', 0, 0.95],
-  Rim1: ['#22252a', 0.85, 0.32],
-  Rim2: ['#b9bdc2', 0.95, 0.22],
-  Disc: ['#8b8f94', 0.9, 0.35],
-  Brake: ['#d9126a', 0.3, 0.4],
-  Mechanical: ['#1b1d20', 0.4, 0.6],
-  Hardware: ['#9a9da1', 0.9, 0.3],
-  Dashboard: ['#0b0c0e', 0.1, 0.5],
-  Floormat: ['#121213', 0, 0.95],
-  'Interior 1': ['#1a1b1e', 0, 0.8],
-  'Interior 2': ['#232428', 0, 0.8],
-  'Interior 3 Carmine': ['#8e1526', 0, 0.7],
-  'Panel Sides': ['#101113', 0.2, 0.5],
-  'Paint 2 Carmine': ['#0e0f11', 0.5, 0.25],
-  Mirror: ['#dfe6ea', 1, 0.04],
-  // Black plastic, which has no name.
-  '': ['#0c0d0f', 0.1, 0.55],
-};
-
 /** The half of a mesh on one side of the car, because its two indicators are one mesh. */
 function half(mesh: Mesh, side: 1 | -1): Mesh {
   const geometry: BufferGeometry = mesh.geometry.clone(),
@@ -126,20 +104,7 @@ async function load(): Promise<CarModel> {
   scene.traverse((object) => {
     if (!(object instanceof Mesh)) return;
     object.castShadow = object.receiveShadow = true;
-    const material = object.material as MeshStandardMaterial;
-    const look = LOOKS[material.name];
-    if (look) {
-      material.color.set(look[0]);
-      // Where it glowed was in a texture, too.
-      material.emissive.set('#000000');
-      Object.assign(material, { metalness: look[1], roughness: look[2] });
-    }
-    // Real glass needs a picture of everything behind it, which costs too much here.
-    if (material.name === 'Glass') {
-      Object.assign(material, { transmission: 0, transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.3 });
-      material.color.set('#0c1216');
-      object.castShadow = false;
-    }
+    if ((object.material as Material).name === 'Glass') object.castShadow = false;
   });
   const corners = ['FrontL', 'FrontR', 'RearL', 'RearR'] as const;
   const wheels = corners.map((corner) => {
