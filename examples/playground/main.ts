@@ -69,14 +69,14 @@ const DAY = {
   shine: 0.55,
 };
 const NIGHT = {
-  horizon: '#0c131f',
-  zenith: '#02040a',
-  between: '#060b16',
-  cloud: '#0d1420',
-  sky: 0.07,
-  sun: 0.1,
+  horizon: '#1d2b44',
+  zenith: '#050a18',
+  between: '#0e1a31',
+  cloud: '#1b2841',
+  sky: 0.24,
+  sun: 0.5,
   sunColor: '#a9c4ff',
-  shine: 0.035,
+  shine: 0.12,
 };
 const scene = new Scene();
 const mist = new Fog(DAY.horizon, 160, 1150);
