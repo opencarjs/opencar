@@ -46,7 +46,15 @@ export interface SoundLevels {
 export type SoundMessage =
   | { readonly type: 'state'; readonly state: SoundState }
   | { readonly type: 'levels'; readonly levels: SoundLevels }
-  | { readonly type: 'engine'; readonly wasm: ArrayBuffer; readonly snapshot: ArrayBuffer }
+  | {
+      readonly type: 'engine';
+      /** Compiled, so the audio thread does not have to. Raw bytes only where a module cannot be sent. */
+      readonly program: WebAssembly.Module | ArrayBuffer;
+      readonly snapshot: ArrayBuffer;
+    }
   | { readonly type: 'shift'; readonly strength: number }
   | { readonly type: 'impact'; readonly strength: number }
   | { readonly type: 'stop' };
+
+/** The audio thread's answer when a compiled module did not survive the trip. */
+export const NEEDS_BYTES = 'needs-bytes';

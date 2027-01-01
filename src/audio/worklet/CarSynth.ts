@@ -58,14 +58,14 @@ export class CarSynth {
   private readonly clunk: Burst;
   private readonly clunkModes: readonly Resonator[];
   private readonly rattleMode: Resonator;
-  private rattleHit = 0;
+  private readonly rattle: Burst;
 
   private readonly squeals: readonly { amount: Smooth; phase: number; drift: OnePole }[];
   private readonly scrub: Resonator;
   private readonly rollLow: OnePole;
   private readonly rollLower: OnePole;
   private readonly stones: Resonator;
-  private stone = 0;
+  private readonly stone: Burst;
   private readonly windLow: OnePole;
   private readonly windHigh: OnePole;
   private readonly gust: OnePole;
@@ -96,11 +96,13 @@ export class CarSynth {
         [2150, 12],
       ] as const
     ).map(([f, q]) => new Resonator(f, q, rate));
+    this.rattle = new Burst(0.0014, rate);
     this.rattleMode = new Resonator(1450, 5, rate);
     this.squeals = [0, 1, 2, 3].map(() => ({ amount: smooth(0.05), phase: 0, drift: new OnePole(9, rate) }));
     this.scrub = new Resonator(950, 0.8, rate);
     this.rollLow = new OnePole(400, rate);
     this.rollLower = new OnePole(90, rate);
+    this.stone = new Burst(0.0008, rate);
     this.stones = new Resonator(2100, 1.6, rate);
     this.windLow = new OnePole(600, rate);
     this.windHigh = new OnePole(140, rate);
@@ -133,7 +135,9 @@ export class CarSynth {
         this.levels = message.levels;
         return;
       case 'engine': {
-        const engine = new FiringOrder(new WebAssembly.Module(message.wasm));
+        const engine = new FiringOrder(
+          message.program instanceof ArrayBuffer ? new WebAssembly.Module(message.program) : message.program,
+        );
         engine.restore(message.snapshot);
         this.engine = engine;
         return;
@@ -211,9 +215,8 @@ export class CarSynth {
     const whine =
       (gear * (0.035 + 0.2 * cut) + final * (0.028 + 0.05 * cut)) * (0.22 + 0.78 * pull) * wobble * levels.whine;
 
-    if (s.rattle > 0 && noise.unit() < ((s.rpm / 60) * 6) / rate) this.rattleHit = 0.4 + 0.6 * noise.unit();
-    this.rattleHit *= 0.985;
-    const rattle = this.rattleMode.run(this.rattleHit * noise.next()) * s.rattle * 0.5 * levels.rattle;
+    if (s.rattle > 0 && noise.unit() < ((s.rpm / 60) * 6) / rate) this.rattle.hit(0.4 + 0.6 * noise.unit());
+    const rattle = this.rattleMode.run(this.rattle.next() * noise.next()) * s.rattle * 0.5 * levels.rattle;
 
     const hit = this.clunk.next() * (0.6 + 0.8 * noise.next());
     const [low, mid, high, top] = this.clunkModes as readonly [Resonator, Resonator, Resonator, Resonator];
@@ -257,9 +260,8 @@ export class CarSynth {
     const raw = noise.next();
     const rumble = this.rollLow.low(raw) - 0.6 * this.rollLower.low(raw);
     const pace = Math.min(1.4, v / 45);
-    if (noise.unit() < (loose * v * 22) / rate) this.stone = 0.3 + 0.7 * noise.unit();
-    this.stone *= 0.975;
-    const gravel = this.stones.run(this.stone * noise.next()) * 0.55 * Math.min(1, v / 8);
+    if (noise.unit() < (loose * v * 22) / rate) this.stone.hit(0.3 + 0.7 * noise.unit());
+    const gravel = this.stones.run(this.stone.next() * noise.next()) * 0.55 * Math.min(1, v / 8);
     const roll = (rumble * pace * (0.5 + 1.5 * loose) + gravel) * contact * levels.roll;
 
     const air = noise.next(),

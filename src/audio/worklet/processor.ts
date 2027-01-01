@@ -1,4 +1,4 @@
-import type { SoundMessage } from '../protocol.js';
+import { NEEDS_BYTES, type SoundMessage } from '../protocol.js';
 import { CarSynth } from './CarSynth.js';
 
 // The worklet's global scope, which TypeScript's DOM library does not describe.
@@ -20,6 +20,8 @@ registerProcessor(
         if (data.type === 'stop') this.running = false;
         this.synth.receive(data);
       };
+      // Only the engine message carries anything that could fail to arrive.
+      this.port.onmessageerror = () => this.port.postMessage(NEEDS_BYTES);
     }
 
     process(

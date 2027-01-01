@@ -82,7 +82,7 @@ describe('engine', () => {
 describe('car synth', () => {
   const synth = (rate: number): CarSynth => {
     const s = new CarSynth(rate);
-    s.receive({ type: 'engine', wasm, snapshot: build().snapshot() });
+    s.receive({ type: 'engine', program: module, snapshot: build().snapshot() });
     return s;
   };
   const play = (
@@ -147,5 +147,30 @@ describe('car synth', () => {
     expect(rms(play(s, 48_000, 0.2)[0])).toBeGreaterThan(0.01);
     play(s, 48_000, 2);
     expect(rms(play(s, 48_000, 0.2)[0])).toBe(0);
+  });
+
+  it('accepts raw bytes where a compiled module cannot be sent', () => {
+    const s = new CarSynth(48_000);
+    s.receive({ type: 'engine', program: wasm, snapshot: build().snapshot() });
+    s.receive({ type: 'state', state: { ...describeSound(simulate(), 1 / 60), rpm: 3000, throttle: 1 } });
+    expect(rms(play(s, 48_000, 0.2)[0])).toBeGreaterThan(0.01);
+  });
+
+  it.each([8_000, 48_000, 192_000])('stays stable through a crash at %i Hz', (rate) => {
+    const s = new CarSynth(rate);
+    s.receive({ type: 'state', state: describeSound(simulate(), 1 / 60) });
+    s.receive({ type: 'impact', strength: 1.5 });
+    const loud = play(s, rate, 0.1)[3];
+    for (let i = 0; i < 10; i++) {
+      s.receive({ type: 'state', state: describeSound(simulate(), 1 / 60) });
+      play(s, rate, 0.2);
+    }
+    expect(loud.every(Number.isFinite)).toBe(true);
+    expect(rms(play(s, rate, 0.1)[3])).toBeLessThan(rms(loud) / 50);
+  });
+
+  it('survives an engine without any torque', () => {
+    const car = simulate({ engine: { torqueCurve: [[0, 0]], turbo: { enabled: false } } });
+    expect(describeSound(car, 1 / 60).driveLoad).toBe(0);
   });
 });

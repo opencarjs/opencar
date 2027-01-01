@@ -44,7 +44,7 @@ export class OnePole {
   }
 }
 
-/** Two-pole band-pass with unity gain at its centre. */
+/** Two-pole band-pass with unity gain at its centre. Stays below Nyquist, where it would become unstable. */
 export class Resonator {
   private readonly b: number;
   private readonly a1: number;
@@ -52,7 +52,7 @@ export class Resonator {
   private z1 = 0;
   private z2 = 0;
   constructor(frequency: number, q: number, rate: number) {
-    const w = (2 * Math.PI * frequency) / rate,
+    const w = 2 * Math.PI * Math.min(frequency / rate, 0.45),
       alpha = Math.sin(w) / (2 * q),
       a0 = 1 + alpha;
     this.b = alpha / a0;

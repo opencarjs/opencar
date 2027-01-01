@@ -4,7 +4,7 @@ import type { CarConfig } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp, clamp01, smoothstep } from '../physics/math.js';
 import { FiringOrder } from './FiringOrder.js';
-import type { SoundMessage, SoundState } from './protocol.js';
+import { NEEDS_BYTES, type SoundMessage, type SoundState } from './protocol.js';
 
 export interface CarAudioOptions {
   /**
@@ -41,6 +41,7 @@ export class CarAudio extends Group {
   private readonly sources: readonly PositionalAudio[];
   private readonly unsubscribe: readonly (() => void)[];
   private key = '';
+  private sendBytes = false;
   private crash = 0;
   private interval = 1 / 60;
 
@@ -71,6 +72,12 @@ export class CarAudio extends Group {
       numberOfOutputs: 3,
       outputChannelCount: [2, 1, 1],
     });
+    this.node.port.onmessage = ({ data }: MessageEvent<unknown>) => {
+      if (data !== NEEDS_BYTES || this.sendBytes) return;
+      this.sendBytes = true;
+      this.key = '';
+      this.configure(simulation.config);
+    };
     this.sources = [0, 1, 2].map((output) => {
       const gain = context.createGain(),
         source = new PositionalAudio(listener);
@@ -110,7 +117,7 @@ export class CarAudio extends Group {
       const engine = new FiringOrder(this.module);
       engine.build(config, this.seed);
       const snapshot = engine.snapshot();
-      this.send({ type: 'engine', wasm: this.wasm, snapshot }, [snapshot]);
+      this.send({ type: 'engine', program: this.sendBytes ? this.wasm : this.module, snapshot }, [snapshot]);
       this.key = key;
     }
     this.send({
@@ -177,7 +184,7 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
     gearMesh: turns * t.inputTeeth,
     finalMesh: shaftRate * t.pinionTeeth,
     shaftRate,
-    driveLoad: clamp(d.clutchTorque / peak, -1, 1),
+    driveLoad: peak > 0 ? clamp(d.clutchTorque / peak, -1, 1) : 0,
     straightCut: d.gear < 0 ? Math.max(0.8, t.straightCut) : t.straightCut,
     rattle: d.ignition
       ? (1 - d.clutchEngagement) * (1 - smoothstep(config.engine.idleRpm * 1.2, config.engine.idleRpm * 2.2, d.rpm))
