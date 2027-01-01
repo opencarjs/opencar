@@ -1,7 +1,7 @@
 import type { Mesh } from 'three';
-import { InstancedMesh, Matrix4, type Object3D, Quaternion, Vector3 } from 'three';
+import { Matrix4, type Object3D, Quaternion, Vector3 } from 'three';
 
-import { isMesh } from '../three.js';
+import { isInstancedMesh, isMesh } from '../three.js';
 import { TriangleBvh } from './TriangleBvh.js';
 import type { RayHit, VehicleWorld } from './VehicleWorld.js';
 
@@ -50,10 +50,10 @@ export class MeshWorld implements VehicleWorld {
       const first = Math.max(0, drawRange.start);
       const end = Math.min(index ? index.count : position.count, first + drawRange.count);
       owners.push({ firstTriangle: out.length / 9, mesh, surface: surface(mesh) });
-      const copies = mesh instanceof InstancedMesh ? mesh.count : 1;
+      const copies = isInstancedMesh(mesh) ? mesh.count : 1;
       for (let c = 0; c < copies; c++) {
         matrix.copy(mesh.matrixWorld);
-        if (mesh instanceof InstancedMesh) {
+        if (isInstancedMesh(mesh)) {
           mesh.getMatrixAt(c, instance);
           matrix.multiply(instance);
         }

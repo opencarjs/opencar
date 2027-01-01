@@ -1,4 +1,8 @@
-import { Mesh, type Object3D } from 'three';
+import type { InstancedMesh, Mesh, Object3D } from 'three';
 
-/** `instanceof Mesh` alone narrows to `Mesh<any, any, any>`. */
-export const isMesh = (object: Object3D): object is Mesh => object instanceof Mesh;
+// Ask three's own markers, not `instanceof`: an app can end up with two copies of three, for example
+// through a loader that bundles its own, and their classes do not recognise each other's objects.
+
+export const isMesh = (object: Object3D): object is Mesh => 'isMesh' in object && object.isMesh === true;
+export const isInstancedMesh = (object: Object3D): object is InstancedMesh =>
+  'isInstancedMesh' in object && object.isInstancedMesh === true;

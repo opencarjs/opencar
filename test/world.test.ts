@@ -48,6 +48,24 @@ describe('MeshWorld', () => {
     expect(hits).toBeGreaterThan(100);
   });
 
+  it('reads meshes made by another copy of three', () => {
+    // Same data and markers, different classes.
+    const foreign = <T extends Mesh>(mesh: T): T => {
+      const marker = mesh instanceof InstancedMesh ? { isInstancedMesh: true } : {};
+      const twin = Object.assign(new Group(), { isMesh: true, ...marker, geometry: mesh.geometry });
+      return Object.assign(
+        twin,
+        mesh instanceof InstancedMesh && { count: mesh.count, getMatrixAt: mesh.getMatrixAt.bind(mesh) },
+      ) as unknown as T;
+    };
+    const copies = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), 1);
+    copies.setMatrixAt(0, new Matrix4().makeTranslation(10, 0, 0));
+    const world = new MeshWorld(new Group().add(foreign(new Mesh(new BoxGeometry(1, 1, 1))), foreign(copies)));
+    const down = new Vector3(0, -1, 0);
+    expect(world.raycast(new Vector3(0.1, 5, 0.2), down, 10, new RayHit())).toBe(true);
+    expect(world.raycast(new Vector3(10.1, 5, 0.2), down, 10, new RayHit())).toBe(true);
+  });
+
   it('only collides with the part of a geometry that is drawn', () => {
     const hit = new RayHit(),
       down = new Vector3(0, -1, 0);

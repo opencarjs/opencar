@@ -11,6 +11,7 @@ import {
   MeshPhongMaterial,
   MeshStandardMaterial,
   Quaternion,
+  Raycaster,
   Vector3,
 } from 'three';
 
@@ -70,6 +71,15 @@ describe('soft skin', () => {
     const exact = new Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as never);
     expect(mesh.geometry.boundingBox!.max.z).toBeCloseTo(exact.max.z, 5);
     expect(exact.max.z).toBeLessThan(2);
+    // A ray from ahead must travel on to where the dented nose now is, and one over the top must miss.
+    const ray = (y: number): number | undefined =>
+      new Raycaster(new Vector3(0.1, y, 10), new Vector3(0, 0, -1)).intersectObject(mesh)[0]?.distance;
+    expect(ray(0.7)).toBeGreaterThan(10 - 2.15 + 0.2);
+    expect(ray(0.7)).toBeLessThan(10 - 1.4);
+    expect(ray(1.5)).toBeUndefined();
+    expect(mesh.geometry.boundingSphere!.radius).toBeLessThan(
+      new Box3().setFromObject(block()).getSize(new Vector3()).length() / 2,
+    );
   });
 
   it('follows crease settings after the damage is done', () => {
