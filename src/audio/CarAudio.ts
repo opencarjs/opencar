@@ -94,6 +94,9 @@ export class CarAudio extends Group {
       return source;
     });
     this.unsubscribe = [
+      simulation.on('kerb', ({ wheel, speed }) => {
+        this.send({ type: 'kerb', wheel, strength: Math.min(1, 0.15 + speed / 25) });
+      }),
       simulation.on('blowout', () => this.send({ type: 'blowout' })),
       simulation.state.subscribe(
         ({ lamps }) => lamps.left || lamps.right,

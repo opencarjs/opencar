@@ -176,6 +176,9 @@ export class CarSynth {
         if (s > 0.45) this.tinkle.hit((s - 0.45) * 1.4);
         return;
       }
+      case 'kerb':
+        this.slaps[message.wheel]?.hit.hit(2.5 * message.strength);
+        return;
       case 'blowout':
         this.bang.hit(1);
         this.hiss.hit(1);

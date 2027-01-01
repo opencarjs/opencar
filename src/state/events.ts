@@ -62,6 +62,8 @@ export interface CarEventMap {
   rollover: { readonly towards: 'left' | 'right' | 'front' | 'rear'; readonly speed: number };
   /** The car came to lie another way up. */
   attitude: { readonly from: Attitude; readonly to: Attitude };
+  /** A wheel hit a kerb: rolling onto it, or sliding into it sideways. */
+  kerb: { readonly wheel: WheelIndex; readonly speed: number; readonly from: 'front' | 'side' };
   /** A tire burst. */
   blowout: { readonly wheel: WheelIndex; readonly cause: BlowoutCause };
 }

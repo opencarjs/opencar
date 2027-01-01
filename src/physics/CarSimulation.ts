@@ -60,6 +60,13 @@ export interface Headlamp {
   height?: number;
 }
 
+/** Steps in the ground lower than this, in metres, are just rough ground. */
+const MIN_STEP = 0.012;
+/** How far above its bottom a tire feels for a kerb beside it, in metres. Anything lower it slides over. */
+const KERB_HEIGHT = 0.04;
+/** Most force a rim takes from the side before it gives way, in N. */
+const RIM_STRENGTH = 600_000;
+
 /** Distance in metres from the steering axis to the middle of the contact patch. */
 const SCRUB_RADIUS = 0.03;
 
@@ -133,6 +140,12 @@ export class CarSimulation {
     mountSpeed: 0,
     groundSpeed: 0,
     reach: 0,
+    /** Slope of the tire where it rests on the edge of a kerb, positive if that is in front. */
+    slope: 0,
+    /** Force from that edge against the way it rolls, added up over the sub-steps. */
+    pushed: 0,
+    /** Seconds since it last hit a kerb. */
+    sinceKerb: 1,
     tilt: 1,
     vx: 0,
     vy: 0,
@@ -448,6 +461,7 @@ export class CarSimulation {
     this.softBody?.step(body, this.centerOfMass, this.world, dt);
     body.integrateVelocity(dt);
     this.softBody?.resolveHardContacts(body);
+    for (const w of wheels) this.hitSideways(w, dt);
     body.integratePosition(dt);
     const event = this.softBody?.describeImpact();
     if (event) {
@@ -584,26 +598,57 @@ export class CarSimulation {
     t.down.copy(up).negate();
     w.grounded = false;
     c.reach = Infinity;
-    for (let i = 0; i < rays; i++) {
-      const offset = rays === 1 ? 0 : ((2 * i) / (rays - 1) - 1) * radius * 0.75;
-      // The tread curves upwards away from the middle.
-      const rise = radius - Math.sqrt(radius * radius - offset * offset);
+    let edge = 0;
+    /** Looks for ground at some distance ahead of the hub. Returns how far below the mount it is. */
+    const probe = (offset: number): number => {
       t.ray.copy(c.mount).addScaledVector(up, lift).addScaledVector(heading, offset);
-      if (!this.world.raycast(t.ray, t.down, range, w.hit.reset())) continue;
+      if (!this.world.raycast(t.ray, t.down, range, w.hit.reset())) return Infinity;
       const normal = w.hit.normal.dot(t.down) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
       const tilt = normal.dot(up);
-      if (tilt < MIN_GROUND_COSINE) continue;
-      const reach = w.hit.distance - lift + rise;
-      if (reach >= c.reach) continue;
-      c.reach = reach;
-      c.tilt = tilt;
-      c.groundSpeed = w.hit.velocity.dot(up);
-      w.grounded = true;
-      w.contactPoint.copy(t.ray).addScaledVector(t.down, w.hit.distance);
-      w.contactNormal.copy(normal);
-      w.surfaceName = w.hit.surface;
-      t.c.copy(w.hit.velocity);
+      if (tilt < MIN_GROUND_COSINE) return Infinity;
+      const depth = w.hit.distance - lift,
+        // The tread curves upwards away from the middle.
+        reach = depth + radius - Math.sqrt(radius * radius - offset * offset);
+      if (reach < c.reach) {
+        c.reach = reach;
+        c.tilt = tilt;
+        c.groundSpeed = w.hit.velocity.dot(up);
+        w.grounded = true;
+        w.contactPoint.copy(t.ray).addScaledVector(t.down, w.hit.distance);
+        w.contactNormal.copy(normal);
+        w.surfaceName = w.hit.surface;
+        t.c.copy(w.hit.velocity);
+        edge = offset;
+      }
+      return depth;
+    };
+    let before = 0,
+      last = 0,
+      step = 0;
+    for (let i = 0; i < rays; i++) {
+      const offset = rays === 1 ? 0 : ((2 * i) / (rays - 1) - 1) * radius * 0.9,
+        depth = probe(offset);
+      if (i > 0 && Math.abs(depth - before) > MIN_STEP && depth + before < Infinity) {
+        // A step in between. Close in on its edge, so that the wheel rolls over it instead of jumping onto it.
+        let low = depth > before ? offset : last,
+          high = depth > before ? last : offset;
+        let bottom = Math.max(depth, before),
+          top = Math.min(depth, before);
+        for (let k = 0; k < 6; k++) {
+          const middle = (low + high) / 2,
+            found = probe(middle);
+          if (Math.abs(found - top) < Math.abs(found - bottom)) [high, top] = [middle, found];
+          else [low, bottom] = [middle, found];
+        }
+        // On a slope the two sides meet. On a kerb they stay apart.
+        if (bottom - top > MIN_STEP && Math.abs(edge - high) < 1e-9) step = bottom - top;
+      }
+      before = depth;
+      last = offset;
     }
+    // A round tire resting on an edge in front of it is pushed back as well as up.
+    c.slope = step > 0 ? edge / Math.sqrt(radius * radius - edge * edge) : 0;
+    c.pushed = 0;
     c.mountSpeed = body.velocityAt(c.mount, t.v).dot(up);
     c.lift = c.fx = c.fy = c.power = 0;
     if (!w.grounded) return;
@@ -617,9 +662,56 @@ export class CarSimulation {
     body.velocityAt(w.contactPoint, t.v).sub(t.c);
     c.vx = t.v.dot(c.heading);
     c.vy = t.v.dot(c.leftward);
+    if (step > 0.03 && edge * c.vx > 0) this.reportKerb(w, Math.abs(c.vx), 'front');
     // Lean of the wheel to its own right, measured from the road.
     const lean = -w.side * w.camber;
     c.lean = left.dot(w.contactNormal) * Math.cos(lean) + c.tilt * Math.sin(lean);
+  }
+
+  /** Stops a wheel that slides sideways into a kerb or a wall. Low down as it is, that can tip the car over. */
+  private hitSideways(w: Wheel, dt: number): void {
+    const { body, up, tmp: t } = this,
+      c = this.corners[w.index]!,
+      { radius, width } = w.tireConfig;
+    c.sinceKerb += dt;
+    const sin = Math.sin(w.steerAngle),
+      cos = Math.cos(w.steerAngle);
+    const side = t.a.copy(this.left).multiplyScalar(cos).addScaledVector(this.forward, -sin);
+    // Just above the bottom of the tire, in its middle.
+    const from = t.ray.copy(c.mount).addScaledVector(up, w.compression - radius + w.deflection + KERB_HEIGHT);
+    const across = body.velocityAt(from, t.v).dot(side);
+    if (Math.abs(across) < 0.2) return;
+    side.multiplyScalar(Math.sign(across));
+    // Lying on its side, the car has its bodywork to land on.
+    if (Math.abs(side.y) > 0.7) return;
+    if (!this.world.raycast(from, side, width / 2 + Math.abs(across) * dt, w.hit.reset())) return;
+    const normal = w.hit.normal.dot(side) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
+    if (normal.dot(side) > -0.6) return;
+    const point = t.c.copy(from).addScaledVector(side, w.hit.distance),
+      closing = body.velocityAt(point, t.v).sub(w.hit.velocity).dot(normal);
+    if (closing >= 0) return;
+    const mass = body.effectiveMass(point, normal);
+    const along = t.v.addScaledVector(normal, -closing);
+    const push = Math.min(-closing * mass * 0.7, RIM_STRENGTH * dt),
+      scrape = Math.min(along.length() * mass * 0.5, push * 0.5);
+    const impulse = normal.multiplyScalar(push);
+    if (scrape > 1e-6) impulse.addScaledVector(along.normalize(), -scrape);
+    body.applyImpulseAt(impulse, point);
+    if (closing < -1) this.reportKerb(w, -closing, 'side');
+  }
+
+  private reportKerb(w: Wheel, speed: number, from: 'front' | 'side'): void {
+    const c = this.corners[w.index]!,
+      { blowout } = w.tireConfig,
+      { blowouts, rate } = this.config.tireDamage;
+    const first = c.sinceKerb > 0.25;
+    c.sinceKerb = 0;
+    if (!first || speed < 1) return;
+    this.events.emit('kerb', { wheel: w.index, speed, from });
+    // Rolling over one, the load on the tire tells whether it bursts.
+    if (from === 'front' || !blowouts || speed < blowout.impactSpeed) return;
+    w.tire.damage += (rate * speed) / blowout.impactSpeed;
+    if (w.tire.damage >= 1) this.blowTire(w.index, 'impact');
   }
 
   private stepCorner(w: Wheel, h: number): void {
@@ -655,6 +747,7 @@ export class CarSimulation {
     w.hubSpeed += ((w.load * c.tilt - w.suspensionForce) / tire.mass - this.config.simulation.gravity * this.up.y) * h;
     w.compression = clamp(w.compression + (w.hubSpeed - c.mountSpeed) * h, -1, 1);
     c.lift += w.suspensionForce;
+    c.pushed += w.load * c.slope;
     c.fx += w.tire.forceX;
     c.fy += w.tire.forceY;
     c.power += w.tire.slidingPower;
@@ -677,6 +770,7 @@ export class CarSimulation {
           .multiplyScalar(c.fx * k)
           .addScaledVector(c.leftward, c.fy * k);
         body.addForceAt(t.a, w.contactPoint);
+        if (c.pushed !== 0) body.addForceAt(t.a.copy(c.heading).multiplyScalar(-c.pushed / substeps), w.contactPoint);
       }
       w.roadTemperature = w.surface.temperature ?? roadTemperature;
       w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, rate, dt);

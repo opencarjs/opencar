@@ -147,7 +147,7 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
       /** Tread temperature that harms it. It bursts after a second or two, sooner if hotter. Half a minute of donuts stays below the default. */
       temperature: positive(260, 'degC'),
       /** Load from a kerb or a landing that bursts it. */
-      impactLoad: positive(50_000, 'N'),
+      impactLoad: positive(42_000, 'N'),
       /** Slower than this, kerbs do no harm. */
       impactSpeed: nonNegative(10, 'm/s'),
       /** Flat spot depth that wears it through. So does `wear` reaching 1. */

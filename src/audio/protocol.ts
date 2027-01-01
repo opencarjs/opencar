@@ -62,6 +62,7 @@ export type SoundMessage =
   | { readonly type: 'shift'; readonly strength: number }
   | { readonly type: 'impact'; readonly strength: number }
   | { readonly type: 'blowout' }
+  | { readonly type: 'kerb'; readonly wheel: number; readonly strength: number }
   /** The indicator relay closing or opening. */
   | { readonly type: 'tick'; readonly on: boolean }
   | { readonly type: 'stop' };
