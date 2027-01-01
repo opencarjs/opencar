@@ -24,6 +24,8 @@ export class CarSynth {
     speed: 0,
     squeal: [0, 0, 0, 0],
     load: [1, 1, 1, 1],
+    thump: [0, 0, 0, 0],
+    wheelRate: [0, 0, 0, 0],
     contact: 1,
     looseness: 0,
   };
@@ -37,6 +39,7 @@ export class CarSynth {
     roll: 1,
     wind: 1,
     impact: 1,
+    indicator: 1,
   };
   private silence = Infinity;
   private readonly presence: Smooth;
@@ -76,6 +79,12 @@ export class CarSynth {
   private readonly panel: readonly Resonator[];
   private readonly glass: Resonator;
   private thumpPhase = 0;
+  private readonly slaps: readonly { readonly hit: Burst; readonly body: Resonator; phase: number }[];
+  private readonly bang: Burst;
+  private readonly hiss: Burst;
+  private readonly bangLow: OnePole;
+  private readonly relay: Burst;
+  private readonly relayModes: readonly [Resonator, Resonator];
 
   constructor(private readonly rate: number) {
     const smooth = (seconds: number): Smooth => new Smooth(seconds, rate);
@@ -121,6 +130,16 @@ export class CarSynth {
       ] as const
     ).map(([f, q]) => new Resonator(f, q, rate));
     this.glass = new Resonator(5200, 6, rate);
+    this.slaps = [0, 1, 2, 3].map((i) => ({
+      hit: new Burst(0.007, rate),
+      body: new Resonator(68 + 5 * i, 2.2, rate),
+      phase: 0,
+    }));
+    this.bang = new Burst(0.045, rate);
+    this.hiss = new Burst(0.28, rate);
+    this.bangLow = new OnePole(900, rate);
+    this.relay = new Burst(0.0011, rate);
+    this.relayModes = [new Resonator(1750, 9, rate), new Resonator(3900, 12, rate)];
   }
 
   receive(message: SoundMessage): void {
@@ -154,6 +173,14 @@ export class CarSynth {
         if (s > 0.45) this.tinkle.hit((s - 0.45) * 1.4);
         return;
       }
+      case 'blowout':
+        this.bang.hit(1);
+        this.hiss.hit(1);
+        return;
+      case 'tick':
+        // It falls back a little softer than it pulls in.
+        this.relay.hit(message.on ? 1 : 0.7);
+        return;
       case 'stop':
         this.silence = Infinity;
     }
@@ -183,7 +210,7 @@ export class CarSynth {
       engineLeft[i] = engineLeft[i]! * gain;
       engineRight[i] = engineRight[i]! * gain;
       transmission[i] = this.gears() * presence;
-      road[i] = (this.road() + this.crash()) * presence;
+      road[i] = (this.road() + this.crash() + this.tires() + this.indicator()) * presence;
     }
   }
 
@@ -269,6 +296,35 @@ export class CarSynth {
     const gust = 1 + 9 * this.gust.low(noise.next());
     const wind = (body - this.windHigh.low(body)) * (v / 55) ** 2 * gust * 0.8 * levels.wind;
     return pavement + roll + wind;
+  }
+
+  /** Tires that burst or are no longer round. */
+  private tires(): number {
+    const { noise, levels, rate } = this,
+      { thump, wheelRate } = this.state;
+    let out = 0;
+    for (let i = 0; i < 4; i++) {
+      const slap = this.slaps[i]!;
+      const turn = slap.phase + wheelRate[i]! / rate;
+      slap.phase = turn % 1;
+      // Slow wheels lay the flat spot down gently.
+      if (turn >= 1 && thump[i]! > 0) slap.hit.hit(thump[i]! * Math.min(1, wheelRate[i]! / 7));
+      const hit = slap.hit.next();
+      out += slap.body.run(hit > 1e-5 ? hit * (1 + 0.5 * noise.next()) : 0) * 0.85;
+    }
+    const bang = this.bang.next(),
+      hiss = this.hiss.next();
+    if (bang + hiss > 1e-5) {
+      const air = noise.next();
+      out += Math.tanh((this.bangLow.low(air) * 9 + air) * bang) * 0.85 + air * hiss * 0.16;
+    }
+    return out * levels.roll;
+  }
+
+  private indicator(): number {
+    const hit = this.relay.next(),
+      [low, high] = this.relayModes;
+    return (low.run(hit) + high.run(hit) * 0.6) * 2.2 * this.levels.indicator;
   }
 
   private crash(): number {

@@ -1,5 +1,5 @@
 import type { CarConfig, DifferentialConfig } from '../config/index.js';
-import type { Emitter } from './events.js';
+import type { EventSpine } from '../state/EventSpine.js';
 import { clamp, clamp01, ease, lerp, RPM, sampleCurve, smoothstep } from './math.js';
 import type { Wheel } from './Wheel.js';
 
@@ -41,7 +41,7 @@ export class Drivetrain {
 
   constructor(
     private config: CarConfig,
-    private readonly events: Emitter,
+    private readonly events: EventSpine,
   ) {
     this.engineSpeed = config.engine.idleRpm * RPM;
     this.configure(config);
@@ -112,8 +112,10 @@ export class Drivetrain {
 
   startEngine(): void {
     if (this.ignition && this.rpm > this.config.engine.idleRpm * 0.5) return;
-    this.ignition = true;
     this.starter = 1.5;
+    if (this.ignition) return;
+    this.ignition = true;
+    this.events.emit('start', {});
   }
 
   selectGear(gear: number): void {

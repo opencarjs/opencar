@@ -1,5 +1,6 @@
 import type { SurfaceConfig, TireConfig } from '../config/index.js';
-import { clamp, clamp01, DEG, sampleCurve, smoothstep } from './math.js';
+import { FlatSpots } from './FlatSpots.js';
+import { clamp, clamp01, DEG, lerp, sampleCurve, smoothstep } from './math.js';
 
 /** Combined slip, in multiples of peak slip, beyond which the contact patch stops winding up. */
 const MAX_SLIP = 6;
@@ -33,6 +34,11 @@ export class Tire {
   temperature = 0;
   /** 0 is new, 1 is worn out. */
   wear = 0;
+  /** Harm from heat and hits, from 0 to 1. At 1 the tire bursts. */
+  damage = 0;
+  /** Air left, from 1 down to 0 after a blowout. */
+  pressure = 1;
+  readonly flatSpots = new FlatSpots(() => this.config.radius);
 
   constructor(private config: TireConfig) {
     this.temperature = config.thermal.initialTemperature;
@@ -59,10 +65,17 @@ export class Tire {
     this.tanPeakAngle = Math.tan(config.peakSlipAngle * DEG);
   }
 
+  /** A new tire of the same make. Air comes back over the next moments, or the car would jump. */
+  repair(): void {
+    this.wear = this.damage = 0;
+    this.temperature = this.config.thermal.initialTemperature;
+    this.flatSpots.reset();
+  }
+
   reset(): void {
     this.release();
-    this.wear = 0;
-    this.temperature = this.config.thermal.initialTemperature;
+    this.repair();
+    this.pressure = 1;
   }
 
   /** The tire left the ground. */
@@ -106,6 +119,7 @@ export class Tire {
     const slidingSpeed = Math.hypot(vs, vy) * smoothstep(0.7, 1.5, s);
     const grip =
       (surface.grip *
+        lerp(c.blowout.grip, 1, this.pressure) *
         clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
         (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *
         (c.wear.rate > 0 ? sampleCurve(c.wear.grip, this.wear) : 1)) /
@@ -140,16 +154,25 @@ export class Tire {
   }
 
   /** Advances temperature and wear using power averaged over the step. */
-  updateCondition(slidingPower: number, load: number, speed: number, ambient: number, dt: number): void {
-    const { thermal: t, wear, rollingResistance } = this.config;
+  updateCondition(
+    slidingPower: number,
+    load: number,
+    speed: number,
+    air: number,
+    road: number,
+    damageRate: number,
+    dt: number,
+  ): void {
+    const { thermal: t, wear, rollingResistance, nominalLoad } = this.config;
     if (t.enabled) {
       const heating = t.slipHeating * slidingPower + 0.5 * rollingResistance * load * speed;
-      const cooling = t.coolingAtRest + t.coolingPerSpeed * speed;
+      const toAir = t.coolingAtRest + t.coolingPerSpeed * speed,
+        toRoad = t.roadContact * Math.min(2, load / nominalLoad);
       // Implicit in temperature, so extreme cooling settings stay stable.
       this.temperature =
-        (this.temperature + (dt / t.heatCapacity) * (heating + cooling * ambient)) /
-        (1 + (dt * cooling) / t.heatCapacity);
+        (this.temperature + (dt / t.heatCapacity) * (heating + toAir * air + toRoad * road)) /
+        (1 + (dt * (toAir + toRoad)) / t.heatCapacity);
     }
-    this.wear = clamp01(this.wear + (slidingPower * dt * wear.rate) / 1e6);
+    this.wear = clamp01(this.wear + (slidingPower * dt * wear.rate * damageRate) / 1e6);
   }
 }

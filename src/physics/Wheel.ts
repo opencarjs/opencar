@@ -2,8 +2,9 @@ import { Vector3 } from 'three';
 
 import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
 import { defaultCarConfig } from '../config/index.js';
+import type { WheelIndex } from '../state/events.js';
 import { RayHit } from '../world/VehicleWorld.js';
-import { clamp, DEG, sampleCurve, towardsZero } from './math.js';
+import { clamp, DEG, lerp, sampleCurve, towardsZero } from './math.js';
 import { Tire } from './Tire.js';
 
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
@@ -47,6 +48,8 @@ export class Wheel {
   grounded = false;
   surface: SurfaceConfig = defaultCarConfig.surfaces['asphalt']!;
   surfaceName = 'asphalt';
+  /** Temperature of the ground under it in degC. */
+  roadTemperature = 0;
   readonly contactPoint = new Vector3();
   readonly contactNormal = new Vector3(0, 1, 0);
   readonly hit = new RayHit();
@@ -63,7 +66,7 @@ export class Wheel {
   brakeEnergy = 0;
 
   constructor(
-    readonly index: number,
+    readonly index: WheelIndex,
     config: CarConfig,
   ) {
     this.axle = index < 2 ? 'front' : 'rear';
@@ -121,6 +124,12 @@ export class Wheel {
     );
   }
 
+  /** Vertical stiffness of the tire with the air it has left, in N/m. */
+  get tireStiffness(): number {
+    const { verticalStiffness, blowout } = this.tireConfig;
+    return verticalStiffness * lerp(blowout.stiffness, 1, this.tire.pressure);
+  }
+
   /** Brake and rolling resistance. Friction can stop the wheel but never reverse it. */
   applyFriction(rollingTorque: number, dt: number): void {
     const total = this.brakeTorque + rollingTorque;
@@ -156,6 +165,7 @@ export class Wheel {
       return;
     }
     const error = 1 + this.tire.slipRatio / this.tireConfig.peakSlipRatio;
-    this.absRelease = clamp(this.absRelease + dt * clamp(error * (error < 0 ? 25 : 12), -25, 8), 0.05, 1);
+    // Changes in proportion to what is let through now. The steps then suit ice as well as dry asphalt.
+    this.absRelease = clamp(this.absRelease * Math.exp(dt * Math.max(-40, error * (error < 0 ? 16 : 8))), 0.002, 1);
   }
 }

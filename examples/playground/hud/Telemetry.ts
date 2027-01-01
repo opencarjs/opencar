@@ -88,6 +88,13 @@ export class Telemetry {
     c.fillText(text, x, y);
   }
 
+  /** Which wheel this is, or what is wrong with its tire. Its place already tells which one it is. */
+  private wheelName(car: Car, i: number, x: number, y: number): void {
+    const condition = car.state.getState().tires[i];
+    if (condition === 'intact') this.text(WHEELS[i]!, x, y, 14, DIM);
+    else this.text(condition === 'blown' ? 'Burst' : 'Flat spot', x, y, 14, PINK);
+  }
+
   private circle(x: number, y: number, radius: number, color: string, width = 1.5): void {
     const { c } = this;
     c.beginPath();
@@ -123,7 +130,7 @@ export class Telemetry {
       c.arc(x + dx * radius, y + dy * radius, 5, 0, 2 * Math.PI);
       c.fillStyle = '#fff';
       c.fill();
-      this.text(WHEELS[i]!, x + 57, y - 22, 14, DIM);
+      this.wheelName(car, i, x + 57, y - 22);
       this.text(w.tire.slip.toFixed(1), x + 57, y + 8, 28, sliding ? PINK : '#fff');
       this.text('slip', x + 96, y + 8, 14, DIM);
       this.text(`${(w.load / 1000).toFixed(1)} kN`, x + 57, y + 28, 15);
@@ -147,7 +154,7 @@ export class Telemetry {
       c.fillRect(x, at(travel), 14, y + height - at(travel));
       c.fillStyle = '#fff';
       c.fillRect(x - 4, at(0) - 1, 22, 2);
-      this.text(WHEELS[i]!, x + 32, y + 12, 14, DIM);
+      this.wheelName(car, i, x + 32, y + 12);
       this.text((travel * 100).toFixed(1), x + 32, y + 46, 28, atStop ? PINK : '#fff');
       this.text('cm', x + 86, y + 46, 14, DIM);
       this.text(w.grounded ? `${(w.load / 1000).toFixed(1)} kN` : 'in the air', x + 32, y + 68, 15);
@@ -167,12 +174,16 @@ export class Telemetry {
       c.fillStyle =
         w.brakeTemperature > glow.startTemperature ? '#ff8a3c' : heatColor(w.brakeTemperature, 20, 250, 700);
       c.fillRect(x + 31, y + 18, 6, 48);
-      this.text(WHEELS[i]!, x + 50, y + 12, 14, DIM);
+      this.wheelName(car, i, x + 50, y + 12);
       this.text(`${w.tire.temperature.toFixed(0)}°`, x + 50, y + 42, 28);
       this.text('tire', x + 92, y + 42, 14, DIM);
       this.text(`${w.brakeTemperature.toFixed(0)}°`, x + 50, y + 72, 28);
       this.text('disc', x + 98, y + 72, 14, DIM);
     });
+    const { air, road } = car.temperatures,
+      onRoad = road.reduce((sum, t) => sum + t, 0) / road.length;
+    this.text(`Air ${air.toFixed(0)}°`, 20, 231, 15);
+    this.text(`Road ${onRoad.toFixed(0)}°`, 98, 231, 15);
   }
 
   private body(car: Car): void {

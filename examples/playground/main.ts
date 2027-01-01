@@ -15,7 +15,18 @@ import {
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-import { Car, MeshWorld, type PresetName, presets } from '../../src/index.js';
+import {
+  activeAero,
+  Car,
+  type CarCommand,
+  type CarConfigInput,
+  type CarOptions,
+  type CarPart,
+  MeshWorld,
+  popUpLights,
+  type PresetName,
+  presets,
+} from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
@@ -30,13 +41,30 @@ renderer.shadowMap.type = PCFShadowMap;
 renderer.toneMapping = ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
 
-const HORIZON = '#c5d8e6';
+const DAY = {
+  horizon: '#c5d8e6',
+  zenith: '#2f6fb4',
+  between: '#5b97cf',
+  sky: 0.9,
+  sun: 2.6,
+  sunColor: '#fff1dc',
+  shine: 0.55,
+};
+const NIGHT = {
+  horizon: '#0c131f',
+  zenith: '#02040a',
+  between: '#060b16',
+  sky: 0.07,
+  sun: 0.1,
+  sunColor: '#a9c4ff',
+  shine: 0.035,
+};
 const scene = new Scene();
-scene.background = createSky(HORIZON);
-scene.fog = new Fog(HORIZON, 140, 420);
+const mist = new Fog(DAY.horizon, 140, 420);
+scene.fog = mist;
 scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
-scene.environmentIntensity = 0.55;
-scene.add(new HemisphereLight('#dfeaf2', '#6b6458', 0.9));
+const sky = new HemisphereLight('#dfeaf2', '#6b6458');
+scene.add(sky);
 const SUN_OFFSET = new Vector3(-14, 24, 12);
 const sun = new DirectionalLight('#fff1dc', 2.6);
 sun.castShadow = true;
@@ -45,6 +73,19 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
 scene.add(sun, sun.target);
+const skies = [DAY, NIGHT].map((t) => createSky(t.horizon, t.zenith, t.between));
+let night = false;
+function setNight(on: boolean): void {
+  night = on;
+  const time = on ? NIGHT : DAY;
+  scene.background = skies[+on]!;
+  mist.color.set(time.horizon);
+  scene.environmentIntensity = time.shine;
+  sky.intensity = time.sky;
+  sun.intensity = time.sun;
+  sun.color.set(time.sunColor);
+}
+setNight(false);
 
 const camera = new PerspectiveCamera(50, 1, 0.05, 800),
   listener = new AudioListener();
@@ -58,19 +99,61 @@ scene.add(skids);
 
 let preset: PresetName = 'gt';
 let volume = 1;
-let car = new Car(presets.gt, { world });
+/** By day, the daytime running lights do. */
+const LIGHTS_OFF: CarConfigInput = { visuals: { headlights: false } };
+/** What is fitted to the car, chosen in the menu. */
+const extras = { wing: true, popUps: true };
+const buildParts = (): CarPart[] => [...(extras.wing ? [activeAero()] : []), ...(extras.popUps ? popUpLights() : [])];
+type AnyCar = Car<readonly CarPart[]>;
+const buildCar = (config: CarConfigInput | readonly CarConfigInput[], options: CarOptions = {}): AnyCar =>
+  new Car(config, { ...options, world, parts: buildParts() });
+let car = buildCar([presets[preset], LIGHTS_OFF]);
 scene.add(car);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track);
+const WHEEL_NAMES = ['Front left', 'Front right', 'Rear left', 'Rear right'] as const;
+const PART_NAMES: Readonly<Record<string, string>> = {
+  wing: 'Rear wing',
+  popUpLeft: 'Left headlight',
+  popUpRight: 'Right headlight',
+};
+function listen(): void {
+  const current = car;
+  current.on('blowout', ({ wheel }) => {
+    hud.say(`${WHEEL_NAMES[wheel]} tire burst`);
+    skids.burst(current, wheel);
+  });
+  current.on('part', ({ part, to }) => {
+    if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
+  });
+  current.on('tireRepair', () => hud.say('New tires fitted'));
+  current.on('flatSpot', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
+}
+listen();
 
-function choosePreset(name: PresetName): void {
-  const { position, quaternion } = car;
+/** Puts another car in the place of this one, with its lights switched the same way. */
+function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: number): void {
+  const { position, quaternion } = car,
+    { lights } = car.state.getState();
   car.dispose();
-  preset = name;
-  // The new car takes the old one's place.
-  car = new Car([presets[name], { audio: { masterVolume: volume } }], { world, position, quaternion });
+  car = buildCar(config);
+  car.reset({ position, quaternion, speed });
   scene.add(car);
+  listen();
+  car.send(`headlights.${lights.headlights}`);
+  car.send(`frontFog.${lights.frontFog}`);
+  car.send(`rearFog.${lights.rearFog}`);
+  car.send(`rainLight.${lights.rainLight}`);
   if (soundWanted) void turnSoundOn();
+}
+function choosePreset(name: PresetName): void {
+  preset = name;
+  replaceCar([presets[name], LIGHTS_OFF, { audio: { masterVolume: volume } }], 0);
+}
+/** Fits or removes parts. Keeps the tuning and the speed, but the car comes back repaired. */
+function refit(): void {
+  replaceCar(car.config, car.speed);
+  hud.say('Refitted and repaired');
 }
 
 /** Browsers allow sound after the first click or key press, so that is when the engine starts. */
@@ -116,12 +199,20 @@ const actions: Readonly<Record<Action, () => void>> = {
   telemetry: () => (telemetry.page = telemetry.page === 0 ? 1 : 0),
   telemetryNext: () => (telemetry.page += 1),
   telemetryPrevious: () => (telemetry.page -= 1),
+  night: () => switchNight(!night),
   menu: () => openMenu(),
 };
+function switchNight(on: boolean): void {
+  setNight(on);
+  skids.brightness = on ? 0.06 : 1;
+  // Nobody wants to start the night in the dark.
+  if (on && car.state.getState().lights.headlights === 'off') car.send('headlights.low');
+}
+const isCommand = (action: Action | CarCommand): action is CarCommand => action.includes('.');
 const controls = new Controls({
   keys: window,
   gamepads: () => navigator.getGamepads(),
-  onAction: (action) => actions[action](),
+  onAction: (action) => (isCommand(action) ? car.send(action) : actions[action]()),
   onStep: (step) => menu.step(step),
   onDevice: (device) => {
     document.body.dataset['device'] = device;
@@ -147,6 +238,14 @@ const menu = new Menu(
       volume = value;
       car.configure({ audio: { masterVolume: value } });
     },
+    get night() {
+      return night;
+    },
+    set night(on: boolean) {
+      switchNight(on);
+    },
+    extras,
+    refit,
     rig,
     hud,
     reset,
@@ -238,6 +337,7 @@ Object.assign(window, {
       return car;
     },
     choosePreset,
+    setNight: switchNight,
     menu,
     openMenu,
     hud,

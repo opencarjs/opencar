@@ -1,11 +1,13 @@
 import {
   type Car,
   type CarConfigInput,
+  type CarPart,
   defaultCarConfig,
   type EngineModelId,
   engineModels,
   type PresetName,
   presets,
+  type WheelIndex,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
 import { BINDINGS } from './controls.js';
@@ -27,13 +29,17 @@ const PAINTS = {
 } as const;
 
 export interface Game {
-  readonly car: Car;
+  readonly car: Car<readonly CarPart[]>;
   readonly preset: PresetName;
   choosePreset(name: PresetName): void;
   /** 0 to 1. */
   volume: number;
   readonly rig: CameraRig;
   readonly hud: Hud;
+  night: boolean;
+  /** What is fitted to the car. Call `refit` after changing it. */
+  readonly extras: { wing: boolean; popUps: boolean };
+  refit(): void;
   reset(): void;
   repair(): void;
 }
@@ -120,6 +126,15 @@ export function createTabs(game: Game): readonly Tab[] {
       set: (paint) => game.car.configure({ visuals: { paint: paint as `#${string}` } }),
     },
     { kind: 'action', label: 'Repair the car', run: () => game.repair() },
+    ...(['wing', 'popUps'] as const).map((name): ToggleRow => ({
+      kind: 'toggle',
+      label: name === 'wing' ? 'Active rear wing' : 'Pop-up headlights',
+      get: () => game.extras[name],
+      set: (on) => {
+        game.extras[name] = on;
+        game.refit();
+      },
+    })),
     { kind: 'action', label: 'Back to the start', run: () => game.reset() },
   ];
 
@@ -128,6 +143,20 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       name: 'Tuning',
       rows: [
+        range(
+          'Air temperature',
+          [-20, 50],
+          (c) => c.simulation.ambientTemperature,
+          (ambientTemperature) => ({ simulation: { ambientTemperature } }),
+          fixed(0, ' °C'),
+        ),
+        range(
+          'Tarmac temperature',
+          [-20, 70],
+          (c) => c.simulation.roadTemperature,
+          (roadTemperature) => ({ simulation: { roadTemperature } }),
+          fixed(0, ' °C'),
+        ),
         range(
           'Front grip',
           [0.2, 2],
@@ -196,6 +225,94 @@ export function createTabs(game: Game): readonly Tab[] {
           (v) => ({ softBody: { creaseDepth: v } }),
           fixed(1, ' cm', 100),
         ),
+      ],
+    },
+    {
+      name: 'Lights',
+      rows: [
+        { kind: 'toggle', label: 'Night', get: () => game.night, set: (on) => (game.night = on) },
+        {
+          kind: 'choice',
+          label: 'Headlights',
+          options: [
+            { value: 'off', label: 'Off' },
+            { value: 'low', label: 'Low beam' },
+            { value: 'high', label: 'High beam' },
+          ],
+          get: () => game.car.state.getState().lights.headlights,
+          set: (to) => void game.car.send(`headlights.${to as 'off' | 'low' | 'high'}`),
+        },
+        {
+          kind: 'choice',
+          label: 'Indicators',
+          options: [
+            { value: 'off', label: 'Off' },
+            { value: 'left', label: 'Left' },
+            { value: 'right', label: 'Right' },
+            { value: 'hazard', label: 'Hazard' },
+          ],
+          get: () => game.car.state.getState().lights.indicators,
+          set: (to) => void game.car.send(`indicators.${to as 'off' | 'left' | 'right' | 'hazard'}`),
+        },
+        ...(['frontFog', 'rearFog', 'rainLight'] as const).map((name): ToggleRow => ({
+          kind: 'toggle',
+          label: { frontFog: 'Front fog lamps', rearFog: 'Rear fog lamp', rainLight: 'Rain light' }[name],
+          get: () => game.car.state.getState().lights[name] === 'on',
+          set: (on) => void game.car.send(`${name}.${on ? 'on' : 'off'}`),
+        })),
+        toggle(
+          'Daytime running lights',
+          (c) => c.lights.daytimeRunningLights,
+          (daytimeRunningLights) => ({ lights: { daytimeRunningLights } }),
+        ),
+        toggle(
+          'Light on the road',
+          (c) => c.lights.beams.enabled,
+          (enabled) => ({ lights: { beams: { enabled } } }),
+        ),
+      ],
+    },
+    {
+      name: 'Damage',
+      rows: [
+        toggle(
+          'Flat spots',
+          (c) => c.tireDamage.flatSpots,
+          (flatSpots) => ({ tireDamage: { flatSpots } }),
+        ),
+        toggle(
+          'Tires can burst',
+          (c) => c.tireDamage.blowouts,
+          (blowouts) => ({ tireDamage: { blowouts } }),
+        ),
+        range(
+          'Tire damage rate',
+          [0, 10],
+          (c) => c.tireDamage.rate,
+          (rate) => ({ tireDamage: { rate } }),
+          (v) => `${v.toFixed(1)} x`,
+        ),
+        { kind: 'action', label: 'New tires', run: () => game.car.repairTires() },
+        { kind: 'action', label: 'Repair everything', run: () => game.repair() },
+        ...(['Front left', 'Front right', 'Rear left', 'Rear right'] as const).map((name, i): Row => ({
+          kind: 'action',
+          label: `Burst the ${name.toLowerCase()} tire`,
+          run: () => game.car.blowTire(i as WheelIndex),
+        })),
+        ...(
+          [
+            ['Break the rear wing', 'wing'],
+            ['Break the left headlight', 'popUpLeft'],
+            ['Break the right headlight', 'popUpRight'],
+          ] as const
+        ).map(([label, part]): Row => ({
+          kind: 'action',
+          label,
+          // Only parts that are fitted can break.
+          run: () => {
+            if (part in game.car.state.getState().parts) game.car.send(`${part}.break`);
+          },
+        })),
       ],
     },
     {

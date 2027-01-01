@@ -12,12 +12,52 @@ export type * from './config/index.js';
 export { presets, type PresetName } from './config/presets.js';
 export { engineModels, type EngineModelId } from './audio/engineModels.js';
 export { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
-export { CarSimulation, type CarInput, type Pose } from './physics/CarSimulation.js';
-export type { CarEventListener, CarEventMap, CarEventName, CollisionEvent } from './physics/events.js';
+export {
+  CarSimulation,
+  type CarInput,
+  type CarTemperatures,
+  type Headlamp,
+  type Pose,
+} from './physics/CarSimulation.js';
+export type {
+  CarCommand,
+  CarState,
+  LampName,
+  Lamps,
+  LightSwitch,
+  LightSwitches,
+  TireCondition,
+} from './state/carState.js';
+export type {
+  AnyCarEventListener,
+  BlowoutCause,
+  CarEvent,
+  CarEventListener,
+  CarEventMap,
+  CarEventName,
+  CollisionEvent,
+  LightsEvent,
+  WheelIndex,
+} from './state/events.js';
+export { createMachine, type EventOf, type Machine, type StateOf } from './state/machine.js';
+export { createStore, type Listener, type ReadonlyStore, type Store, type SubscribeOptions } from './state/store.js';
 export type { Drivetrain } from './physics/Drivetrain.js';
 export type { SoftBody } from './physics/SoftBody.js';
 export type { Tire } from './physics/Tire.js';
 export type { AxleName, Wheel } from './physics/Wheel.js';
+export { activeAero, type ActiveAeroOptions } from './parts/activeAero.js';
+export {
+  type Breakage,
+  type CarPart,
+  definePart,
+  type PartCommand,
+  type PartContext,
+  type PartInstance,
+  type PartStates,
+  type PartView,
+} from './parts/part.js';
+export { type PopUpLightOptions, popUpLights, type PopUpModel } from './parts/popUpLights.js';
+export type { LampMeshes } from './view/lamps.js';
 export { CarView, type CarModel } from './view/CarView.js';
 export { FlatWorld, RayHit, type VehicleWorld } from './world/VehicleWorld.js';
 export { MeshWorld, type MeshWorldOptions } from './world/MeshWorld.js';

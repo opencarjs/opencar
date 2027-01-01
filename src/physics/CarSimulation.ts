@@ -1,9 +1,21 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
+import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
+import type { CarCommand, CarState } from '../state/carState.js';
+import type {
+  AnyCarEventListener,
+  BlowoutCause,
+  CarEventListener,
+  CarEventName,
+  CollisionEvent,
+  WheelIndex,
+} from '../state/events.js';
+import { EventSpine } from '../state/EventSpine.js';
+import type { ReadonlyStore } from '../state/store.js';
 import type { VehicleWorld } from '../world/VehicleWorld.js';
 import { Drivetrain } from './Drivetrain.js';
-import { type CarEventListener, type CarEventName, Emitter } from './events.js';
+import { Lights } from './Lights.js';
 import { clamp, clamp01, DEG, lerp, noise3, sampleCurve } from './math.js';
 import { RigidBody } from './RigidBody.js';
 import { SoftBody } from './SoftBody.js';
@@ -32,6 +44,19 @@ export interface Pose {
   readonly speed?: number;
 }
 
+export interface CarTemperatures {
+  readonly air: number;
+  /** Ground under each wheel. */
+  readonly road: readonly number[];
+  readonly tires: readonly number[];
+  readonly brakes: readonly number[];
+}
+
+export interface Headlamp {
+  level: number;
+  height?: number;
+}
+
 /** Steepest ground a wheel can stand on, as the cosine against the car's up axis. */
 const MIN_GROUND_COSINE = 0.25;
 
@@ -58,15 +83,25 @@ export class CarSimulation {
   tractionLimit = 1;
   /** Sum of front self-aligning torque in N*m, for force feedback. */
   steeringTorque = 0;
+  /** Brake pedal as the brakes see it, 0..1, after the pedals were swapped for reversing. */
+  brakePedal = 0;
+  /** Left and right headlamp: how much of its light gets out, 0..1, and its height if it is not in the nose. */
+  readonly headlamps: readonly [Headlamp, Headlamp] = [{ level: 1 }, { level: 1 }];
+  /** What was added to the car, with this car's own instance of each. */
+  readonly parts: readonly { readonly definition: CarPart; readonly instance: PartInstance }[];
   /** True while the pedals are swapped because the car is reversing. */
   reversing = false;
 
-  private readonly events = new Emitter();
+  private readonly events = new EventSpine();
+  private readonly lights = new Lights(this.events);
+  /** Switches, lamps, gear, engine and tire conditions. Read it or subscribe to parts of it. */
+  readonly state: ReadonlyStore<CarState> = this.events.store;
   private readonly centerOfMass = new Vector3();
   private readonly previousPosition = new Vector3();
   private readonly previousQuaternion = new Quaternion();
   private sprungRatio = 1;
   private accumulator = 0;
+  private dragThrottle = 0;
   private readonly up = new Vector3();
   private readonly forward = new Vector3();
   private readonly left = new Vector3();
@@ -78,6 +113,7 @@ export class CarSimulation {
     ray: new Vector3(),
     down: new Vector3(),
     v: new Vector3(),
+    q: new Quaternion(),
   };
   private readonly corners = Array.from({ length: 4 }, () => ({
     mount: new Vector3(),
@@ -91,6 +127,8 @@ export class CarSimulation {
     vy: 0,
     lean: 0,
     lift: 0,
+    /** Hardest hit so far while the load stays high, as a share of what bursts the tire. */
+    hit: 0,
     fx: 0,
     fy: 0,
     power: 0,
@@ -99,21 +137,92 @@ export class CarSimulation {
   constructor(
     public config: CarConfig,
     public world: VehicleWorld,
+    parts: readonly CarPart[] = [],
   ) {
-    this.wheels = [0, 1, 2, 3].map((i) => new Wheel(i, config));
+    this.wheels = ([0, 1, 2, 3] as const).map((i) => new Wheel(i, config));
     this.drivetrain = new Drivetrain(config, this.events);
+    if (config.visuals.headlights) this.send('headlights.low');
+    for (const { name, machine, breakage } of parts) {
+      if (breakage && !machine?.events.includes('break'))
+        throw new Error(`The part "${name}" has a breakage, but no machine that knows the event "break"`);
+      if (machine) this.events.addPart(name, machine);
+    }
+    this.parts = [];
     this.configure(config);
     this.reset();
+    this.parts = parts.map((definition) => ({ definition, instance: this.createPart(definition) }));
+    this.events.store.settle();
+  }
+
+  private createPart(part: CarPart): PartInstance {
+    const { events } = this,
+      offset = new Vector3(),
+      push = new Vector3();
+    return (
+      part.create?.({
+        simulation: this,
+        get state() {
+          return events.state.parts[part.name]!;
+        },
+        send: (event) => events.send(`${part.name}.${event}`),
+        applyForce: (force, point) => {
+          const { body } = this;
+          body.addForceAt(
+            push.copy(force).applyQuaternion(body.quaternion),
+            offset.copy(point).applyQuaternion(body.quaternion).add(this.origin),
+          );
+        },
+      }) ?? {}
+    );
+  }
+
+  /** Breaks the parts that a hit reached. */
+  private breakParts({ point, speed }: CollisionEvent): void {
+    const at = this.tmp.a
+      .copy(point)
+      .sub(this.carOrigin(this.tmp.b))
+      .applyQuaternion(this.tmp.q.copy(this.body.quaternion).invert());
+    const hit = this.parts.filter(({ definition: { breakage: b } }) => {
+      if (!b || speed < b.speed) return false;
+      return at.distanceTo(this.tmp.c.set(...breakagePoint(b, this.config))) <= b.radius;
+    });
+    this.sendToParts(hit, 'break');
+  }
+
+  /** Reaches every part, even if a listener throws on the way. */
+  private sendToParts(parts: CarSimulation['parts'], event: string): void {
+    const errors: unknown[] = [];
+    for (const { definition: d } of parts)
+      try {
+        if (d.machine) this.events.send(`${d.name}.${event}`);
+      } catch (error) {
+        errors.push(error);
+      }
+    if (errors.length > 0) throw errors[0];
   }
 
   on<K extends CarEventName>(name: K, listener: CarEventListener<K>): () => void {
     return this.events.on(name, listener);
+  }
+  /** Hears every event, in order. */
+  onAny(listener: AnyCarEventListener): () => void {
+    return this.events.onAny(listener);
+  }
+  /** Works a light switch or a part, such as `'indicators.left'` or `'wing.break'`. Returns whether that changed anything. */
+  send(command: CarCommand | `${string}.${string}`): boolean {
+    return this.events.send(command);
+  }
+  /** Bursts a tire. Does nothing if it has burst already. */
+  blowTire(wheel: WheelIndex, cause: BlowoutCause = 'command'): void {
+    if (this.events.state.tires[wheel] !== 'blown') this.events.emit('blowout', { wheel, cause });
   }
 
   /** Applies a new configuration without disturbing the car's motion. */
   configure(config: CarConfig): void {
     // Keep the chassis where it is even if its centre of mass moves.
     const origin = this.carOrigin(new Vector3());
+    if (config.visuals.headlights !== this.config.visuals.headlights)
+      this.send(config.visuals.headlights ? 'headlights.low' : 'headlights.off');
     this.config = config;
     const { chassis: c, tires } = config;
     const unsprung = 2 * (tires.front.mass + tires.rear.mass);
@@ -163,18 +272,54 @@ export class CarSimulation {
     this.forwardSpeed = pose.speed ?? 0;
     this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
+    this.dragThrottle = 0;
     this.reversing = false;
     this.repair();
+    this.updateState(0, 0);
     this.previousPosition.copy(ground);
     this.previousQuaternion.copy(body.quaternion);
     this.position.copy(ground);
     this.quaternion.copy(body.quaternion);
   }
 
+  /** Fits new tires, on the given wheels or on all of them. Works while driving. */
+  repairTires(...wheels: readonly WheelIndex[]): void {
+    const errors: unknown[] = [];
+    for (const w of this.wheels) {
+      if (wheels.length > 0 && !wheels.includes(w.index)) continue;
+      w.tire.repair();
+      try {
+        this.events.emit('tireRepair', { wheel: w.index });
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0) throw errors[0];
+  }
+
+  /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
+  get temperatures(): CarTemperatures {
+    const each = (read: (w: Wheel) => number): readonly number[] => this.wheels.map(read);
+    return {
+      air: this.config.simulation.ambientTemperature,
+      road: each((w) => w.surface.temperature ?? this.config.simulation.roadTemperature),
+      tires: each((w) => w.tire.temperature),
+      brakes: each((w) => w.brakeTemperature),
+    };
+  }
+
+  /** Straightens the body and fits new tires. */
   repair(): void {
     this.softBody?.repair();
-    for (const w of this.wheels) w.damage.set(0, 0, 0);
-    this.events.emit('repair', {});
+    for (const w of this.wheels) {
+      w.damage.set(0, 0, 0);
+      w.tire.repair();
+    }
+    try {
+      this.events.emit('repair', {});
+    } finally {
+      this.sendToParts(this.parts, 'repair');
+    }
   }
 
   /** Advances by a variable frame time using fixed steps, then interpolates the render pose. */
@@ -202,13 +347,15 @@ export class CarSimulation {
     this.forwardSpeed = body.velocity.dot(this.forward);
 
     const { gas, brake } = this.pedals();
+    this.brakePedal = brake;
+    for (const { instance } of this.parts) instance.step?.(dt);
     this.steer(dt);
     this.controlTraction(dt);
     if (config.transmission.mode === 'automatic')
       drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
-    drivetrain.update(gas, clamp01(this.input.clutch), this.tractionLimit, dt);
+    drivetrain.update(Math.max(gas, this.cancelEngineBraking(dt)), clamp01(this.input.clutch), this.tractionLimit, dt);
     this.brake(brake, dt);
-    for (const w of wheels) this.findGround(w, dt);
+    for (const w of wheels) this.findGround(w);
 
     const substeps = config.simulation.tireSubsteps,
       h = dt / substeps;
@@ -217,13 +364,19 @@ export class CarSimulation {
       drivetrain.step(wheels, h);
       for (const w of wheels) {
         const resistance = w.grounded
-          ? (w.tireConfig.rollingResistance + w.surface.rollingResistance) * w.load * w.tireConfig.radius
+          ? (w.tireConfig.rollingResistance +
+              w.surface.rollingResistance +
+              (1 - w.tire.pressure) * w.tireConfig.blowout.rollingResistance) *
+            w.load *
+            w.tireConfig.radius
           : 0;
         w.applyFriction(resistance, h);
       }
     }
     this.applyWheelForces(substeps, dt);
     this.applyBodyForces();
+    for (const w of wheels) this.wearTire(w, dt);
+    this.updateState(brake, dt);
 
     this.softBody?.step(body, this.centerOfMass, this.world, dt);
     body.integrateVelocity(dt);
@@ -232,7 +385,12 @@ export class CarSimulation {
     const event = this.softBody?.describeImpact();
     if (event) {
       this.bendSuspension();
-      this.events.emit('collision', event);
+      // Even if a listener throws.
+      try {
+        this.events.emit('collision', event);
+      } finally {
+        this.breakParts(event);
+      }
     }
   }
 
@@ -274,6 +432,25 @@ export class CarSimulation {
         (w.suspension.camber + w.suspension.camberGain * (w.compression + w.suspension.rideHeight)) * DEG +
         clamp(w.damage.x * w.side * 0.8, -0.2, 0.2);
     }
+  }
+
+  /**
+   * On ice, engine braking alone can make the driven wheels slide. Once ABS has let go of their brakes and
+   * they still slide, this opens the throttle just enough to let them roll. Returns that throttle.
+   */
+  private cancelEngineBraking(dt: number): number {
+    const dragged =
+      this.config.assists.abs &&
+      this.input.handbrake < 0.05 &&
+      this.wheels.some(
+        (w) =>
+          this.drivetrain.isDriven(w) &&
+          w.grounded &&
+          w.absRelease < 0.1 &&
+          w.tire.slipRatio < -w.tireConfig.peakSlipRatio,
+      );
+    this.dragThrottle = clamp(this.dragThrottle + (dragged ? 0.7 : -2) * dt, 0, 0.1);
+    return this.dragThrottle;
   }
 
   private controlTraction(dt: number): void {
@@ -326,7 +503,7 @@ export class CarSimulation {
   }
 
   /** Casts rays down from the hub and prepares the contact frame for the sub-steps. */
-  private findGround(w: Wheel, dt: number): void {
+  private findGround(w: Wheel): void {
     const { body, up, forward, left, tmp: t } = this,
       c = this.corners[w.index]!;
     const { radius } = w.tireConfig,
@@ -362,7 +539,6 @@ export class CarSimulation {
     }
     c.mountSpeed = body.velocityAt(c.mount, t.v).dot(up);
     c.lift = c.fx = c.fy = c.power = 0;
-    w.rotation += w.spin * dt;
     if (!w.grounded) return;
     w.surface = this.config.surfaces[w.surfaceName] ?? this.config.surfaces['asphalt']!;
     if (w.surface.roughness > 0) {
@@ -383,15 +559,14 @@ export class CarSimulation {
     const c = this.corners[w.index]!,
       tire = w.tireConfig;
     c.reach += (c.mountSpeed - c.groundSpeed) * h;
-    w.deflection = w.grounded ? Math.max(0, tire.radius - c.reach - w.compression) : 0;
+    w.rotation += w.spin * h;
+    const radius = tire.radius - w.tire.flatSpots.at(w.rotation);
+    w.deflection = w.grounded ? Math.max(0, radius - c.reach - w.compression) : 0;
     w.load = 0;
     if (w.deflection > 0) {
       const sidewall = (tire.radius - tire.rimRadius) * 0.75;
       const rim = Math.max(0, w.deflection - sidewall) * tire.verticalStiffness * 5;
-      w.load = Math.max(
-        0,
-        tire.verticalStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed),
-      );
+      w.load = Math.max(0, w.tireStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed));
     }
     w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, w.surface, h);
     w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
@@ -411,7 +586,8 @@ export class CarSimulation {
   private applyWheelForces(substeps: number, dt: number): void {
     const { body, up, tmp: t } = this,
       speed = body.velocity.length(),
-      { ambientTemperature } = this.config.simulation;
+      { ambientTemperature: air, roadTemperature } = this.config.simulation,
+      { rate } = this.config.tireDamage;
     this.steeringTorque = 0;
     for (const w of this.wheels) {
       const c = this.corners[w.index]!;
@@ -425,10 +601,62 @@ export class CarSimulation {
           .addScaledVector(c.leftward, c.fy * k);
         body.addForceAt(t.a, w.contactPoint);
       }
-      w.tire.updateCondition(c.power / substeps, w.load, speed, ambientTemperature, dt);
+      w.roadTemperature = w.surface.temperature ?? roadTemperature;
+      w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, rate, dt);
       w.updateBrakeHeat(this.config, speed, dt);
       if (w.axle === 'front') this.steeringTorque += w.tire.aligningTorque;
     }
+  }
+
+  /** Air pressure, flat spots, and everything that bursts a tire. */
+  private wearTire(w: Wheel, dt: number): void {
+    const { tire, tireConfig: c } = w,
+      { flatSpots: spots, blowout } = c,
+      { flatSpots, blowouts, rate } = this.config.tireDamage,
+      corner = this.corners[w.index]!;
+    if (this.events.state.tires[w.index] === 'blown') {
+      tire.pressure *= Math.exp(-dt / 0.12);
+      return;
+    }
+    tire.pressure = Math.min(1, tire.pressure + dt / 0.6);
+    const sliding = Math.hypot(corner.vx, corner.vy);
+    if (flatSpots && w.grounded && sliding > 1 && Math.abs(w.spin) * c.radius < sliding * 0.04) {
+      tire.flatSpots.grind(w.rotation, (rate * spots.rate * tire.slidingPower * dt) / 1e6, blowout.flatSpotDepth);
+      const { depth } = tire.flatSpots;
+      if (depth >= spots.minDepth && this.events.state.tires[w.index] === 'intact')
+        this.events.emit('flatSpot', { wheel: w.index, depth });
+    }
+    const hit = w.load / blowout.impactLoad,
+      before = corner.hit;
+    // One hit lasts several steps. Only its peak counts.
+    corner.hit = hit < 0.5 ? 0 : Math.max(before, hit);
+    if (!blowouts) return;
+    const over = tire.temperature - blowout.temperature;
+    if (over >= 0) {
+      tire.damage += rate * (0.5 + over / 40) * dt;
+      if (tire.damage >= 1) this.blowTire(w.index, 'heat');
+    }
+    if (hit >= 1 && hit > before && this.body.velocity.length() >= blowout.impactSpeed) {
+      tire.damage += rate * (hit - (before < 1 ? 0 : before));
+      if (tire.damage >= 1) this.blowTire(w.index, 'impact');
+    }
+    if (rate > 0 && (tire.wear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth)) this.blowTire(w.index, 'wear');
+  }
+
+  /** Lights the right lamps, and catches what changed without an event, such as the gear after a reset. */
+  private updateState(brake: number, dt: number): void {
+    const { drivetrain, body, events } = this;
+    events.store.setState({ gear: drivetrain.gear, engine: drivetrain.ignition ? 'running' : 'stalled' });
+    this.lights.update(
+      this.config,
+      {
+        brake,
+        steer: this.input.steer,
+        yawRate: body.angularVelocity.dot(this.up),
+        wet: this.wheels.some((w) => w.grounded && w.surfaceName === 'wet'),
+      },
+      dt,
+    );
   }
 
   private applyBodyForces(): void {

@@ -109,6 +109,8 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
       slipHeating: unit(0.5),
       coolingAtRest: nonNegative(12, 'W/K'),
       coolingPerSpeed: nonNegative(2.2, 'W/K per m/s'),
+      /** Heat that passes between tread and road. */
+      roadContact: nonNegative(10, 'W/K'),
       /** Grip multiplier against tread temperature. */
       grip: curve('degC', 'multiplier', [
         [0, 0.82],
@@ -129,6 +131,40 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
         [1, 0.6],
       ]),
     }),
+    /** How flat spots form. They only do with `tireDamage.flatSpots` on. */
+    flatSpots: object({
+      /** Depth lost per megajoule of sliding while locked. */
+      rate: nonNegative(0.008, 'm/MJ'),
+      /** Depth that counts as a flat spot in `car.state` and fires the event. */
+      minDepth: positive(0.001, 'm'),
+    }),
+    /** What bursts a tire, and how it drives then. Only `car.blowTire()` bursts one unless `tireDamage.blowouts` is on. */
+    blowout: object({
+      /** Tread temperature that harms it. It bursts after a second or two, sooner if hotter. Half a minute of donuts stays below the default. */
+      temperature: positive(260, 'degC'),
+      /** Load from a kerb or a landing that bursts it. */
+      impactLoad: positive(50_000, 'N'),
+      /** Slower than this, kerbs do no harm. */
+      impactSpeed: nonNegative(10, 'm/s'),
+      /** Flat spot depth that wears it through. So does `wear` reaching 1. */
+      flatSpotDepth: positive(0.009, 'm'),
+      /** Grip that is left, as a fraction. */
+      grip: unit(0.4),
+      /** Vertical stiffness that is left, as a fraction. */
+      stiffness: num(0.08, { min: 0.01, max: 1 }),
+      /** Added rolling resistance. */
+      rollingResistance: nonNegative(0.12),
+    }),
+  });
+
+const beam = (d: { intensity: number; range: number; angle: number; tilt: number }) =>
+  object({
+    intensity: nonNegative(d.intensity),
+    range: positive(d.range, 'm'),
+    /** Half the width of the cone. */
+    angle: num(d.angle, { min: 1, max: 89, unit: 'deg' }),
+    /** How far it points down. */
+    tilt: num(d.tilt, { min: -45, max: 89, unit: 'deg' }),
   });
 
 const brake = (d: { torque: number; radius: number; mass: number; cooling: number }) =>
@@ -165,6 +201,8 @@ const surface = object({
   roughness: num(0, { min: 0, max: 0.2, unit: 'm' }),
   /** 0 squeals like pavement, 1 crunches like gravel. */
   looseness: unit(0),
+  /** Set this where the ground does not follow `simulation.roadTemperature`. */
+  temperature: optional(num(0, { min: -100, max: 300, unit: 'degC' })),
 });
 
 export const carSchema = object({
@@ -380,6 +418,16 @@ export const carSchema = object({
     creaseFrequency: positive(4.5, '1/m'),
   }),
 
+  /** Damage that driving does to tires. All of it is off until you turn it on. Can be changed while driving. */
+  tireDamage: object({
+    /** Wheels that slide while locked grind flat spots into their tires, which then shake and thump. */
+    flatSpots: bool(false),
+    /** Tires burst from heat, hard hits and when worn through. */
+    blowouts: bool(false),
+    /** How fast tires suffer. 1 is realistic, 0 stops all damage and wear. */
+    rate: num(1, { min: 0, max: 1000 }),
+  }),
+
   /** Ground types by name. A world reports one of these names for each hit. Add your own freely. */
   surfaces: record(surface, {
     asphalt: { grip: 1, roughness: 0.0015 },
@@ -388,8 +436,8 @@ export const carSchema = object({
     dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7 },
     gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1 },
     grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55 },
-    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5 },
-    ice: { grip: 0.12, looseness: 0.05 },
+    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5, temperature: -3 },
+    ice: { grip: 0.12, looseness: 0.05, temperature: -5 },
   }),
 
   audio: object({
@@ -490,9 +538,36 @@ export const carSchema = object({
       windVolume: volume(0.4),
     }),
     impactVolume: volume(1),
+    /** The tick of the indicator relay. */
+    indicatorVolume: volume(0.5),
   }),
 
   /** Used by the built-in procedural model. */
+  lights: object({
+    /** Lit while the engine runs and the headlights are off. */
+    daytimeRunningLights: bool(true),
+    indicators: object({
+      /** Blinks per minute. */
+      rate: num(88, { min: 20, max: 300, unit: '1/min' }),
+      /** Turns them off after the car has turned this far and the steering is straight again. 0 disables it. */
+      selfCancelAngle: num(35, { min: 0, max: 360, unit: 'deg' }),
+    }),
+    rainLight: object({
+      /** Flashes per minute. */
+      rate: num(240, { min: 20, max: 600, unit: '1/min' }),
+      /** Also comes on by itself on ground named `wet`, and stays on for a few seconds after. */
+      automatic: bool(false),
+    }),
+    /** Real light on the road, from spotlights without shadows. */
+    beams: object({
+      /** Each car with beams costs three lights. Turn this off for traffic: its lamps still glow. */
+      enabled: bool(true),
+      low: beam({ intensity: 1300, range: 90, angle: 30, tilt: 2.4 }),
+      high: beam({ intensity: 2800, range: 240, angle: 20, tilt: 0.4 }),
+      fog: beam({ intensity: 110, range: 35, angle: 62, tilt: 7 }),
+    }),
+  }),
+
   visuals: object({
     paint: color('#c8281e'),
     paintMetalness: unit(0.35),
@@ -501,6 +576,7 @@ export const carSchema = object({
     glass: color('#0b1014'),
     rim: color('#b9bdc2'),
     caliper: color('#e0a11b'),
+    /** Whether the low beams start switched on. Later, use `car.send('headlights.off')` and so on. */
     headlights: bool(true),
     /** Draws contact-patch flattening and sidewall shear. */
     tireDeformation: bool(true),
@@ -516,7 +592,10 @@ export const carSchema = object({
     /** Longest frame simulated. Longer ones slow down instead of spiralling. */
     maxFrameTime: num(0.1, { min: 0.005, max: 1, unit: 's' }),
     gravity: num(9.81, { min: 0, max: 100, unit: 'm/s^2' }),
+    /** Air temperature. Cools brakes and tires. */
     ambientTemperature: num(22, { min: -100, max: 200, unit: 'degC' }),
+    /** Temperature of the road. Sun can make tarmac much hotter than the air. */
+    roadTemperature: num(30, { min: -100, max: 300, unit: 'degC' }),
   }),
 });
 

@@ -14,15 +14,15 @@ import {
 } from 'three';
 
 /** A clear sky that fades into the colour of the fog at the horizon. */
-export function createSky(horizon: string): CanvasTexture {
+export function createSky(horizon: string, zenith: string, between: string): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 4;
   canvas.height = 512;
   const c = canvas.getContext('2d')!;
   // The picture wraps around the scene, from straight up at the top to straight down at the bottom.
   const gradient = c.createLinearGradient(0, 0, 0, 512);
-  gradient.addColorStop(0, '#2f6fb4');
-  gradient.addColorStop(0.32, '#5b97cf');
+  gradient.addColorStop(0, zenith);
+  gradient.addColorStop(0.32, between);
   gradient.addColorStop(0.495, horizon);
   gradient.addColorStop(1, horizon);
   c.fillStyle = gradient;
