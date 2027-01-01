@@ -1,0 +1,266 @@
+import {
+  type Car,
+  type CarConfigInput,
+  defaultCarConfig,
+  type EngineModelId,
+  engineModels,
+  type PresetName,
+  presets,
+} from '../../src/index.js';
+import { CameraRig } from './CameraRig.js';
+import { BINDINGS } from './controls.js';
+import type { Units } from './hud/Dial.js';
+import type { Hud } from './hud/Hud.js';
+import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
+import { TELEMETRY_PAGES } from './hud/Telemetry.js';
+
+const PAINTS = {
+  '#c8281e': 'Signal red',
+  '#e0701a': 'Burnt orange',
+  '#e6b91e': 'Solar yellow',
+  '#1f7a4a': 'Racing green',
+  '#1f6fd6': 'Coastal blue',
+  '#6a3fb5': 'Ultraviolet',
+  '#f2f3ee': 'Chalk white',
+  '#8e959c': 'Silver',
+  '#22262c': 'Graphite',
+} as const;
+
+export interface Game {
+  readonly car: Car;
+  readonly preset: PresetName;
+  choosePreset(name: PresetName): void;
+  /** 0 to 1. */
+  volume: number;
+  readonly rig: CameraRig;
+  readonly hud: Hud;
+  reset(): void;
+  repair(): void;
+}
+
+function controlsTable(): HTMLElement {
+  const table = document.createElement('table');
+  table.className = 'bindings';
+  const line = (cell: 'th' | 'td', ...texts: readonly string[]): HTMLTableRowElement => {
+    const row = document.createElement('tr');
+    for (const text of texts) row.append(Object.assign(document.createElement(cell), { textContent: text }));
+    return row;
+  };
+  table.append(
+    line('th', 'Control', 'Keyboard', 'Xbox controller'),
+    ...BINDINGS.map((b) => line('td', b.name, b.keys, b.pad)),
+  );
+  return table;
+}
+
+/** Everything the menu offers. Each change goes through `car.configure`, the same call a game would use. */
+export function createTabs(game: Game): readonly Tab[] {
+  type Config = Car['config'];
+  const range = (
+    label: string,
+    [min, max]: readonly [number, number],
+    get: (c: Config) => number,
+    change: (value: number) => CarConfigInput,
+    format: (value: number) => string,
+  ): RangeRow => ({
+    kind: 'range',
+    label,
+    min,
+    max,
+    get: () => get(game.car.config),
+    set: (v) => game.car.configure(change(v)),
+    format,
+  });
+  const toggle = (label: string, get: (c: Config) => boolean, change: (on: boolean) => CarConfigInput): ToggleRow => ({
+    kind: 'toggle',
+    label,
+    get: () => get(game.car.config),
+    set: (on) => game.car.configure(change(on)),
+  });
+  const pick = (
+    label: string,
+    names: readonly string[],
+    get: () => number,
+    set: (index: number) => void,
+  ): ChoiceRow => ({
+    kind: 'choice',
+    label,
+    options: names.map((name, i) => ({ value: String(i), label: name })),
+    get: () => String(get()),
+    set: (value) => set(Number(value)),
+  });
+  const fixed =
+    (digits: number, unit = '', scale = 1) =>
+    (v: number): string =>
+      `${(v * scale).toFixed(digits)}${unit}`;
+
+  const carRows: readonly Row[] = [
+    {
+      kind: 'choice',
+      label: 'Car',
+      options: (Object.keys(presets) as PresetName[]).map((value) => {
+        const preset: CarConfigInput = presets[value];
+        return { value, label: preset.name ?? defaultCarConfig.name };
+      }),
+      get: () => game.preset,
+      set: (name) => game.choosePreset(name as PresetName),
+    },
+    {
+      kind: 'choice',
+      label: 'Engine sound',
+      options: Object.entries(engineModels).map(([value, label]) => ({ value, label })),
+      get: () => game.car.config.audio.engine.model,
+      set: (model) => game.car.configure({ audio: { engine: { model: model as EngineModelId } } }),
+    },
+    {
+      kind: 'choice',
+      label: 'Paint',
+      options: Object.entries(PAINTS).map(([value, label]) => ({ value, label, swatch: value })),
+      get: () => game.car.config.visuals.paint,
+      set: (paint) => game.car.configure({ visuals: { paint: paint as `#${string}` } }),
+    },
+    { kind: 'action', label: 'Repair the car', run: () => game.repair() },
+    { kind: 'action', label: 'Back to the start', run: () => game.reset() },
+  ];
+
+  return [
+    { name: 'Car', rows: carRows },
+    {
+      name: 'Tuning',
+      rows: [
+        range(
+          'Front grip',
+          [0.2, 2],
+          (c) => c.tires.front.lateralGrip,
+          (v) => ({ tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.04 } } }),
+          fixed(2),
+        ),
+        range(
+          'Rear grip',
+          [0.2, 2],
+          (c) => c.tires.rear.lateralGrip,
+          (v) => ({ tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.04 } } }),
+          fixed(2),
+        ),
+        range(
+          'Grip when sliding',
+          [0.4, 0.98],
+          (c) => c.tires.rear.slidingGrip,
+          (v) => ({ tires: { front: { slidingGrip: v }, rear: { slidingGrip: v } } }),
+          fixed(0, ' %', 100),
+        ),
+        range(
+          'Springs',
+          [12_000, 120_000],
+          (c) => c.suspension.front.springRate,
+          (v) => ({ suspension: { front: { springRate: v }, rear: { springRate: v } } }),
+          fixed(0, ' N/mm', 0.001),
+        ),
+        range(
+          'Ride height',
+          [-0.06, 0.2],
+          (c) => c.suspension.front.rideHeight,
+          (v) => ({ suspension: { front: { rideHeight: v }, rear: { rideHeight: v } } }),
+          (v) => `${v > 0.0005 ? '+' : ''}${(v * 100).toFixed(1)} cm`,
+        ),
+        range(
+          'Brake disc weight',
+          [0.5, 15],
+          (c) => c.brakes.front.discMass,
+          (v) => ({ brakes: { front: { discMass: v }, rear: { discMass: v } } }),
+          fixed(1, ' kg'),
+        ),
+        range(
+          'Discs glow from',
+          [50, 800],
+          (c) => c.brakes.glow.startTemperature,
+          (v) => ({ brakes: { glow: { startTemperature: v } } }),
+          fixed(0, ' °C'),
+        ),
+        toggle(
+          'Brake fade',
+          (c) => c.brakes.fade.enabled,
+          (enabled) => ({ brakes: { fade: { enabled } } }),
+        ),
+        range(
+          'Body strength',
+          [30_000, 800_000],
+          (c) => c.softBody.crushStrength,
+          (v) => ({ softBody: { crushStrength: v } }),
+          fixed(0, ' kPa', 0.001),
+        ),
+        range(
+          'Creases in dents',
+          [0, 0.15],
+          (c) => c.softBody.creaseDepth,
+          (v) => ({ softBody: { creaseDepth: v } }),
+          fixed(1, ' cm', 100),
+        ),
+      ],
+    },
+    {
+      name: 'Assists',
+      rows: [
+        toggle(
+          'Anti-lock brakes',
+          (c) => c.assists.abs,
+          (abs) => ({ assists: { abs } }),
+        ),
+        toggle(
+          'Traction control',
+          (c) => c.assists.tractionControl,
+          (tractionControl) => ({ assists: { tractionControl } }),
+        ),
+        toggle(
+          'Stability control',
+          (c) => c.assists.stabilityControl,
+          (stabilityControl) => ({ assists: { stabilityControl } }),
+        ),
+        toggle(
+          'Manual gearbox',
+          (c) => c.transmission.mode === 'manual',
+          (on) => ({ transmission: { mode: on ? 'manual' : 'automatic' } }),
+        ),
+        toggle(
+          'Manual clutch',
+          (c) => !c.transmission.autoClutch,
+          (on) => ({ transmission: { autoClutch: !on } }),
+        ),
+      ],
+    },
+    {
+      name: 'View',
+      rows: [
+        pick(
+          'Camera',
+          CameraRig.views,
+          () => game.rig.view,
+          (i) => (game.rig.view = i),
+        ),
+        pick(
+          'Telemetry',
+          TELEMETRY_PAGES,
+          () => game.hud.telemetry.page,
+          (i) => (game.hud.telemetry.page = i),
+        ),
+        {
+          kind: 'choice',
+          label: 'Speed in',
+          options: (['km/h', 'mph'] as const).map((value) => ({ value, label: value })),
+          get: () => game.hud.units,
+          set: (units) => (game.hud.units = units as Units),
+        },
+        {
+          kind: 'range',
+          label: 'Volume',
+          min: 0,
+          max: 1,
+          get: () => game.volume,
+          set: (volume) => (game.volume = volume),
+          format: fixed(0, ' %', 100),
+        },
+      ],
+    },
+    { name: 'Controls', rows: [], content: controlsTable() },
+  ];
+}

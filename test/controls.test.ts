@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 
 import { CameraRig } from '../examples/playground/CameraRig.js';
-import { type Action, Controls, type Device } from '../examples/playground/controls.js';
+import { type Action, Controls, type Device, type Step } from '../examples/playground/controls.js';
 import { Car } from '../src/Car.js';
 
 const FRAME = 1 / 60;
@@ -11,13 +11,15 @@ const FRAME = 1 / 60;
 function setup() {
   const keys = new EventTarget(),
     actions: Action[] = [],
-    devices: Device[] = [];
+    devices: Device[] = [],
+    steps: Step[] = [];
   let pads: readonly (Gamepad | null)[] = [];
   const controls = new Controls({
     keys,
     gamepads: () => pads,
     onAction: (action) => actions.push(action),
     onDevice: (device) => devices.push(device),
+    onStep: (step) => steps.push(step),
   });
   const input = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 };
   const key = (type: 'keydown' | 'keyup', code: string, more: object = {}): boolean => {
@@ -30,6 +32,7 @@ function setup() {
     input,
     actions,
     devices,
+    steps,
     /** Both return whether the browser's own reaction was prevented. */
     press: (code: string, more?: object) => key('keydown', code, more),
     release: (code: string) => key('keyup', code),
@@ -203,6 +206,74 @@ describe('Xbox controller', () => {
   });
 });
 
+describe('in the menu', () => {
+  const inMenu = () => {
+    const t = setup();
+    t.controls.inMenu = true;
+    return t;
+  };
+
+  it('turns keys into steps and keeps them from the car', () => {
+    const t = inMenu();
+    for (const code of ['ArrowDown', 'KeyW', 'ArrowRight', 'KeyA', 'Enter', 'Space', 'KeyE', 'KeyQ', 'Escape'])
+      expect(t.press(code)).toBe(true);
+    expect(t.steps).toEqual(['down', 'up', 'right', 'left', 'accept', 'accept', 'nextTab', 'previousTab', 'back']);
+    expect(t.actions).toEqual([]);
+    expect(t.run(30)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+  });
+
+  it('repeats held directions, but never a switch', () => {
+    const t = inMenu();
+    for (let i = 0; i < 3; i++) for (const code of ['ArrowRight', 'Enter']) t.press(code, { repeat: i > 0 });
+    expect(t.steps.filter((s) => s === 'right')).toHaveLength(3);
+    expect(t.steps.filter((s) => s === 'accept')).toHaveLength(1);
+  });
+
+  it('is worked with the d-pad, the left stick and the buttons', () => {
+    const t = inMenu();
+    for (const pad of [xbox({ 13: 1 }), xbox({}, [0, -1, 0, 0]), xbox({ 15: 1 }), xbox({}, [-0.9, 0.3, 0, 0])]) {
+      t.plug(pad);
+      t.run(2);
+      t.plug(xbox());
+      t.run(2);
+    }
+    expect(t.steps.splice(0)).toEqual(['down', 'up', 'right', 'left']);
+    for (const button of [0, 5, 4, 1]) {
+      t.plug(xbox({ [button]: 1 }));
+      t.run(60);
+      t.plug(xbox());
+      t.run();
+    }
+    expect(t.steps.splice(0)).toEqual(['accept', 'nextTab', 'previousTab', 'back']);
+    // One second of holding: one step, a pause, then a quick run.
+    t.plug(xbox({ 15: 1 }));
+    t.run(60);
+    expect(t.steps.length).toBeGreaterThan(6);
+    expect(t.steps.length).toBeLessThan(13);
+    expect(t.actions).toEqual([]);
+  });
+
+  it('opens with Escape or the Menu button, and the button that closes it does nothing else', () => {
+    const t = setup();
+    expect(t.press('Escape')).toBe(true);
+    t.plug(xbox());
+    t.run();
+    t.plug(xbox({ 9: 1 }));
+    t.run();
+    expect(t.actions.splice(0)).toEqual(['menu', 'menu']);
+    t.controls.inMenu = true;
+    t.plug(xbox());
+    t.run();
+    t.plug(xbox({ 1: 1 }));
+    t.run();
+    expect(t.steps).toEqual(['back']);
+    // B also shifts up, but not until it is pressed again.
+    t.controls.inMenu = false;
+    t.run(5);
+    expect(t.actions).toEqual([]);
+  });
+});
+
 describe('camera', () => {
   const settle = (rig: CameraRig, car: Car, x = 0, y = 0): void => {
     for (let i = 0; i < 120; i++) rig.update(car, { x, y }, FRAME);
@@ -215,9 +286,8 @@ describe('camera', () => {
     const camera = new PerspectiveCamera(),
       rig = new CameraRig(camera);
     const car = new Car({}, { quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 2) });
-    const views = new Set<string>();
-    for (; !views.has(rig.view); rig.next()) {
-      views.add(rig.view);
+    for (let view = 0; view < CameraRig.views.length; view++) {
+      rig.view = view;
       settle(rig, car);
       expect(gaze(camera, car).z).toBeGreaterThan(0.9);
       settle(rig, car, -1, 0);
@@ -229,7 +299,8 @@ describe('camera', () => {
       settle(rig, car);
       expect(gaze(camera, car).z).toBeGreaterThan(0.9);
     }
-    expect(views.size).toBe(4);
+    rig.view = 4;
+    expect(rig.view).toBe(0);
   });
 
   it('keeps its distance while swinging around the car', () => {

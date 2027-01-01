@@ -1,23 +1,32 @@
 import type { CarInput } from '../../src/index.js';
 
-/*
- * Keyboard and gamepad, laid out like the defaults of Forza Horizon 5.
- *
- *                 Keyboard      Xbox controller
- * Accelerate      W             RT
- * Brake, reverse  S             LT
- * Steer           A, D          left stick
- * Handbrake       Space         A
- * Shift up, down  E, Q          B, X
- * Clutch          Shift         LB
- * Look around     arrow keys    right stick
- * Switch camera   Tab           RB
- * Rewind          R             Y            resets the car here
- *
- * F repairs the car, which Forza has no key for.
- */
+/** Keyboard and gamepad, laid out like the defaults of Forza Horizon. Shown as it is in the menu. */
+export const BINDINGS: readonly { readonly name: string; readonly keys: string; readonly pad: string }[] = [
+  { name: 'Accelerate', keys: 'W', pad: 'RT' },
+  { name: 'Brake and reverse', keys: 'S', pad: 'LT' },
+  { name: 'Steer', keys: 'A D', pad: 'Left stick' },
+  { name: 'Handbrake', keys: 'Space', pad: 'A' },
+  { name: 'Look around', keys: 'Arrows', pad: 'Right stick' },
+  { name: 'Switch camera', keys: 'Tab', pad: 'RB' },
+  { name: 'Shift up and down', keys: 'E Q', pad: 'B X' },
+  { name: 'Clutch', keys: 'Shift', pad: 'LB' },
+  { name: 'Back to the start', keys: 'R', pad: 'Y' },
+  { name: 'Repair', keys: 'F', pad: 'In the menu' },
+  { name: 'Telemetry', keys: 'T', pad: 'In the menu' },
+  { name: 'Menu', keys: 'Esc', pad: 'Menu' },
+];
 
-export type Action = 'shiftUp' | 'shiftDown' | 'camera' | 'reset' | 'repair';
+export type Action =
+  | 'shiftUp'
+  | 'shiftDown'
+  | 'camera'
+  | 'reset'
+  | 'repair'
+  | 'telemetry'
+  | 'telemetryNext'
+  | 'telemetryPrevious'
+  | 'menu';
+export type Step = 'up' | 'down' | 'left' | 'right' | 'accept' | 'back' | 'nextTab' | 'previousTab';
 export type Device = 'keyboard' | 'gamepad';
 
 const KEY_ACTIONS: Readonly<Record<string, Action>> = {
@@ -26,18 +35,72 @@ const KEY_ACTIONS: Readonly<Record<string, Action>> = {
   Tab: 'camera',
   KeyR: 'reset',
   KeyF: 'repair',
+  KeyT: 'telemetry',
+  PageDown: 'telemetryNext',
+  PageUp: 'telemetryPrevious',
+  Escape: 'menu',
 };
-/** Keys the browser would otherwise scroll or move the focus with. */
-const CAPTURED = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const KEY_STEPS: Readonly<Record<string, Step>> = {
+  ArrowUp: 'up',
+  KeyW: 'up',
+  ArrowDown: 'down',
+  KeyS: 'down',
+  ArrowLeft: 'left',
+  KeyA: 'left',
+  ArrowRight: 'right',
+  KeyD: 'right',
+  Enter: 'accept',
+  Space: 'accept',
+  Escape: 'back',
+  KeyE: 'nextTab',
+  KeyQ: 'previousTab',
+};
+/** Keys the browser would otherwise scroll, move the focus or close the menu with. */
+const CAPTURED = new Set([
+  'Space',
+  'Tab',
+  'Escape',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'PageUp',
+  'PageDown',
+]);
 
 /** Button numbers of the W3C standard gamepad, which is how browsers report every Xbox One and Elite controller. */
-const PAD = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7 } as const;
+const PAD = {
+  a: 0,
+  b: 1,
+  x: 2,
+  y: 3,
+  lb: 4,
+  rb: 5,
+  lt: 6,
+  rt: 7,
+  menu: 9,
+  up: 12,
+  down: 13,
+  left: 14,
+  right: 15,
+} as const;
 const PAD_ACTIONS: readonly (readonly [button: number, action: Action])[] = [
   [PAD.b, 'shiftUp'],
   [PAD.x, 'shiftDown'],
   [PAD.rb, 'camera'],
   [PAD.y, 'reset'],
+  [PAD.menu, 'menu'],
 ];
+const PAD_STEPS: readonly (readonly [button: number, step: Step])[] = [
+  [PAD.a, 'accept'],
+  [PAD.b, 'back'],
+  [PAD.menu, 'back'],
+  [PAD.rb, 'nextTab'],
+  [PAD.lb, 'previousTab'],
+];
+/** A held direction repeats in the menu: first after a pause, then quickly. */
+const REPEAT_DELAY = 0.38,
+  REPEAT_INTERVAL = 0.07;
 
 /** Worn sticks rest a little off centre, and triggers do not always reach their ends. */
 const STEER_DEAD_ZONE = 0.12,
@@ -61,6 +124,8 @@ export interface ControlsOptions {
   readonly keys: EventTarget;
   readonly gamepads: () => readonly (Gamepad | null)[];
   readonly onAction: (action: Action) => void;
+  /** Called instead of `onAction` while `inMenu` is set. */
+  readonly onStep?: (step: Step) => void;
   /** Called when the player switches between keyboard and gamepad. */
   readonly onDevice?: (device: Device) => void;
 }
@@ -68,11 +133,15 @@ export interface ControlsOptions {
 export class Controls {
   /** Where the player looks: x to the right, y ahead. Zero looks straight ahead. */
   readonly look = { x: 0, y: 0 };
+  /** Hands keys and buttons to the menu. The car gets no input meanwhile. */
+  inMenu = false;
   private readonly held = new Set<string>();
   /** Pedals and steering as worked by keys. */
   private readonly eased = { throttle: 0, brake: 0, steer: 0 };
   private pad: { readonly index: number; pressed: readonly boolean[] } | null = null;
   private device: Device = 'keyboard';
+  private direction: Step | null = null;
+  private repeatIn = 0;
 
   constructor(private readonly options: ControlsOptions) {
     options.keys.addEventListener('keydown', (event) => this.keyDown(event as KeyboardEvent));
@@ -84,6 +153,15 @@ export class Controls {
   private keyDown(event: KeyboardEvent): void {
     // Leave browser shortcuts alone. Shift+Tab always moves the focus, to reach the menus by keyboard.
     if (event.ctrlKey || event.altKey || event.metaKey || (event.code === 'Tab' && event.shiftKey)) return;
+    if (this.inMenu) {
+      const step = KEY_STEPS[event.code];
+      if (!step) return;
+      event.preventDefault();
+      this.use('keyboard');
+      // Only directions may repeat, or holding Enter would flip a switch back and forth.
+      if (!event.repeat || ['up', 'down', 'left', 'right'].includes(step)) this.options.onStep?.(step);
+      return;
+    }
     if (belongsToMenu(event)) return;
     if (CAPTURED.has(event.code)) event.preventDefault();
     if (event.repeat) return;
@@ -101,6 +179,15 @@ export class Controls {
 
   /** Reads everything once per frame and writes the car's input. */
   update(input: CarInput, dt: number): void {
+    if (this.inMenu) {
+      this.held.clear();
+      Object.assign(this.eased, { throttle: 0, brake: 0, steer: 0 });
+      Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+      this.look.x = this.look.y = 0;
+      const pad = this.readPad();
+      if (this.inMenu) this.navigate(pad, dt);
+      return;
+    }
     const key = (...codes: readonly string[]): number => +codes.some((code) => this.held.has(code));
     const { eased } = this;
     const towards = (now: number, target: number, rate: number): number =>
@@ -142,7 +229,40 @@ export class Controls {
     // Buttons already down on a controller that just took over are not new presses.
     const before = this.pad?.index === pad.index ? this.pad.pressed : pressed;
     this.pad = { index: pad.index, pressed };
-    for (const [button, action] of PAD_ACTIONS) if (pressed[button] && !before[button]) this.options.onAction(action);
+    const isNew = ([button]: readonly [number, unknown]): boolean => !!pressed[button] && !before[button];
+    if (this.inMenu) {
+      const press = PAD_STEPS.find(isNew);
+      if (press) {
+        this.use('gamepad');
+        this.options.onStep?.(press[1]);
+      }
+    } else for (const press of PAD_ACTIONS) if (isNew(press)) this.options.onAction(press[1]);
     return pad;
+  }
+
+  /** Moves through the menu with the d-pad or the left stick. */
+  private navigate(pad: Gamepad | null, dt: number): void {
+    const down = (button: number): boolean => pad?.buttons[button]?.pressed ?? false,
+      x = pad?.axes[0] ?? 0,
+      y = pad?.axes[1] ?? 0;
+    const sideways = Math.abs(x) > Math.abs(y);
+    const direction: Step | null =
+      down(PAD.up) || (!sideways && y < -0.5)
+        ? 'up'
+        : down(PAD.down) || (!sideways && y > 0.5)
+          ? 'down'
+          : down(PAD.left) || (sideways && x < -0.5)
+            ? 'left'
+            : down(PAD.right) || (sideways && x > 0.5)
+              ? 'right'
+              : null;
+    const changed = direction !== this.direction;
+    this.direction = direction;
+    if (!direction) return;
+    this.repeatIn = changed ? REPEAT_DELAY : this.repeatIn - dt;
+    if (!changed && this.repeatIn > 0) return;
+    if (!changed) this.repeatIn = REPEAT_INTERVAL;
+    this.use('gamepad');
+    this.options.onStep?.(direction);
   }
 }

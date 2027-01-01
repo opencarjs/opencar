@@ -198,7 +198,7 @@ Hold the brake at a standstill to reverse. Turn that off with `assists.autoRever
 
 Needs [Bun](https://bun.com) 1.5 or later.
 
-The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
+The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. `Esc` opens the menu, where you can change the car while it runs. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
 
 ```sh
 bun install
