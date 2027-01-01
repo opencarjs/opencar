@@ -71,10 +71,10 @@ export class CarView extends Group {
           spinner = new Group();
         spinner.add(custom);
         hub.add(spinner);
-        built = { hub, spinner, tire: null, glowing: this.adoptDisc(model.brakeDiscs?.[i]) };
+        built = { hub, spinner, tire: null, spokes: null, glowing: this.adoptDisc(model.brakeDiscs?.[i]) };
       } else {
         built = createWheelModel(wheel, wheelMaterials);
-        this.ownedMaterials.push(...built.glowing.map((g) => g.material));
+        this.ownedMaterials.push(...built.glowing.map((g) => g.material), ...(built.spokes?.materials ?? []));
       }
       built.hub.rotation.order = 'YZX';
       this.add(built.hub);
@@ -118,12 +118,13 @@ export class CarView extends Group {
     m.reverseLight.emissiveIntensity = simulation.drivetrain.gear < 0 ? 2 : 0;
   }
 
-  private poseWheel(wheel: Wheel, { hub, spinner, tire, glowing }: WheelModel, config: CarConfig): void {
+  private poseWheel(wheel: Wheel, { hub, spinner, tire, spokes, glowing }: WheelModel, config: CarConfig): void {
     hub.position.copy(wheel.restPosition).add(wheel.damage);
     hub.position.y += wheel.compression;
     const lean = -wheel.side * wheel.camber;
     hub.rotation.set(0, wheel.steerAngle, lean);
     spinner.rotation.x = wheel.rotation;
+    spokes?.pose(wheel.rotation);
     if (tire) {
       const deform = config.visuals.tireDeformation && wheel.grounded;
       // The road pushes the contact patch sideways; the rim carries on.

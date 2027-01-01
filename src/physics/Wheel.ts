@@ -38,7 +38,7 @@ export class Wheel {
   suspensionForce = 0;
   /** Spin in rad/s, positive when rolling forwards. */
   spin = 0;
-  /** Accumulated rotation in radians. */
+  /** Accumulated rotation in radians. Keeps counting past a full turn. */
   rotation = 0;
   /** Radial tire squash in metres. */
   deflection = 0;

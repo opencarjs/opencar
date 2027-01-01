@@ -142,8 +142,8 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
   }
 }
 
-/** A ten-spoke rim. The outer face points towards +x. */
-function rimGeometry(tire: TireConfig): BufferGeometry {
+/** A ten-spoke rim: what looks the same at any angle, and the spokes. The outer face points towards +x. */
+function rimGeometry(tire: TireConfig): { readonly barrel: BufferGeometry; readonly spokes: BufferGeometry } {
   const r = tire.rimRadius + 0.004,
     half = tire.width * 0.43;
   const lathe = (points: readonly (readonly [number, number])[]): BufferGeometry =>
@@ -151,7 +151,8 @@ function rimGeometry(tire: TireConfig): BufferGeometry {
       points.map(([radius, x]) => new Vector2(radius, x)),
       48,
     ).rotateZ(-Math.PI / 2);
-  const parts: BufferGeometry[] = [
+  const spokes: BufferGeometry[] = [];
+  const barrel: BufferGeometry[] = [
     lathe([
       [r, -half],
       [r * 0.93, -half * 0.9],
@@ -187,18 +188,88 @@ function rimGeometry(tire: TireConfig): BufferGeometry {
         .rotateY(Math.PI / 2)
         .translate(half * 0.62, 0, 0)
         .rotateX((i / 5) * Math.PI * 2);
-      parts.push(g);
+      spokes.push(g);
     }
-  const merged = mergeGeometries(
-    parts.map((g) => {
-      const flat = g.index ? g.toNonIndexed() : g;
-      flat.deleteAttribute('uv');
-      flat.clearGroups();
-      return flat;
-    }),
-  );
-  if (!merged) throw new Error('Could not build the rim');
-  return merged;
+  const merge = (parts: readonly BufferGeometry[]): BufferGeometry => {
+    const merged = mergeGeometries(
+      parts.map((g) => {
+        const flat = g.index ? g.toNonIndexed() : g;
+        flat.deleteAttribute('uv');
+        flat.clearGroups();
+        return flat;
+      }),
+    );
+    if (!merged) throw new Error('Could not build the rim');
+    return merged;
+  };
+  return { barrel: merge(barrel), spokes: merge(spokes) };
+}
+
+/** What ten turning spokes look like to the eye: a disc, denser towards the hub where they are closer together. */
+function smearGeometry(tire: TireConfig): BufferGeometry {
+  const r = tire.rimRadius + 0.004,
+    x = tire.width * 0.43 * 0.62 + 0.011;
+  const geometry = new LatheGeometry(
+    [0.2, 0.35, 0.5, 0.7, 0.92].map((k) => new Vector2(r * k, x + r * k * 0.045)),
+    48,
+  ).rotateZ(-Math.PI / 2);
+  const position = geometry.getAttribute('position'),
+    colors = new Float32Array(position.count * 4).fill(1);
+  for (let i = 0; i < position.count; i++) {
+    const around = 2 * Math.PI * Math.hypot(position.getY(i), position.getZ(i));
+    colors[i * 4 + 3] = Math.min(0.9, (10 * 0.04) / around);
+  }
+  geometry.setAttribute('color', new BufferAttribute(colors, 4));
+  return geometry;
+}
+
+/**
+ * Spokes turning this far between two pictures seem to stand still or to turn backwards, because they
+ * come to lie where others were. They blur before that.
+ */
+const BLUR_FROM = 0.25,
+  BLUR_FULL = 0.55;
+
+/** Spokes that melt into a disc when the wheel spins fast. */
+export class Spokes extends Group {
+  private readonly sharp: Mesh<BufferGeometry, MeshStandardMaterial>;
+  private readonly smear: Mesh<BufferGeometry, MeshStandardMaterial>;
+  readonly materials: readonly Material[];
+  private rotationBefore: number | null = null;
+  private turn = 0;
+
+  constructor(tire: TireConfig, spokes: BufferGeometry, rim: MeshStandardMaterial) {
+    super();
+    // Each wheel blurs on its own, so it needs its own materials.
+    const own = rim.clone(),
+      faint = rim.clone();
+    own.transparent = faint.transparent = faint.vertexColors = true;
+    faint.depthWrite = false;
+    this.materials = [own, faint];
+    this.sharp = new Mesh(spokes, own);
+    this.smear = new Mesh(smearGeometry(tire), faint);
+    this.sharp.castShadow = this.sharp.receiveShadow = this.smear.receiveShadow = true;
+    this.add(this.sharp, this.smear);
+    this.pose(0);
+  }
+
+  /** How blurred the spokes are, 0 to 1. */
+  get blur(): number {
+    return smoothstep(BLUR_FROM, BLUR_FULL, this.turn);
+  }
+
+  /** Call once per picture with the wheel's rotation in radians. */
+  pose(rotation: number): void {
+    const turned = this.rotationBefore === null ? 0 : Math.abs(rotation - this.rotationBefore);
+    this.rotationBefore = rotation;
+    // Evens out pictures that come early or late.
+    this.turn += (turned - this.turn) * 0.5;
+    const { blur } = this;
+    this.sharp.material.opacity = 1 - blur;
+    this.smear.material.opacity = blur;
+    this.sharp.visible = blur < 1;
+    this.smear.visible = blur > 0;
+  }
 }
 
 function discGeometry(brake: BrakeConfig, tire: TireConfig): BufferGeometry {
@@ -228,6 +299,7 @@ export interface WheelModel {
   /** Spins. */
   readonly spinner: Group;
   readonly tire: TireMesh | null;
+  readonly spokes: Spokes | null;
   /** Materials that light up with the brake, and their cold colour. */
   readonly glowing: readonly { readonly material: GlowMaterial; readonly color: Color }[];
 }
@@ -255,18 +327,20 @@ export function createWheelModel(wheel: Wheel, materials: WheelMaterials): Wheel
     discGeometry(brake, tireConfig),
     new MeshStandardMaterial({ color: '#8b8d90', metalness: 0.9, roughness: 0.42, side: DoubleSide }),
   );
-  const rim = new Mesh(rimGeometry(tireConfig), materials.rim),
+  const geometry = rimGeometry(tireConfig),
+    rim = new Mesh(geometry.barrel, materials.rim),
+    spokes = new Spokes(tireConfig, geometry.spokes, materials.rim),
     tire = new TireMesh(tireConfig, materials.rubber);
   const r = Math.min(brake.discRadius, tireConfig.rimRadius * 0.84);
   const caliper = new Mesh(new BoxGeometry(0.075, r * 0.95, r * 0.4), materials.caliper);
   caliper.position.set(0, r * 0.12, -r * 0.82 * (wheel.axle === 'front' ? 1 : -1));
   caliper.rotation.x = wheel.axle === 'front' ? 0.15 : -0.15;
   if (side < 0) {
-    rim.rotation.y = Math.PI;
+    rim.rotation.y = spokes.rotation.y = Math.PI;
     disc.rotation.y = Math.PI;
   }
   for (const mesh of [disc, rim, tire, caliper]) mesh.castShadow = mesh.receiveShadow = true;
-  spinner.add(rim, disc);
+  spinner.add(rim, spokes, disc);
   hub.add(spinner, tire, caliper);
-  return { hub, spinner, tire, glowing: [{ material: disc.material, color: disc.material.color.clone() }] };
+  return { hub, spinner, tire, spokes, glowing: [{ material: disc.material, color: disc.material.color.clone() }] };
 }
