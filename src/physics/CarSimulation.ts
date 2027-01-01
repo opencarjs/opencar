@@ -988,8 +988,9 @@ export class CarSimulation {
       const slide = Math.atan2(this.body.velocity.dot(this.left), this.forwardSpeed);
       if (slide * this.input.steer < 0) limit = clamp(Math.abs(slide) + 0.12, limit, s.maxAngle * DEG);
     }
-    const target = -clamp(this.input.steer, -1, 1) * limit,
-      rate = s.rate * DEG * dt;
+    const push = clamp(this.input.steer, -1, 1),
+      target = -Math.sign(push) * clamp01(sampleCurve(s.curve, Math.abs(push))) * limit,
+      rate = Math.min(s.rate * DEG, Math.max(0, sampleCurve(s.response, Math.abs(this.forwardSpeed))) * limit) * dt;
     this.steerAngle += clamp(target - this.steerAngle, -rate, rate);
     const tan = Math.tan(this.steerAngle);
     for (const w of this.wheels) {
@@ -1056,7 +1057,7 @@ export class CarSimulation {
       const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
       w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease * w.brakeLinePressure * fluid + hand) * w.brakeFade;
     }
-    if (config.assists.stabilityControl && this.forwardSpeed > 5) {
+    if (config.assists.stabilityControl && this.forwardSpeed > 5 && !(this.input.handbrake > 0.1)) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
       const limit = (config.tires.front.lateralGrip * 9.81) / speed;
       const wanted = clamp(

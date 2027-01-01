@@ -156,7 +156,7 @@ export const presets = {
       rear: { width: 0.215, radius: 0.33, peakSlipAngle: 10, peakSlipRatio: 0.16, slidingGrip: 0.92 },
     },
     aero: { dragArea: 0.8 },
-    assists: { abs: false, tractionControl: false },
+    assists: { abs: false, tractionControl: false, stabilityControl: false },
     audio: { engine: { model: 'rally-five-cylinder' }, transmission: { straightCut: 0.9, whineVolume: 0.8 } },
     visuals: { paint: '#f2f3ee', rim: '#e9e6da' },
   },

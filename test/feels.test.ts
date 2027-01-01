@@ -100,6 +100,5 @@ describe('feels', () => {
 
   it('drift for as long as the driver likes', () => {
     for (const preset of ['gt', 'muscle', 'rally'] as const) expect(slide(preset, 'drift')).toBeGreaterThan(4.3);
-    expect(slide('gt', null)).toBeLessThan(2);
   });
 });

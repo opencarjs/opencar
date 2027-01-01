@@ -29,6 +29,34 @@ car.input.steer = -0.2; // -1 left .. 1 right
 car.update(dt);
 ```
 
+With a game controller, steer by the left stick and bend its curve, so that small movements do little:
+
+```ts
+const car = new Car({
+  steering: {
+    curve: [
+      [0, 0],
+      [0.5, 0.3],
+      [1, 1],
+    ], // how far the stick is pushed -> share of the lock
+    speedLimit: [
+      [0, 1],
+      [25, 0.27],
+      [50, 0.13],
+    ], // m/s -> how much lock there is
+    response: [
+      [0, 5],
+      [50, 3],
+    ], // m/s -> how often per second the wheels could turn that far
+  },
+});
+
+// Every frame:
+car.input.steer = navigator.getGamepads()[0]?.axes[0] ?? 0;
+```
+
+All three have defaults. The last two already keep the car calm at high speed.
+
 Browsers only allow sound after a click or key press:
 
 ```ts

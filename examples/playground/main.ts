@@ -149,6 +149,11 @@ scene.add(loose, leaks);
 
 let preset: CarName = 'gt';
 let feel: Feel = 'real';
+/** How much the steering holds back around the middle: 1 is not at all. */
+let gentleness = 1.7;
+const bend = (): CarConfigInput => ({
+  steering: { curve: Array.from({ length: 11 }, (_, i) => [i / 10, (i / 10) ** gentleness] as const) },
+});
 /** What the car wears instead of the built-in body. */
 let model: CarModel | null = null;
 let volume = 1;
@@ -181,7 +186,7 @@ type AnyCar = Car<readonly CarPart[]>;
 const buildCar = (config: CarConfigInput | readonly CarConfigInput[]): AnyCar =>
   // The wing and the pop-up lights are made for the built-in body.
   new Car(config, model ? { world, model } : { world, parts: buildParts() });
-let car = buildCar([presets[preset], DEMO]);
+let car = buildCar([presets[preset], DEMO, bend()]);
 scene.add(car);
 const rivals = new Rivals(car, world, circuit);
 // Phones have less power to spare.
@@ -297,7 +302,7 @@ async function choosePreset(name: CarName): Promise<void> {
 /** Everything that was chosen, on top of each other. */
 function chosen(): readonly CarConfigInput[] {
   const config = preset === 'concept' ? conceptConfig : presets[preset];
-  return [config, DEMO, feel === 'real' ? {} : feels[feel], { audio: { masterVolume: volume } }];
+  return [config, DEMO, feel === 'real' ? {} : feels[feel], bend(), { audio: { masterVolume: volume } }];
 }
 function chooseFeel(name: Feel): void {
   feel = name;
@@ -485,6 +490,13 @@ const menu = new Menu(
     choosePreset: (name) => void choosePreset(name),
     get feel() {
       return feel;
+    },
+    get gentleness() {
+      return gentleness;
+    },
+    set gentleness(value: number) {
+      gentleness = value;
+      car.configure(bend());
     },
     chooseFeel,
     paintCar,

@@ -459,17 +459,34 @@ export const carSchema = object({
      * tires let go. Only matters for force feedback.
      */
     casterTrail: num(0.02, { min: -0.2, max: 0.5, unit: 'm' }),
-    /** How fast the road wheels turn. */
+    /** How fast the road wheels turn at most. */
     rate: positive(150, 'deg/s'),
+    /**
+     * How often per second they could turn from straight ahead to the full lock available, against speed. Keeps
+     * steering calm at high speed. Raise it for input that is smooth already, such as a steering wheel.
+     */
+    response: curve('m/s', '1/s', [
+      [0, 5],
+      [15, 4],
+      [50, 3],
+    ]),
+    /**
+     * Share of the available lock against how far `input.steer` is pushed, both 0 to 1. Straight by default. For a
+     * thumb stick, bend it so that small movements do little: `[[0, 0], [0.5, 0.3], [1, 1]]`.
+     */
+    curve: curve('input', 'fraction', [
+      [0, 0],
+      [1, 1],
+    ]),
     /** 1 is perfect Ackermann geometry, 0 is parallel steer. */
     ackermann: unit(0.6),
     /** Fraction of full lock available against speed. */
     speedLimit: curve('m/s', 'fraction', [
       [0, 1],
-      [10, 0.75],
-      [25, 0.34],
-      [50, 0.17],
-      [80, 0.11],
+      [10, 0.68],
+      [25, 0.27],
+      [50, 0.13],
+      [80, 0.085],
     ]),
   }),
 
@@ -498,7 +515,7 @@ export const carSchema = object({
 
   tires: object({
     front: tire({ width: 0.235, radius: 0.33, grip: 1.12, peak: 8.5 }),
-    rear: tire({ width: 0.265, radius: 0.335, grip: 1.16, peak: 7.5 }),
+    rear: tire({ width: 0.265, radius: 0.335, grip: 1.2, peak: 7.5 }),
   }),
 
   brakes: object({
@@ -551,7 +568,7 @@ export const carSchema = object({
     dragArea: nonNegative(0.66, 'm^2'),
     /** Downforce coefficient times area at the front axle. Negative is lift. */
     downforceAreaFront: num(0.08, { min: -10, max: 50, unit: 'm^2' }),
-    downforceAreaRear: num(0.14, { min: -10, max: 50, unit: 'm^2' }),
+    downforceAreaRear: num(0.22, { min: -10, max: 50, unit: 'm^2' }),
     /** Share of the downforce that is lost once the front wheels hang free, because the gap under the car is gone. */
     groundEffect: unit(0.6),
     /** Drag coefficient times area of the flank, for a car that slides sideways. */
@@ -570,7 +587,8 @@ export const carSchema = object({
   assists: object({
     abs: bool(true),
     tractionControl: bool(true),
-    stabilityControl: bool(false),
+    /** Brakes single wheels when the car turns more or less than the steering asks for. Waits while the handbrake is on. */
+    stabilityControl: bool(true),
     /** In automatic mode, braking to a stop and holding the pedal selects reverse. */
     autoReverse: bool(true),
   }),

@@ -35,12 +35,13 @@ export const feels = {
     tires: forgiving(0.95, 10),
     steering: {
       rate: 260,
+      response: [[0, 5]],
       speedLimit: [
         [0, 1],
-        [10, 0.85],
-        [25, 0.48],
-        [50, 0.26],
-        [80, 0.17],
+        [10, 0.78],
+        [25, 0.36],
+        [50, 0.18],
+        [80, 0.12],
       ],
     },
     engine: { thermal: { enabled: false } },
@@ -86,6 +87,7 @@ export const feels = {
     steering: {
       maxAngle: 55,
       rate: 320,
+      response: [[0, 7]],
       speedLimit: [
         [0, 1],
         [10, 0.6],
