@@ -1,18 +1,18 @@
 # opencar
 
-A complete car for three.js: tire, suspension, drivetrain and soft-body physics, a model, and simulated engine and gearbox sound. No assets to download, no physics engine to set up, and every property is typed config.
+A complete car for three.js: tire, suspension, drivetrain and soft-body physics, a model, and simulated engine and gearbox sound. No assets to download, no physics engine to set up, and every property is typed config. On npm it is called `opencarjs`.
 
 > **v0.1.** It works and is tested, but the API may still change between minor versions.
 
 ## Quick start
 
 ```sh
-npm install opencar three
+npm install opencarjs three
 npm install -D @types/three # for TypeScript
 ```
 
 ```ts
-import { Car } from 'opencar';
+import { Car } from 'opencarjs';
 
 const car = new Car();
 scene.add(car);
@@ -34,7 +34,7 @@ button.onclick = () => car.enableAudio(listener);
 The default car drives on an endless plane. To use your own scene, give it a world:
 
 ```ts
-import { Car, MeshWorld } from 'opencar';
+import { Car, MeshWorld } from 'opencarjs';
 
 const car = new Car({}, { world: new MeshWorld(levelGroup) });
 ```
@@ -46,7 +46,7 @@ const car = new Car({}, { world: new MeshWorld(levelGroup) });
 Pass only what you want to change. Keys, ranges and units show up in your editor.
 
 ```ts
-import { Car, presets } from 'opencar';
+import { Car, presets } from 'opencarjs';
 
 const car = new Car([
   presets.muscle,
@@ -92,11 +92,11 @@ car.configure({ suspension: { front: { springRate: 60_000 } } }); // while drivi
 ### From JSON
 
 ```json
-{ "$schema": "./node_modules/opencar/dist/schema.json", "engine": { "limiterRpm": 8200 } }
+{ "$schema": "./node_modules/opencarjs/dist/schema.json", "engine": { "limiterRpm": 8200 } }
 ```
 
 ```ts
-import { Car, parseCarConfig } from 'opencar';
+import { Car, parseCarConfig } from 'opencarjs';
 
 import json from './my-car.json';
 
@@ -129,7 +129,7 @@ audio: {
 - A six-cylinder uses roughly 15% of one desktop core and a V12 more. For traffic, turn sound on for the nearest cars only.
 - Changing the model or its parts rebuilds the engine, which blocks the main thread for 50 to 250 ms. Volumes and everything else change instantly.
 - The engine is loaded only when you call `enableAudio`.
-- If your Content-Security-Policy forbids `blob:` scripts, host `opencar/worklet.js` and pass `{ workletUrl }`. WebAssembly also needs `'wasm-unsafe-eval'`.
+- If your Content-Security-Policy forbids `blob:` scripts, host `opencarjs/worklet.js` and pass `{ workletUrl }`. WebAssembly also needs `'wasm-unsafe-eval'`.
 
 ## Your own model
 
@@ -150,7 +150,7 @@ The body bends in crashes without any preparation. Set `chassis` and `tires` siz
 Anything that can cast a ray can carry the car:
 
 ```ts
-import type { VehicleWorld } from 'opencar';
+import type { VehicleWorld } from 'opencarjs';
 
 const world: VehicleWorld = {
   raycast(origin, direction, maxDistance, hit) {
