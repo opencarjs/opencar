@@ -178,6 +178,7 @@ for (const type of ['pointerdown', 'keydown'])
   });
 
 const rig = new CameraRig(camera);
+rig.shake = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const reset = (): void => {
   car.reset({ position: new Vector3(), quaternion: new Quaternion() });
   rig.snap();

@@ -14,6 +14,12 @@ const ease = (dt: number, seconds: number): number => 1 - Math.exp(-dt / seconds
 /** The same angle, between -pi and pi. */
 const wrap = (angle: number): number => angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
 
+/** Flat spots nod the camera once per turn of the wheel, in radians. Deep ones more, but never much. */
+function jolt(car: Car): number {
+  const beats = car.simulation.wheels.map((w) => (w.grounded ? w.tire.flatSpots.beat(w.rotation) : 0));
+  return Math.min(0.006, Math.max(...beats) * 0.9) * Math.min(1, Math.abs(car.speed) / 8);
+}
+
 /**
  * The camera, with a look direction on top: push the stick left to look left, down to look
  * back. Chase views swing around the car, the others turn on the spot. Let go to look ahead.
@@ -24,6 +30,8 @@ export class CameraRig {
   private heading: number | null = null;
   /** Look angle relative to the car, positive to the left. */
   private pan = 0;
+  /** Lets flat spots shake the picture. */
+  shake = true;
   private readonly forward = new Vector3();
   private readonly target = new Vector3();
 
@@ -65,11 +73,13 @@ export class CameraRig {
         car.position.z - Math.cos(angle) * view.distance,
       );
       camera.lookAt(target.copy(car.position).setY(car.position.y + 0.85));
+      if (this.shake) camera.rotateX(jolt(car));
       return;
     }
     const { length, height } = car.config.chassis;
     camera.position.copy(car.localToWorld(target.set(0, height * view.up, length * view.forward)));
     camera.quaternion.copy(car.quaternion);
     camera.rotateY(Math.PI + this.pan);
+    if (this.shake) camera.rotateX(jolt(car));
   }
 }
