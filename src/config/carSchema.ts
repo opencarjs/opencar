@@ -424,7 +424,7 @@ export const carSchema = object({
         exhaust: optional(
           array(
             object({
-              length: num(1, { min: 0.05, max: 10, unit: 'm' }),
+              length: num(1, { min: 0.01, max: 10, unit: 'm' }),
               diameter: num(0.06, { min: 0.01, max: 1, unit: 'm' }),
               /** Wall friction: frequencies above this fade. */
               lossFrequency: num(7000, { min: 100, max: 40_000, unit: 'Hz' }),

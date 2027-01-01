@@ -121,6 +121,13 @@ describe('config', () => {
     expect(frozen(resolveCarConfig(presets.muscle))).toBe(true);
   });
 
+  it('accepts pipe sections as short as those in the built-in engines', () => {
+    // The baffle cone of the two-stroke dirt bike.
+    expect(issuesOf({ audio: { engine: { overrides: { exhaust: [{ length: 0.04, diameter: 0.052 }] } } } })).toEqual(
+      [],
+    );
+  });
+
   it('checks firing angles against the cycle of the chosen engine', () => {
     const at = (model: EngineModelId, fireAngle: number): readonly { path: string }[] =>
       issuesOf({ audio: { engine: { model, overrides: { cylinders: [{ fireAngle }] } } } });
