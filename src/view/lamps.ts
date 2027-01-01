@@ -68,6 +68,11 @@ export function glow({ material, lamps, headlamp }: LampGlass, lit: Lamps): void
     if (lit[name]) material.emissive.add(light.set(LOOKS[name].light).multiplyScalar(LOOKS[name].strength));
 }
 
+/** How fast light fades with distance. */
+const DECAY = 0.8,
+  /** Keeps beams as bright as their settings say 25 m ahead, where a decay of 1.5 was used to choose those. */
+  EVEN = 25 ** (DECAY - 1.5);
+
 /** Light on the road. */
 export class Beams extends Group {
   private readonly low: readonly [SpotLight, SpotLight] = [new SpotLight(), new SpotLight()];
@@ -76,8 +81,8 @@ export class Beams extends Group {
   constructor() {
     super();
     for (const spot of [...this.low, this.fog]) {
-      // Light falls with the square of distance, but a real lens sends more of it far away. This evens out the same way.
-      spot.decay = 1.5;
+      // Light falls with the square of distance, but a real lens sends most of it far away. This evens out the same way.
+      spot.decay = DECAY;
       this.add(spot, spot.target);
     }
     this.fog.color.set(LOOKS.frontFog.light);
@@ -90,7 +95,7 @@ export class Beams extends Group {
       spot.position.set(x, y, nose);
       spot.target.position.set(x, y - Math.tan(b.tilt * DEG) * 10, nose + 10);
       // Dark lights stay in the scene. Taking them out would make three.js recompile every material.
-      spot.intensity = b.intensity * level;
+      spot.intensity = b.intensity * level * EVEN;
       spot.distance = b.range;
       spot.angle = b.angle * DEG;
       spot.penumbra = 0.75;
