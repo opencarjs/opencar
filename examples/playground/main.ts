@@ -13,10 +13,8 @@ import {
   type MeshStandardMaterial,
   PCFShadowMap,
   PerspectiveCamera,
-  PMREMGenerator,
   Quaternion,
   Scene,
-  type Texture,
   Timer,
   Vector3,
   WebGLRenderer,
@@ -43,32 +41,36 @@ import { CameraRig } from './CameraRig.js';
 import { Circuit } from './circuit.js';
 import { conceptConfig, loadConceptCar } from './conceptCar.js';
 import { type Action, Controls, lookWithMouse } from './controls.js';
+import { Grass } from './Grass.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { LeakEffects } from './LeakEffects.js';
 import { findStart, readTrack, UnusableTrack } from './ownTrack.js';
+import { Picture, shine } from './Picture.js';
 import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
 import { type CarName, createTabs, type Feel, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
+import { Sky } from './Sky.js';
 import { TouchPad } from './TouchPad.js';
-import { createSky, createTrack } from './track.js';
+import { createTrack } from './track.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = PCFShadowMap;
 renderer.toneMapping = ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.94;
 document.body.prepend(renderer.domElement);
 
 const DAY = {
-  horizon: '#c5d8e6',
+  horizon: '#b3cadd',
   zenith: '#2f6fb4',
   between: '#5b97cf',
   cloud: '#ffffff',
-  sky: 0.9,
-  sun: 2.6,
+  sky: 0.5,
+  sun: 3.1,
   sunColor: '#fff1dc',
-  shine: 0.55,
+  shine: 0.85,
 };
 const NIGHT = {
   horizon: '#1d2b44',
@@ -93,23 +95,17 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 110 });
 scene.add(sun, sun.target);
-/** Drawn when they are first needed. */
-const skies = new Map<typeof DAY, Texture>();
-function skyOf(time: typeof DAY): Texture {
-  let picture = skies.get(time);
-  if (!picture) skies.set(time, (picture = createSky(time.horizon, time.zenith, time.between, time.cloud)));
-  return picture;
-}
+const heaven = new Sky(SUN_OFFSET);
+scene.add(heaven);
 /** Mountains take no light, so they are dimmed by hand. */
 const hazy: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
 let night = false;
 function setNight(on: boolean): void {
   night = on;
   const time = on ? NIGHT : DAY;
-  scene.background = skyOf(time);
-  // Paint and glass mirror the sky of the day. At night it only shines less.
-  scene.environment ??= new PMREMGenerator(renderer).fromEquirectangular(skyOf(DAY)).texture;
   mist.color.set(time.horizon);
+  heaven.set(on, mist.color);
+  shine.value = on ? 0.6 : 0;
   scene.environmentIntensity = time.shine;
   sky.intensity = time.sky;
   sun.intensity = time.sun;
@@ -117,6 +113,9 @@ function setNight(on: boolean): void {
   for (const mesh of hazy) mesh.material.color.set(mesh.userData['day'] as Color).multiplyScalar(on ? 0.05 : 1);
 }
 setNight(false);
+const picture = new Picture(renderer);
+// Phones have many pixels and little power.
+if (matchMedia('(pointer: coarse)').matches) picture.quality = 'plain';
 
 const camera = new PerspectiveCamera(50, 1, 0.08, 2600),
   listener = hear();
@@ -141,6 +140,8 @@ track.traverse((object) => {
   hazy.push(mesh);
 });
 const world = new MeshWorld(track, { filter: (mesh) => mesh.userData['solid'] !== false });
+const grass = new Grass(world);
+scene.add(grass);
 const skids = new SkidEffects();
 scene.add(skids);
 const loose = new LooseParts(world),
@@ -353,6 +354,7 @@ const reset = (): void => {
   rivals.reset();
   hud.laps.reset();
   rig.snap();
+  picture.cut();
 };
 let rivalsBefore = rivals.amount,
   /** Where the ground ends. Below it there is only falling. */
@@ -374,11 +376,13 @@ async function useTrack(file: File | null): Promise<void> {
       track.clear();
       track.add(own.root);
       world.rebuild();
+      grass.mow();
       start = findStart(own, world);
     } else {
       track.clear();
       track.add(ourTrack);
       world.rebuild();
+      grass.mow();
       start = { position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) };
       rivals.amount = rivalsBefore;
     }
@@ -396,6 +400,7 @@ const visitInfield = (): void => {
   car.reset({ position: new Vector3(0, 0, -30), quaternion: new Quaternion() });
   hud.laps.reset();
   rig.snap();
+  picture.cut();
 };
 const repair = (): void => {
   car.repair();
@@ -404,6 +409,7 @@ const repair = (): void => {
 const recover = (): void => {
   car.recover();
   rig.snap();
+  picture.cut();
 };
 function stunt(kind: Stunt): void {
   const turned = (x: number, y: number, angle: number): Quaternion =>
@@ -423,6 +429,7 @@ function stunt(kind: Stunt): void {
   car.simulation.body.velocity.copy(velocity);
   hud.laps.reset();
   rig.snap();
+  picture.cut();
   menu.close();
 }
 const { telemetry } = hud;
@@ -507,6 +514,7 @@ const menu = new Menu(
       volume = value;
       car.configure({ audio: { masterVolume: value } });
     },
+    picture,
     get night() {
       return night;
     },
@@ -648,8 +656,13 @@ function frame(dt: number): void {
     loose.update(passed);
     leaks.update([car, ...rivals.cars], passed);
   }
+  grass.visible = picture.quality === 'fine';
+  grass.update(camera.position, [car, ...rivals.cars], passed);
   hud.update(car, passed, rivals.cars, passed > 0 ? back : 0);
-  renderer.render(scene, camera);
+  draw(passed);
+}
+function draw(dt = 0): void {
+  picture.draw(scene, camera, [car, ...rivals.cars], dt);
 }
 function loop(time: number): void {
   timer.update(time);
@@ -658,6 +671,22 @@ function loop(time: number): void {
   const dt = Math.max(0, Math.min(0.1, timer.getDelta()));
   drive(dt);
   frame(dt);
+  keepUp(timer.getDelta());
+}
+/** Seconds that the last frames took, on average. */
+let pace = 1 / 60,
+  slow = -3;
+/** Leaves the effects out where they make driving stutter. Whoever wants them back finds them in the menu. */
+function keepUp(took: number): void {
+  // A page that was in the background says nothing about the graphics card.
+  if (picture.quality === 'plain' || slow === Infinity || took > 4) return;
+  // One hiccup is forgotten soon, but a machine that takes this long for every picture is not.
+  pace += (Math.min(took, 0.5) - pace) * 0.05;
+  slow = slow < 0 ? slow + took : pace > 1 / 38 ? slow + took : 0;
+  if (slow < 2) return;
+  slow = Infinity;
+  picture.quality = 'plain';
+  hud.say('Effects are off, so that it runs smoothly');
 }
 // For the browser console and the screenshot script.
 Object.assign(window, {
@@ -676,6 +705,9 @@ Object.assign(window, {
     circuit,
     useTrack,
     frame,
+    draw,
+    picture,
+    grass,
     camera,
     renderer,
     scene,
@@ -686,6 +718,8 @@ Object.assign(window, {
 
 // Shaders compile in the background, so the page does not freeze. If that fails, they compile as they are needed.
 try {
+  await heaven.load(renderer);
+  scene.environment = heaven.environment;
   await renderer.compileAsync(scene, camera);
 } catch {
   // They will take their time on the first picture instead.

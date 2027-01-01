@@ -2,6 +2,8 @@
 
 The example in `examples/newyork/city` is a changed copy of [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, under the MIT licence in that folder. It is not part of the npm package.
 
+The playground's sky is [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) by Greg Zaal and Jarod Guest from Poly Haven, in the public domain (CC0). It is not part of the npm package either.
+
 ## firing-order
 
 The engine sound is [firing-order](https://github.com/Meenic/firing-order) by Meenic and contributors, compiled to WebAssembly. It is included in `dist/audio/worklet.generated.js`.

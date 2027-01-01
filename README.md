@@ -654,6 +654,8 @@ Needs [Bun](https://bun.com) 1.5 or later.
 
 The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. `Esc` opens the menu, where you can change the car. A parked car keeps running meanwhile, a moving one freezes. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
 
+Its looks are yours to copy, too: [`Picture.ts`](examples/playground/Picture.ts) adds ambient occlusion, reflections on the road, glow and motion blur to any three.js scene, [`Sky.ts`](examples/playground/Sky.ts) draws a photographed sky from 142 KB, and [`Grass.ts`](examples/playground/Grass.ts) grows grass wherever a `VehicleWorld` has some. On slow machines the demo turns them off by itself. They are not part of the package.
+
 ```sh
 bun install
 bun run dev        # playground
