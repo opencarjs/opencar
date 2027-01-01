@@ -184,28 +184,40 @@ export class Telemetry {
     this.surroundings(car);
   }
 
-  /** Engine, coolant and gearbox as bars, and the brake fluid at each wheel. Pink has lost some of its effect to heat. */
+  /** Engine, coolant and gearbox as bars, and the brake fluid at each wheel. Pink no longer works as it should. */
   private fluids(car: Car): void {
     const { c } = this,
       { engine, coolant, transmission, brakeLines } = car.temperatures,
+      { fluids } = car,
+      { leaks, engineCondition } = car.state.getState(),
       { heat } = car.simulation.drivetrain,
       { radiator } = car.config.engine.thermal;
     const rows = [
-      ['Engine', engine, 105, 160, false],
-      ['Coolant', coolant, 90, 125, heat.torque < 1 && coolant > radiator.fullyOpen],
-      ['Gearbox', transmission, 85, 160, heat.efficiency < 1 && transmission > 100],
+      ['Engine', engine, 105, 160, engineCondition !== 'healthy', 'oil', 'engineOil'],
+      ['Coolant', coolant, 90, 125, heat.torque < 1 && coolant > radiator.fullyOpen, '', 'coolant'],
+      ['Gearbox', transmission, 85, 160, heat.efficiency < 1 && transmission > 100, '', 'transmissionFluid'],
     ] as const;
-    rows.forEach(([name, value, good, hot, fading], i) => {
+    const level = (fluid: keyof typeof fluids, name: string, x: number, y: number): void =>
+      this.text(
+        `${leaks[fluid] ? 'Leaking, ' : ''}${Math.ceil(fluids[fluid] * 100)} % ${name}`,
+        x,
+        y,
+        14,
+        leaks[fluid] ? PINK : DIM,
+      );
+    rows.forEach(([name, value, good, hot, fading, filling, fluid], i) => {
       const y = 14 + i * 46,
         width = 176;
       this.text(name, 20, y + 12, 14, DIM);
       this.text(`${value.toFixed(0)}°`, 20, y + 38, 28, fading ? PINK : '#fff');
+      level(fluid, filling, 120, y + 12);
       c.fillStyle = 'rgb(255 255 255 / 0.16)';
       c.fillRect(120, y + 18, width, 14);
       c.fillStyle = heatColor(value, 20, good, hot);
       c.fillRect(120, y + 18, width * Math.max(0, Math.min(1, value / hot)), 14);
     });
     this.text('Brake fluid', 20, 166, 14, DIM);
+    level('brakeFluid', '', 120, 166);
     car.simulation.wheels.forEach((w, i) => {
       const x = 20 + i * 74;
       this.text(`${brakeLines[i]!.toFixed(0)}°`, x, 190, 25, w.brakeLinePressure < 1 ? PINK : '#fff');

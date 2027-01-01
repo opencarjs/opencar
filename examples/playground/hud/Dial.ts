@@ -40,6 +40,10 @@ const SIGNS = {
     at: [0, -57],
     path: 'M-4.5-6C-8-1-7 3-5 5.5h10C7 3 8-1 4.5-6M-4.5 5.5v2M-1.5 5.5v2M1.5 5.5v2M4.5 5.5v2M0-5v5M0 2.2v.6',
   },
+  engine: {
+    at: [46, -20],
+    path: 'M-5-3h2l1.5-2H3L5-3h1.5v1.5H8v5H6.5L5 5h-7l-2-2h-1ZM-5-1.5h-2.5M-7.5-4v5M-1.5-5v-2M-3.5-7h4',
+  },
 } as const;
 type SignName = keyof typeof SIGNS;
 
@@ -79,7 +83,7 @@ export class Dial {
 
   /** Says in words what the symbols show. Uses the switches, because the lamps blink. */
   private describe(car: Car): void {
-    const { lights, tires } = car.state.getState();
+    const { lights, tires, leaks, engineCondition, brokenGears } = car.state.getState();
     const notes = [
       lights.headlights !== 'off' && `${lights.headlights} beam on`,
       lights.indicators !== 'off' &&
@@ -88,6 +92,9 @@ export class Dial {
       lights.rearFog === 'on' && 'rear fog lamp switched on',
       lights.rainLight === 'on' && 'rain light on',
       tires.includes('blown') ? 'a tire has burst' : tires.includes('flatSpotted') && 'a tire has a flat spot',
+      engineCondition !== 'healthy' && `engine ${engineCondition}`,
+      Object.values(leaks).includes(true) && 'a fluid is leaking',
+      brokenGears.includes(car.gear) && 'this gear is broken',
     ].filter((note) => note !== false);
     const label = ['Rev counter, gear and speed', ...notes].join(', ');
     if (this.element.getAttribute('aria-label') !== label) this.element.setAttribute('aria-label', label);
@@ -122,11 +129,12 @@ export class Dial {
     this.needle.setAttribute('transform', `rotate(${dialAngle(car.rpm, scaleEnd(limiterRpm)).toFixed(2)})`);
     this.boost.setAttribute('d', drivetrain.boost > 0.02 ? arc(-130, -130 + 260 * drivetrain.boost, 21.5) : '');
     this.gear.textContent = car.gear < 0 ? 'R' : car.gear === 0 ? 'N' : String(car.gear);
-    this.gearbox.dataset['state'] = car.rpm > limiterRpm * 0.95 ? 'red' : car.gear > 0 ? 'drive' : 'idle';
+    this.gearbox.dataset['state'] =
+      car.rpm > limiterRpm * 0.95 || drivetrain.isBroken(car.gear) ? 'red' : car.gear > 0 ? 'drive' : 'idle';
     this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
     this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
     const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
-    const { lamps, tires } = car.state.getState();
+    const { lamps, tires, leaks, engineCondition } = car.state.getState();
     const shown: Readonly<Record<SignName, boolean>> = {
       left: lamps.left,
       right: lamps.right,
@@ -136,6 +144,7 @@ export class Dial {
       rearFog: lamps.rearFog,
       rain: lamps.rainLight,
       tire: tires.some((t) => t !== 'intact'),
+      engine: engineCondition !== 'healthy' || Object.values(leaks).includes(true),
     };
     for (const [name, sign] of this.signs) sign.classList.toggle('on', shown[name]);
     this.element.classList.toggle('burst', tires.includes('blown'));

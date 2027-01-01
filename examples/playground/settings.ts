@@ -299,8 +299,45 @@ export function createTabs(game: Game): readonly Tab[] {
           (rate) => ({ tireDamage: { rate } }),
           (v) => `${v.toFixed(1)} x`,
         ),
+        toggle(
+          'Crashes cause leaks',
+          (c) => c.mechanicalDamage.leaks,
+          (leaks) => ({ mechanicalDamage: { leaks } }),
+        ),
+        toggle(
+          'Engine can fail',
+          (c) => c.mechanicalDamage.engine,
+          (engine) => ({ mechanicalDamage: { engine } }),
+        ),
+        toggle(
+          'Gears can break',
+          (c) => c.mechanicalDamage.gears,
+          (gears) => ({ mechanicalDamage: { gears } }),
+        ),
+        range(
+          'Leak and wear rate',
+          [0, 10],
+          (c) => c.mechanicalDamage.rate,
+          (rate) => ({ mechanicalDamage: { rate } }),
+          (v) => `${v.toFixed(1)} x`,
+        ),
         { kind: 'action', label: 'New tires', run: () => game.car.repairTires() },
+        { kind: 'action', label: 'Seal leaks and fill up', run: () => game.car.refill() },
         { kind: 'action', label: 'Repair everything', run: () => game.repair() },
+        ...(
+          [
+            ['Leak coolant', 'coolant'],
+            ['Leak engine oil', 'engineOil'],
+            ['Leak gearbox fluid', 'transmissionFluid'],
+            ['Leak brake fluid', 'brakeFluid'],
+          ] as const
+        ).map(([label, fluid]): Row => ({ kind: 'action', label, run: () => game.car.leak(fluid) })),
+        { kind: 'action', label: 'Damage the engine', run: () => game.car.damageEngine(0.35) },
+        {
+          kind: 'action',
+          label: 'Break the current gear',
+          run: () => game.car.gear !== 0 && game.car.breakGear(game.car.gear),
+        },
         ...(['Front left', 'Front right', 'Rear left', 'Rear right'] as const).map((name, i): Row => ({
           kind: 'action',
           label: `Burst the ${name.toLowerCase()} tire`,

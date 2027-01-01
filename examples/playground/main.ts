@@ -22,6 +22,7 @@ import {
   type CarConfigInput,
   type CarOptions,
   type CarPart,
+  type Fluid,
   MeshWorld,
   popUpLights,
   type PresetName,
@@ -105,6 +106,7 @@ const DEMO: CarConfigInput = {
   visuals: { headlights: false },
   // Off in the library, but worth seeing here.
   tireDamage: { flatSpots: true, blowouts: true },
+  mechanicalDamage: { leaks: true, engine: true, gears: true },
 };
 /** What is fitted to the car, chosen in the menu. */
 const extras = { wing: true, popUps: true };
@@ -122,6 +124,12 @@ const PART_NAMES: Readonly<Record<string, string>> = {
   popUpLeft: 'Left headlight',
   popUpRight: 'Right headlight',
 };
+const FLUID_NAMES: Readonly<Record<Fluid, string>> = {
+  coolant: 'Coolant',
+  engineOil: 'Engine oil',
+  transmissionFluid: 'Gearbox fluid',
+  brakeFluid: 'Brake fluid',
+};
 function listen(): void {
   const current = car;
   current.on('blowout', ({ wheel }) => {
@@ -131,6 +139,12 @@ function listen(): void {
   current.on('part', ({ part, to }) => {
     if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
   });
+  current.on('leak', ({ fluid }) => hud.say(`${FLUID_NAMES[fluid]} is leaking`));
+  current.on('refill', () => hud.say('Leaks sealed and filled up'));
+  current.on('engineDamage', ({ condition }) =>
+    hud.say(condition === 'seized' ? 'Engine seized. Repair the car to go on' : 'Engine damaged'),
+  );
+  current.on('gearBreak', ({ gear }) => hud.say(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
   current.on('tireRepair', () => hud.say('New tires fitted'));
   current.on('flatSpot', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
 }
