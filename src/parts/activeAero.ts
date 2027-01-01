@@ -91,8 +91,8 @@ export function activeAero({
         view() {
           const own = object ? null : buildWing(simulation.config.chassis.width, simulation.config.visuals.trim);
           const root = new Group(),
-            // A copy, because several cars may share this definition.
-            blade = object?.clone() ?? own!.blade,
+            // A copy, because several cars may share this definition. In a group, because it may have a rotation of its own.
+            blade = object ? new Group().add(object.clone()) : own!.blade,
             [x, y, z] = pivot();
           root.add(blade);
           if (own) root.add(own.struts);

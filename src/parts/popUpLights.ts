@@ -148,7 +148,8 @@ function copyModel({ object, lamp }: PopUpModel): PopUpModel {
   copy.traverse((o) => copies.push(o));
   const found = copies[originals.indexOf(lamp)];
   if (!found) throw new Error('The lamp of a pop-up light must be part of its object');
-  return { object: copy, lamp: found as Mesh };
+  // In a group, because the model may have a rotation of its own.
+  return { object: new Group().add(copy), lamp: found as Mesh };
 }
 
 /** A wedge that lies flush in the bonnet. Turned up by `angle`, its glass faces straight ahead. */

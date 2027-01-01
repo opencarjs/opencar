@@ -171,14 +171,23 @@ export class CarSimulation {
       .copy(point)
       .sub(this.carOrigin(this.tmp.b))
       .applyQuaternion(this.tmp.q.copy(this.body.quaternion).invert());
-    for (const { definition: d } of this.parts)
-      if (
-        d.machine &&
-        d.breakage &&
-        speed >= d.breakage.speed &&
-        at.distanceTo(this.tmp.c.set(...breakagePoint(d.breakage, this.config))) <= d.breakage.radius
-      )
-        this.events.send(`${d.name}.break`);
+    const hit = this.parts.filter(({ definition: { breakage: b } }) => {
+      if (!b || speed < b.speed) return false;
+      return at.distanceTo(this.tmp.c.set(...breakagePoint(b, this.config))) <= b.radius;
+    });
+    this.sendToParts(hit, 'break');
+  }
+
+  /** Reaches every part, even if a listener throws on the way. */
+  private sendToParts(parts: CarSimulation['parts'], event: string): void {
+    const errors: unknown[] = [];
+    for (const { definition: d } of parts)
+      try {
+        if (d.machine) this.events.send(`${d.name}.${event}`);
+      } catch (error) {
+        errors.push(error);
+      }
+    if (errors.length > 0) throw errors[0];
   }
 
   on<K extends CarEventName>(name: K, listener: CarEventListener<K>): () => void {
@@ -271,7 +280,7 @@ export class CarSimulation {
     try {
       this.events.emit('repair', {});
     } finally {
-      for (const { definition: d } of this.parts) if (d.machine) this.events.send(`${d.name}.repair`);
+      this.sendToParts(this.parts, 'repair');
     }
   }
 

@@ -155,6 +155,48 @@ describe('custom parts', () => {
     expect(wing.parent).toBeNull();
   });
 
+  it('keep the rotation of your own models', () => {
+    const wing = new Group(),
+      flap = new Group(),
+      lamp = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+    wing.name = flap.name = 'mine';
+    wing.rotation.x = flap.rotation.x = 1;
+    flap.add(lamp);
+    const model = { object: flap, lamp };
+    const car = new Car({}, { parts: [activeAero({ object: wing }), ...popUpLights({ models: [model, model] })] });
+    drive(car, 1);
+    const angles: number[] = [];
+    car.traverse((o) => {
+      if (o.name === 'mine') angles.push(o.rotation.x);
+    });
+    expect(angles).toEqual([1, 1, 1]);
+  });
+
+  it('all break and mend, even if the listener of one throws', () => {
+    const wall = new Mesh(new BoxGeometry(20, 3, 1));
+    wall.position.set(0, 1.5, 12);
+    const car = new Car({}, { parts: [...popUpLights()], world: withObstacle(wall) });
+    car.reset({ speed: 16 });
+    const stop = car.on('part', ({ to }) => {
+      if (to === 'broken') throw new Error('broken listener');
+    });
+    let errors = 0;
+    for (let i = 0; i < 90 && errors === 0; i++)
+      try {
+        car.update(1 / 60);
+      } catch {
+        errors++;
+      }
+    expect(errors).toBe(1);
+    expect(car.state.getState().parts).toEqual({ popUpLeft: 'broken', popUpRight: 'broken' });
+    stop();
+    car.on('part', () => {
+      throw new Error('broken listener');
+    });
+    expect(() => car.repair()).toThrow('broken listener');
+    expect(car.state.getState().parts).toEqual({ popUpLeft: 'down', popUpRight: 'down' });
+  });
+
   it('cannot take a name that is in use', () => {
     const named = (name: string) => definePart({ name, machine: createMachine('a', { a: { b: 'a' } }) });
     expect(() => new Car({}, { parts: [named('headlights')] })).toThrow('headlights');
