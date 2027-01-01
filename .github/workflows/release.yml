@@ -48,7 +48,7 @@ jobs:
         with:
           name: release
           path: |
-            opencar-*.tgz
+            opencarjs-*.tgz
             notes.md
           if-no-files-found: error
 
@@ -73,12 +73,12 @@ jobs:
       - name: Publish to npm
         run: |
           version="${GITHUB_REF_NAME#v}"
-          if npm view "opencar@$version" version >/dev/null 2>&1; then
-            echo "opencar@$version is on npm already, so only the GitHub release is left to do."
+          if npm view "opencarjs@$version" version >/dev/null 2>&1; then
+            echo "opencarjs@$version is on npm already, so only the GitHub release is left to do."
           else
-            npm publish "./opencar-$version.tgz" --access public --ignore-scripts
+            npm publish "./opencarjs-$version.tgz" --access public --ignore-scripts
           fi
       - name: Create the GitHub release
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md ./opencar-*.tgz
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md ./opencarjs-*.tgz
         env:
           GH_TOKEN: ${{ github.token }}

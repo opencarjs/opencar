@@ -89,7 +89,7 @@ export const parseCarConfig = (json: unknown): CarConfig => resolveUnknown([json
 /** Identity helper that type-checks a partial config while keeping it reusable. */
 export const defineCarConfig = <const T extends CarConfigInput>(config: T): T => config;
 
-/** JSON Schema for config files. Also published as `opencar/schema.json`. */
+/** JSON Schema for config files. Also published as `opencarjs/schema.json`. */
 export function carConfigJsonSchema(): Record<string, unknown> {
   const schema = toJsonSchema(carSchema) as { properties: Record<string, unknown> };
   return {

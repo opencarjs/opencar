@@ -10,7 +10,7 @@ import { NEEDS_BYTES, type SoundMessage, type SoundState } from './protocol.js';
 export interface CarAudioOptions {
   /**
    * Where to load the worklet from. By default it comes from a `blob:` URL, which a strict
-   * Content-Security-Policy may forbid. In that case host `opencar/worklet.js` yourself.
+   * Content-Security-Policy may forbid. In that case host `opencarjs/worklet.js` yourself.
    */
   readonly workletUrl?: string;
   /** Varies combustion between cars with the same engine. */

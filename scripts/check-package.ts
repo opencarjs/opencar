@@ -5,18 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const root = Bun.fileURLToPath(new URL('..', import.meta.url));
-const { devDependencies } = (await Bun.file(join(root, 'package.json')).json()) as {
+const { name, devDependencies } = (await Bun.file(join(root, 'package.json')).json()) as {
+  name: string;
   devDependencies: Record<string, string>;
 };
 const project = mkdtempSync(join(tmpdir(), 'opencar-consumer-'));
 try {
-  await Bun.$`bun pm pack --filename ${join(project, 'opencar.tgz')} --ignore-scripts --quiet`.cwd(root);
+  await Bun.$`bun pm pack --filename ${join(project, 'package.tgz')} --ignore-scripts --quiet`.cwd(root);
   await Bun.write(
     join(project, 'package.json'),
     JSON.stringify({
       private: true,
       type: 'module',
-      dependencies: { opencar: 'file:./opencar.tgz', three: devDependencies['three'] },
+      dependencies: { [name]: 'file:./package.tgz', three: devDependencies['three'] },
       devDependencies: { '@types/three': devDependencies['@types/three'], typescript: devDependencies['typescript'] },
     }),
   );
@@ -38,8 +39,8 @@ try {
   await Bun.write(
     join(project, 'index.ts'),
     `import { Group, Mesh, PlaneGeometry } from 'three';
-import { Car, MeshWorld, parseCarConfig, presets } from 'opencar';
-import schema from 'opencar/schema.json' with { type: 'json' };
+import { Car, MeshWorld, parseCarConfig, presets } from '${name}';
+import schema from '${name}/schema.json' with { type: 'json' };
 
 const ground = new Group().add(new Mesh(new PlaneGeometry(500, 500).rotateX(-Math.PI / 2)));
 const car = new Car([presets.rally, { audio: { engine: { overrides: { exhaust: [{ length: 1.2 }] } } } }], { world: new MeshWorld(ground) });
@@ -52,7 +53,7 @@ if (parseCarConfig({}).name !== schema.properties.name.default) throw new Error(
   await Bun.$`bun install --silent`.cwd(project);
   await Bun.$`bunx --no-install tsc`.cwd(project);
   await Bun.$`bun index.ts`.cwd(project);
-  await Bun.$`node --input-type=module -e ${"await import('opencar')"}`.cwd(project);
+  await Bun.$`node --input-type=module -e ${`await import('${name}')`}`.cwd(project);
   console.log('The package installs, type-checks and runs.');
 } finally {
   rmSync(project, { recursive: true, force: true });
