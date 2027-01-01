@@ -1,12 +1,12 @@
 import type { CarCommand, CarInput } from '../../src/index.js';
 
-/** Keyboard and gamepad, laid out like the defaults of Forza Horizon. Shown as it is in the menu. */
+/** Keyboard and gamepad, close to the defaults of Forza Horizon. Shown as it is in the menu. */
 export const BINDINGS: readonly { readonly name: string; readonly keys: string; readonly pad: string }[] = [
-  { name: 'Accelerate', keys: 'W', pad: 'RT' },
-  { name: 'Brake and reverse', keys: 'S', pad: 'LT' },
-  { name: 'Steer', keys: 'A D', pad: 'Left stick' },
+  { name: 'Accelerate', keys: 'W ↑', pad: 'RT' },
+  { name: 'Brake and reverse', keys: 'S ↓', pad: 'LT' },
+  { name: 'Steer', keys: 'A D ← →', pad: 'Left stick' },
   { name: 'Handbrake', keys: 'Space', pad: 'A' },
-  { name: 'Look around', keys: 'Arrows', pad: 'Right stick' },
+  { name: 'Look around', keys: 'Drag, or number pad', pad: 'Right stick' },
   { name: 'Switch camera', keys: 'Tab', pad: 'RB' },
   { name: 'Shift up and down', keys: 'E Q', pad: 'B X' },
   { name: 'Clutch', keys: 'Shift', pad: 'LB' },
@@ -19,7 +19,7 @@ export const BINDINGS: readonly { readonly name: string; readonly keys: string; 
   { name: 'Rewind, while held', keys: 'R', pad: 'Y' },
   { name: 'Back to the start', keys: 'Backspace', pad: 'In the menu' },
   { name: 'Back onto the wheels', keys: 'U', pad: 'In the menu' },
-  { name: 'Repair', keys: 'F', pad: 'In the menu' },
+  { name: 'Repair', keys: 'F', pad: 'View' },
   { name: 'Telemetry', keys: 'T', pad: 'In the menu' },
   { name: 'Telemetry page', keys: 'Page Up, Page Down', pad: 'In the menu' },
   { name: 'Menu', keys: 'Esc', pad: 'Menu' },
@@ -98,6 +98,7 @@ const PAD = {
   rb: 5,
   lt: 6,
   rt: 7,
+  view: 8,
   menu: 9,
   up: 12,
   down: 13,
@@ -109,6 +110,7 @@ const PAD_ACTIONS: readonly (readonly [button: number, action: Action | CarComma
   [PAD.x, 'shiftDown'],
   [PAD.rb, 'camera'],
   [PAD.menu, 'menu'],
+  [PAD.view, 'repair'],
   [PAD.up, 'headlights.next'],
   [PAD.left, 'indicators.left'],
   [PAD.right, 'indicators.right'],
@@ -161,7 +163,7 @@ export class Controls {
   inMenu = false;
   /** Whether the player wants to go back in time. */
   rewinding = false;
-  /** What fingers do on the screen. Written by `TouchPad`. */
+  /** What fingers, or the mouse, do on the screen. Written by `TouchPad` and `lookWithMouse`. */
   readonly touch = { throttle: 0, brake: 0, steer: 0, handbrake: 0, rewind: 0, look: { x: 0, y: 0 } };
   private readonly held = new Set<string>();
   /** Pedals and steering as worked by keys. */
@@ -223,9 +225,13 @@ export class Controls {
     const towards = (now: number, target: number, rate: number): number =>
       now + Math.max(-rate * dt, Math.min(rate * dt, target - now));
     // Keys are on or off, so ease them like a foot and a hand would.
-    eased.throttle = towards(eased.throttle, Math.max(key('KeyW'), touch.throttle), 6);
-    eased.brake = towards(eased.brake, Math.max(key('KeyS'), touch.brake), 7);
-    eased.steer = towards(eased.steer, touch.steer || key('KeyD') - key('KeyA'), touch.steer ? 9 : 4.5);
+    eased.throttle = towards(eased.throttle, Math.max(key('KeyW', 'ArrowUp'), touch.throttle), 6);
+    eased.brake = towards(eased.brake, Math.max(key('KeyS', 'ArrowDown'), touch.brake), 7);
+    eased.steer = towards(
+      eased.steer,
+      touch.steer || key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'),
+      touch.steer ? 9 : 4.5,
+    );
 
     const pad = this.readPad();
     const axis = (i: number): number => pad?.axes[i] ?? 0,
@@ -241,8 +247,8 @@ export class Controls {
 
     const tilt = Math.hypot(axis(2), axis(3)),
       reach = live(tilt, LOOK_DEAD_ZONE);
-    this.look.x = reach > 0 ? (axis(2) / tilt) * reach : touch.look.x || key('ArrowRight') - key('ArrowLeft');
-    this.look.y = reach > 0 ? (-axis(3) / tilt) * reach : touch.look.y || key('ArrowUp') - key('ArrowDown');
+    this.look.x = reach > 0 ? (axis(2) / tilt) * reach : touch.look.x || key('Numpad6') - key('Numpad4');
+    this.look.y = reach > 0 ? (-axis(3) / tilt) * reach : touch.look.y || key('Numpad8') - key('Numpad2');
     if (pad && (stick !== 0 || reach > 0 || pad.buttons.some((b) => b.value > 0.1))) this.use('gamepad');
   }
 
@@ -296,4 +302,26 @@ export class Controls {
     this.use('gamepad');
     this.options.onStep?.(direction);
   }
+}
+
+/** Looks around while the picture is dragged with the mouse, as far as it is dragged. */
+export function lookWithMouse(picture: HTMLElement, { touch }: Controls): void {
+  let from: { readonly x: number; readonly y: number } | null = null;
+  picture.addEventListener('pointerdown', (event) => {
+    if (event.pointerType !== 'mouse') return;
+    from = { x: event.clientX, y: event.clientY };
+    picture.setPointerCapture(event.pointerId);
+  });
+  picture.addEventListener('pointermove', (event) => {
+    if (!from) return;
+    const reach = (way: number): number => Math.max(-1, Math.min(1, way / 220));
+    touch.look.x = reach(event.clientX - from.x);
+    touch.look.y = -reach(event.clientY - from.y);
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
+    picture.addEventListener(type, () => {
+      if (!from) return;
+      from = null;
+      touch.look.x = touch.look.y = 0;
+    });
 }
