@@ -45,8 +45,8 @@ const car = new Car({
       [50, 0.13],
     ], // m/s -> how much lock there is
     response: [
-      [0, 5],
-      [50, 3],
+      [0, 14],
+      [50, 11],
     ], // m/s -> how often per second the wheels could turn that far
   },
 });
@@ -55,7 +55,7 @@ const car = new Car({
 car.input.steer = navigator.getGamepads()[0]?.axes[0] ?? 0;
 ```
 
-All three have defaults. The last two already keep the car calm at high speed.
+All three have defaults. `speedLimit` keeps the car calm at high speed. Lower `response` only for input that comes in jumps, because every bit of it is felt as delay. The same goes for a camera that trails behind: let it follow within about 50 ms, or the car feels like a ship.
 
 Browsers only allow sound after a click or key press:
 

@@ -34,8 +34,6 @@ export const feels = {
     },
     tires: forgiving(0.95, 10),
     steering: {
-      rate: 260,
-      response: [[0, 5]],
       speedLimit: [
         [0, 1],
         [10, 0.78],
@@ -60,7 +58,6 @@ export const feels = {
       gravel: { digIn: 0.3 },
     },
     tires: forgiving(0.9, 9.5),
-    steering: { rate: 200 },
     softBody: { crushStrength: 300_000, wheelDamage: 0.1 },
   },
   /** No safety net beyond ABS. Everything heats up, wears out, runs empty and breaks. */
@@ -83,11 +80,11 @@ export const feels = {
       front: { lateralGrip: 1.25, slidingGrip: 0.9, peakSlipAngle: 9 },
       rear: { lateralGrip: 1.02, slidingGrip: 0.95, peakSlipAngle: 12 },
     },
+    // A bit lazier, so that a slide is easier to hold.
+    chassis: { inertiaScale: [1, 1, 1] },
     // Lock for steering into a slide always reaches as far as the slide, so turning in can stay calm.
     steering: {
       maxAngle: 55,
-      rate: 320,
-      response: [[0, 7]],
       speedLimit: [
         [0, 1],
         [10, 0.6],

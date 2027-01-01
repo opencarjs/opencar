@@ -257,8 +257,11 @@ export const carSchema = object({
     width: num(1.84, { min: 0.3, max: 6, unit: 'm' }),
     height: num(1.3, { min: 0.2, max: 6, unit: 'm' }),
     groundClearance: num(0.13, { min: 0.01, max: 2, unit: 'm' }),
-    /** Scales the inertia computed from mass and size, as pitch, yaw, roll. */
-    inertiaScale: vec3([1, 1, 1], { min: 0.05, max: 20 }),
+    /**
+     * Scales the inertia computed from mass and size, as pitch, yaw, roll. Engine and people sit near the middle, so
+     * a car turns more willingly than a box of its size.
+     */
+    inertiaScale: vec3([1, 0.85, 1], { min: 0.05, max: 20 }),
   }),
 
   engine: object({
@@ -460,15 +463,14 @@ export const carSchema = object({
      */
     casterTrail: num(0.02, { min: -0.2, max: 0.5, unit: 'm' }),
     /** How fast the road wheels turn at most. */
-    rate: positive(150, 'deg/s'),
+    rate: positive(400, 'deg/s'),
     /**
-     * How often per second they could turn from straight ahead to the full lock available, against speed. Keeps
-     * steering calm at high speed. Raise it for input that is smooth already, such as a steering wheel.
+     * How often per second they could turn from straight ahead to the full lock available, against speed. Lower
+     * values smooth input that comes in jumps, such as keys, but every bit of it is felt as delay.
      */
     response: curve('m/s', '1/s', [
-      [0, 5],
-      [15, 4],
-      [50, 3],
+      [0, 14],
+      [50, 11],
     ]),
     /**
      * Share of the available lock against how far `input.steer` is pushed, both 0 to 1. Straight by default. For a
@@ -514,8 +516,8 @@ export const carSchema = object({
   }),
 
   tires: object({
-    front: tire({ width: 0.235, radius: 0.33, grip: 1.12, peak: 8.5 }),
-    rear: tire({ width: 0.265, radius: 0.335, grip: 1.2, peak: 7.5 }),
+    front: tire({ width: 0.235, radius: 0.33, grip: 1.12, peak: 7.6 }),
+    rear: tire({ width: 0.265, radius: 0.335, grip: 1.2, peak: 6.7 }),
   }),
 
   brakes: object({
