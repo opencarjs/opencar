@@ -9,6 +9,7 @@ import {
   type HexColor,
   type PresetName,
   presets,
+  type SuspensionType,
   type WheelIndex,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
@@ -30,6 +31,15 @@ const PAINTS = {
   '#8e959c': 'Silver',
   '#22262c': 'Graphite',
 } as const;
+
+const SUSPENSIONS: readonly { value: SuspensionType; label: string }[] = [
+  { value: 'independent', label: 'Independent' },
+  { value: 'macPherson', label: 'MacPherson strut' },
+  { value: 'doubleWishbone', label: 'Double wishbone' },
+  { value: 'multiLink', label: 'Multi-link' },
+  { value: 'solidAxle', label: 'Solid axle' },
+  { value: 'leafSpring', label: 'Leaf springs' },
+];
 
 export type CarName = PresetName | 'concept';
 export type Feel = FeelName | 'real';
@@ -170,6 +180,13 @@ export function createTabs(game: Game): readonly Tab[] {
       get: () => game.feel,
       set: (name) => game.chooseFeel(name as Feel),
     },
+    ...(['front', 'rear'] as const).map((axle): Row => ({
+      kind: 'choice',
+      label: axle === 'front' ? 'Front suspension' : 'Rear suspension',
+      options: SUSPENSIONS,
+      get: () => game.car.config.suspension[axle].type,
+      set: (type) => game.car.configure({ suspension: { [axle]: { type: type as SuspensionType } } }),
+    })),
     {
       kind: 'choice',
       label: 'Engine sound',

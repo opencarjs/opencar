@@ -1,6 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
+import { unsprungMass } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
 import {
   attitudeMachine,
@@ -104,6 +105,8 @@ export interface Headlamp {
   height?: number;
 }
 
+/** Share of a beam's mass that resists turning, as if it sat at the wheels. */
+const BEAM_INERTIA = 0.25;
 const SAVE_FORMAT = 1;
 /** What `car.save()` returns. Plain data: keep it, send it, or turn it into JSON. */
 export interface CarSave {
@@ -502,9 +505,9 @@ export class CarSimulation {
   /** Applies a new configuration without disturbing the car's motion. */
   /** Works out mass, balance and inertia, which change as the tank empties. */
   private weigh(level = this.fluidSystems.levels.fuel): void {
-    const { chassis: c, tires, fuel } = this.config;
+    const { chassis: c, fuel } = this.config;
     this.weighedFuel = level;
-    const unsprung = 2 * (tires.front.mass + tires.rear.mass),
+    const unsprung = unsprungMass(this.config, 'front') + unsprungMass(this.config, 'rear'),
       // Most of a very light car cannot be fuel.
       missing = Math.min((1 - level) * fuel.capacity * fuel.density, 0.5 * (c.mass - unsprung)),
       mass = c.mass - missing;
@@ -1002,12 +1005,24 @@ export class CarSimulation {
       // A mount knocked backwards drags the wheel out of line.
       w.steerAngle =
         base -
-        w.side * w.suspension.toe * DEG +
+        w.side * (w.suspension.toe + w.suspension.bumpSteer * this.steeringTravel(w)) * DEG +
         w.side * clamp(w.damage.z * 0.9 - w.damage.x * w.side * 0.5, -0.25, 0.25);
       w.camber =
         (w.suspension.camber + w.suspension.camberGain * (w.compression + w.suspension.rideHeight)) * DEG +
         clamp(w.damage.x * w.side * 0.8, -0.2, 0.2);
+      // Joined wheels lean together, whichever of them stands on the bump.
+      if (w.joined)
+        w.camber -= Math.atan(
+          (w.compression - this.wheels[w.index ^ 1]!.compression) / (2 * Math.abs(w.restPosition.x)),
+        );
     }
+  }
+
+  /** Travel that turns a wheel. A beam going straight up turns neither of its wheels. */
+  private steeringTravel(w: Wheel): number {
+    return w.joined
+      ? (w.compression - this.wheels[w.index ^ 1]!.compression) / 2
+      : w.compression + w.suspension.rideHeight;
   }
 
   /**
@@ -1249,7 +1264,8 @@ export class CarSimulation {
       const rim = Math.max(0, w.deflection - sidewall) * tire.verticalStiffness * 5;
       w.load = Math.max(0, w.tireStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed));
     }
-    w.tire.update(w.load, c.vx, c.vy, w.spin * radius - c.vx, c.lean, flat, w.surface, h);
+    const vx = c.vx + w.twistSpeed;
+    w.tire.update(w.load, vx, c.vy + this.rocking(w), w.spin * radius - vx, c.lean, flat, w.surface, h);
     w.spin -= (w.tire.forceX * radius * h) / tire.inertia;
     if (w.surface.digIn > 0) {
       // Broadside, the tires push up a ridge. Going mostly forwards, they ride over it.
@@ -1262,19 +1278,65 @@ export class CarSimulation {
         smoothstep(6, 16, Math.abs(c.vy));
     }
 
-    const strut = w.strut(this.wheels[w.index ^ 1]!, w.hubSpeed - c.mountSpeed);
+    const opposite = this.wheels[w.index ^ 1]!;
+    if (!w.joined) {
+      this.pressHub(w, opposite, w.tire.forceY, h);
+      this.moveHub(w, this.hubForce(w) / w.unsprung, h);
+    } else if (w.side < 0) {
+      // Both tires of the axle are done. Side forces reach the body through one point in its middle.
+      const sideways = (w.tire.forceY + opposite.tire.forceY) / 2;
+      this.pressHub(opposite, w, sideways, h);
+      this.pressHub(w, opposite, sideways, h);
+      // A beam moves up and turns as one piece. Most of its mass is near the middle, where turning hardly moves it.
+      const a = this.hubForce(opposite),
+        b = this.hubForce(w),
+        { beamMass } = w.suspension;
+      const up = (a + b) / (2 * w.unsprung),
+        turn = (a - b) / (2 * w.tireConfig.mass + beamMass * BEAM_INERTIA);
+      this.moveHub(opposite, up + turn, h);
+      this.moveHub(w, up - turn, h);
+    }
+    c.pushed += w.load * c.slope;
+    c.fx += w.windUp(w.tire.forceX, h);
+    c.fy += w.tire.forceY;
+    c.power += w.tire.slidingPower;
+  }
+
+  /** How fast a tilting axle drags its tires sideways. It turns about the point that holds it, above the road. */
+  private rocking(w: Wheel): number {
+    if (!w.joined) return 0;
+    const rise = (side: Wheel): number => side.hubSpeed - this.corners[side.index]!.mountSpeed;
+    return (
+      (w.side * w.suspension.rollCenterHeight * (rise(w) - rise(this.wheels[w.index ^ 1]!))) /
+      (2 * Math.abs(w.restPosition.x))
+    );
+  }
+
+  private hubForce(w: Wheel): number {
+    return w.load * this.corners[w.index]!.tilt - w.suspensionForce;
+  }
+
+  private moveHub(w: Wheel, acceleration: number, h: number): void {
+    const c = this.corners[w.index]!;
+    w.hubSpeed += (acceleration - this.config.simulation.gravity * this.up.y) * h;
+    w.compression = clamp(w.compression + (w.hubSpeed - c.mountSpeed) * h, -1, 1);
+  }
+
+  /** What the suspension presses between a wheel and the body. */
+  private pressHub(w: Wheel, opposite: Wheel, sideways: number, h: number): void {
+    const c = this.corners[w.index]!,
+      strut = w.strut(
+        opposite,
+        w.hubSpeed - c.mountSpeed,
+        opposite.hubSpeed - this.corners[opposite.index]!.mountSpeed,
+        h,
+      );
     const halfTrack = Math.abs(w.restPosition.x);
-    const jacking = (-w.tire.forceY * w.side * w.suspension.rollCenterHeight) / halfTrack;
+    const jacking = (-sideways * w.side * w.suspension.rollCenterHeight) / halfTrack;
     // Links that slope in side view turn braking and drive into a vertical force, which holds the nose up.
     const pitching = (w.axle === 'front' ? -1 : 1) * w.tire.forceX * w.suspension.antiPitch;
     w.suspensionForce = strut + jacking + pitching;
-    w.hubSpeed += ((w.load * c.tilt - w.suspensionForce) / tire.mass - this.config.simulation.gravity * this.up.y) * h;
-    w.compression = clamp(w.compression + (w.hubSpeed - c.mountSpeed) * h, -1, 1);
     c.lift += w.suspensionForce;
-    c.pushed += w.load * c.slope;
-    c.fx += w.tire.forceX;
-    c.fy += w.tire.forceY;
-    c.power += w.tire.slidingPower;
   }
 
   private applyWheelForces(substeps: number, dt: number): void {
@@ -1435,7 +1497,7 @@ export class CarSimulation {
   }
 }
 
-/** Saves from 0.2.0 know nothing about the health of the gearbox. */
+/** Saves from 0.2.0 know nothing about the health of the gearbox, and those from 0.3.0 nothing about leaf springs. */
 function upgrade(save: CarSave): CarSave {
   // Not a save at all. Whoever reads it says so better.
   if (typeof save !== 'object' || save === null) return save;
@@ -1446,5 +1508,8 @@ function upgrade(save: CarSave): CarSave {
     car: fill(save['car'], { gearboxHit: { speed: 0, age: 0 } }),
     drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0 }),
     state: fill(save['state'], { gearboxCondition: 'healthy' }),
+    wheels: Array.isArray(save['wheels'])
+      ? save['wheels'].map((wheel: Saved) => fill(wheel, { stuck: 0, twist: 0, twistSpeed: 0 }))
+      : save['wheels'],
   } as CarSave;
 }

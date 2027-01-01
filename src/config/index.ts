@@ -1,6 +1,7 @@
 import { engineCycles } from '../audio/engineModels.js';
 import { type CarConfig, type CarConfigInput, carSchema } from './carSchema.js';
 import { type ConfigIssue, defaultOf, resolveField, toJsonSchema } from './schema.js';
+import { isJoined, withSuspensionTypes } from './suspensionTypes.js';
 
 export type * from './carSchema.js';
 export type { ConfigIssue, Curve, HexColor, Vec3 } from './schema.js';
@@ -10,6 +11,12 @@ export class CarConfigError extends Error {
   constructor(readonly issues: readonly ConfigIssue[]) {
     super(`Invalid car config:\n${issues.map((i) => `  ${i.path}: ${i.message}`).join('\n')}`);
   }
+}
+
+/** Mass of an axle that the springs do not carry: both wheels, and the beam if there is one. */
+export function unsprungMass({ tires, suspension }: CarConfig, axle: 'front' | 'rear'): number {
+  const { type, beamMass } = suspension[axle];
+  return 2 * tires[axle].mass + (isJoined(type) ? beamMass : 0);
 }
 
 function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
@@ -44,6 +51,11 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
       'must be smaller than the tire radius',
     );
     check(4 * tires[axle].mass < chassis.mass, `tires.${axle}.mass`, 'unsprung mass must be well below chassis.mass');
+    check(
+      unsprungMass(c, axle) < chassis.mass * 0.4,
+      `suspension.${axle}.beamMass`,
+      'unsprung mass must be well below chassis.mass',
+    );
   }
   check(chassis.groundClearance < chassis.height, 'chassis.groundClearance', 'must be below chassis.height');
   check(
@@ -65,7 +77,7 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
 function resolveUnknown(layers: readonly unknown[], base?: CarConfig): CarConfig {
   const issues: ConfigIssue[] = [];
   let config: unknown = base;
-  for (const layer of layers) config = resolveField(carSchema, config, layer, '', issues);
+  for (const layer of layers) config = resolveField(carSchema, config, withSuspensionTypes(layer), '', issues);
   const result = (config ?? defaultCarConfig) as CarConfig;
   if (issues.length === 0) crossCheck(result, issues);
   if (issues.length > 0) throw new CarConfigError(issues);
