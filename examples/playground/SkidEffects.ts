@@ -91,7 +91,7 @@ export class SkidEffects extends Group {
         fragmentShader: `
           varying vec4 tint;
           void main() {
-            float soft = smoothstep(0.5, 0.0, length(gl_PointCoord - 0.5));
+            float soft = 1.0 - smoothstep(0.0, 0.5, length(gl_PointCoord - 0.5));
             gl_FragColor = vec4(tint.rgb, tint.a * soft);
             #include <colorspace_fragment>
           }`,

@@ -266,6 +266,8 @@ export class Spokes extends Group {
     this.turn += (turned - this.turn) * 0.5;
     const { blur } = this;
     this.sharp.material.opacity = 1 - blur;
+    // Half-faded spokes must not hide the disc behind them.
+    this.sharp.material.depthWrite = blur === 0;
     this.smear.material.opacity = blur;
     this.sharp.visible = blur < 1;
     this.smear.visible = blur > 0;
