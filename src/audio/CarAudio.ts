@@ -94,6 +94,11 @@ export class CarAudio extends Group {
       return source;
     });
     this.unsubscribe = [
+      simulation.on('blowout', () => this.send({ type: 'blowout' })),
+      simulation.state.subscribe(
+        ({ lamps }) => lamps.left || lamps.right,
+        (on) => this.send({ type: 'tick', on }),
+      ),
       simulation.on('shift', ({ to }) => {
         if (to === 0) return;
         const pull = clamp01(Math.abs(simulation.drivetrain.engineTorque) / 200);
@@ -153,6 +158,7 @@ export class CarAudio extends Group {
         roll: road.volume * road.rollVolume,
         wind: road.volume * road.windVolume,
         impact: a.impactVolume,
+        indicator: a.indicatorVolume,
       },
     });
     const places = [
@@ -220,6 +226,12 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
       );
     }),
     load: wheels.map((w) => w.load / w.staticLoad),
+    thump: wheels.map((w) =>
+      w.grounded
+        ? Math.max(1 - w.tire.pressure, clamp01(w.tire.flatSpots.depth / 0.004)) * clamp01(w.load / w.staticLoad)
+        : 0,
+    ),
+    wheelRate: wheels.map((w) => Math.abs(w.spin) / (2 * Math.PI)),
     contact: grounded.length / 4,
     looseness: grounded.length ? grounded.reduce((sum, w) => sum + loose(w), 0) / grounded.length : 0,
   };

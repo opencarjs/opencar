@@ -25,6 +25,10 @@ export interface SoundState {
   squeal: readonly number[];
   /** Per wheel: load relative to rest. */
   load: readonly number[];
+  /** Per wheel: how hard it thumps once per turn, 0..1, from a flat spot or a burst tire. */
+  thump: readonly number[];
+  /** Per wheel: turns per second. */
+  wheelRate: readonly number[];
   /** Share of wheels on the ground, 0..1. */
   contact: number;
   /** Average looseness of the ground, 0..1. */
@@ -41,6 +45,7 @@ export interface SoundLevels {
   readonly roll: number;
   readonly wind: number;
   readonly impact: number;
+  readonly indicator: number;
 }
 
 export type SoundMessage =
@@ -54,6 +59,9 @@ export type SoundMessage =
     }
   | { readonly type: 'shift'; readonly strength: number }
   | { readonly type: 'impact'; readonly strength: number }
+  | { readonly type: 'blowout' }
+  /** The indicator relay closing or opening. */
+  | { readonly type: 'tick'; readonly on: boolean }
   | { readonly type: 'stop' };
 
 /** The audio thread's answer when a compiled module did not survive the trip. */

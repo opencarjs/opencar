@@ -1,15 +1,18 @@
 import type { Material, Mesh } from 'three';
-import { Color, Group, type Object3D } from 'three';
+import { Color, Group, type Object3D, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
+import type { PartView } from '../parts/part.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
+import type { LampName } from '../state/carState.js';
 import { isMesh } from '../three.js';
-import { type BodyMaterials, createBodyMaterials, createBodyModel } from './bodyModel.js';
+import { createBodyMaterials, createBodyModel } from './bodyModel.js';
 import { brakeGlow } from './glow.js';
+import { Beams, builtInGlass, createLampMaterials, glow, type LampGlass, type LampMeshes } from './lamps.js';
 import { SoftSkin } from './SoftSkin.js';
-import { canGlow, createWheelMaterials, createWheelModel, type WheelModel } from './wheelModel.js';
+import { canGlow, createWheelMaterials, createWheelModel, type GlowMaterial, type WheelModel } from './wheelModel.js';
 
 /** Your own artwork in place of the built-in model. */
 export interface CarModel {
@@ -25,6 +28,11 @@ export interface CarModel {
    * `emissive` colour works: Standard, Physical, Lambert, Phong or Toon.
    */
   readonly brakeDiscs?: readonly [Mesh, Mesh, Mesh, Mesh];
+  /**
+   * Meshes that light up, by lamp. One mesh may serve several, such as a tail light that is also
+   * the brake light. Needs the same kinds of material as `brakeDiscs`.
+   */
+  readonly lamps?: LampMeshes;
   /** Return false for meshes that must not bend. Everything bends by default. */
   readonly deformable?: (mesh: Mesh) => boolean;
 }
@@ -34,7 +42,9 @@ export class CarView extends Group {
   /** Bodywork. Bends with damage. */
   readonly bodywork: Object3D;
   private readonly wheelModels: readonly WheelModel[];
-  private readonly materials: BodyMaterials | null;
+  private readonly glass: LampGlass[];
+  private readonly parts: { readonly view: PartView; readonly holder: Group; readonly place: Vector3 | null }[] = [];
+  private beams: Beams | null = null;
   private readonly ownedMaterials: Material[] = [];
   /** Undoes what was done to your own model. */
   private readonly giveBack: (() => void)[] = [];
@@ -50,11 +60,14 @@ export class CarView extends Group {
     const { config } = simulation;
     if (model) {
       this.bodywork = model.body;
-      this.materials = null;
+      this.glass = this.adoptLamps(model.lamps ?? {});
     } else {
-      this.materials = createBodyMaterials(config);
-      this.ownedMaterials.push(...Object.values<Material>(this.materials));
-      this.bodywork = createBodyModel(config, this.materials);
+      const materials = createBodyMaterials(config),
+        lamps = createLampMaterials();
+      this.ownedMaterials.push(...Object.values<Material>(materials), ...Object.values(lamps));
+      this.glass = builtInGlass(lamps);
+      const replaced = new Set(simulation.parts.flatMap(({ definition }) => definition.replaces ?? []));
+      this.bodywork = createBodyModel(config, materials, lamps, replaced);
     }
     // A carrier keeps whatever transform the model's own root has.
     const carrier = new Group();
@@ -80,20 +93,47 @@ export class CarView extends Group {
       this.add(built.hub);
       return built;
     });
+    for (const { definition, instance } of simulation.parts) {
+      const view = instance.view?.();
+      if (!view) continue;
+      const holder = new Group(),
+        { breakage } = definition;
+      holder.add(view.object);
+      this.add(holder);
+      this.parts.push({ view, holder, place: breakage ? new Vector3(...breakage.position) : null });
+      if (view.lamps)
+        this.glass.push(
+          ...this.adoptLamps(view.lamps, view.headlamp === undefined ? undefined : simulation.headlamps[view.headlamp]),
+        );
+    }
     this.update();
   }
 
   /** Gives a custom disc its own materials, because each one glows by itself and wheels often share them. */
   private adoptDisc(disc: Mesh | undefined): WheelModel['glowing'] {
-    if (!disc) return [];
-    const original = disc.material;
+    return disc ? this.ownCopies(disc).map((material) => ({ material, color: material.color.clone() })) : [];
+  }
+
+  private adoptLamps(lamps: LampMeshes, headlamp?: LampGlass['headlamp']): LampGlass[] {
+    const uses = new Map<Mesh, LampName[]>();
+    for (const [name, meshes] of Object.entries(lamps) as [LampName, Mesh | readonly Mesh[]][])
+      for (const mesh of 'isMesh' in meshes ? [meshes] : meshes) uses.set(mesh, [...(uses.get(mesh) ?? []), name]);
+    const shared = headlamp && { headlamp };
+    return [...uses].flatMap(([mesh, lit]) =>
+      this.ownCopies(mesh).map((material): LampGlass => Object.assign({ material, lamps: lit }, shared)),
+    );
+  }
+
+  /** Swaps a mesh's materials for copies until this view is disposed, and returns those that can glow. */
+  private ownCopies(mesh: Mesh): GlowMaterial[] {
+    const original = mesh.material;
     const copies = (Array.isArray(original) ? original : [original]).map((material) => material.clone());
-    disc.material = Array.isArray(original) ? copies : copies[0]!;
+    mesh.material = Array.isArray(original) ? copies : copies[0]!;
     this.ownedMaterials.push(...copies);
     this.giveBack.push(() => {
-      disc.material = original;
+      mesh.material = original;
     });
-    return copies.filter(canGlow).map((material) => ({ material, color: material.color.clone() }));
+    return copies.filter(canGlow);
   }
 
   /** Call once per rendered frame, after the simulation has advanced. */
@@ -110,12 +150,20 @@ export class CarView extends Group {
     this.skin?.update(config);
     simulation.wheels.forEach((wheel, i) => this.poseWheel(wheel, this.wheelModels[i]!, config));
 
-    const m = this.materials;
-    if (!m) return;
-    const braking = simulation.reversing ? simulation.input.throttle : simulation.input.brake;
-    m.headlight.emissiveIntensity = config.visuals.headlights ? 1.1 : 0;
-    m.taillight.emissiveIntensity = (config.visuals.headlights ? 0.5 : 0) + (braking > 0.02 ? 1.8 : 0);
-    m.reverseLight.emissiveIntensity = simulation.drivetrain.gear < 0 ? 2 : 0;
+    for (const { view, holder, place } of this.parts) {
+      if (place && softBody) softBody.displacementAt(place, holder.position);
+      else holder.position.set(0, 0, 0);
+      view.update?.();
+    }
+    const { lamps } = simulation.state.getState();
+    for (const glass of this.glass) glow(glass, lamps);
+    if (!config.lights.beams.enabled) {
+      this.beams?.dispose();
+      this.beams = null;
+      return;
+    }
+    if (!this.beams) this.add((this.beams = new Beams()));
+    this.beams.update(config, lamps, simulation.headlamps);
   }
 
   private poseWheel(wheel: Wheel, { hub, spinner, tire, spokes, glowing }: WheelModel, config: CarConfig): void {
@@ -148,6 +196,8 @@ export class CarView extends Group {
   }
 
   override dispose(): void {
+    this.beams?.dispose();
+    for (const { view } of this.parts) view.dispose?.();
     // Your own model may be reused by the next view, so hand it back as it came.
     this.skin?.dispose();
     for (const undo of this.giveBack) undo();

@@ -1,5 +1,6 @@
 import type { SurfaceConfig, TireConfig } from '../config/index.js';
-import { clamp, clamp01, DEG, sampleCurve, smoothstep } from './math.js';
+import { FlatSpots } from './FlatSpots.js';
+import { clamp, clamp01, DEG, lerp, sampleCurve, smoothstep } from './math.js';
 
 /** Combined slip, in multiples of peak slip, beyond which the contact patch stops winding up. */
 const MAX_SLIP = 6;
@@ -33,6 +34,9 @@ export class Tire {
   temperature = 0;
   /** 0 is new, 1 is worn out. */
   wear = 0;
+  /** Air left, from 1 down to 0 after a blowout. */
+  pressure = 1;
+  readonly flatSpots = new FlatSpots(() => this.config.radius);
 
   constructor(private config: TireConfig) {
     this.temperature = config.thermal.initialTemperature;
@@ -59,9 +63,16 @@ export class Tire {
     this.tanPeakAngle = Math.tan(config.peakSlipAngle * DEG);
   }
 
+  /** A new tire of the same make. */
+  repair(): void {
+    this.wear = 0;
+    this.pressure = 1;
+    this.flatSpots.reset();
+  }
+
   reset(): void {
     this.release();
-    this.wear = 0;
+    this.repair();
     this.temperature = this.config.thermal.initialTemperature;
   }
 
@@ -106,6 +117,7 @@ export class Tire {
     const slidingSpeed = Math.hypot(vs, vy) * smoothstep(0.7, 1.5, s);
     const grip =
       (surface.grip *
+        lerp(c.blowout.grip, 1, this.pressure) *
         clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
         (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *
         (c.wear.rate > 0 ? sampleCurve(c.wear.grip, this.wear) : 1)) /

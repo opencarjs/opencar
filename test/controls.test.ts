@@ -5,12 +5,13 @@ import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { CameraRig } from '../examples/playground/CameraRig.js';
 import { type Action, Controls, type Device, type Step } from '../examples/playground/controls.js';
 import { Car } from '../src/Car.js';
+import type { CarCommand } from '../src/index.js';
 
 const FRAME = 1 / 60;
 
 function setup() {
   const keys = new EventTarget(),
-    actions: Action[] = [],
+    actions: (Action | CarCommand)[] = [],
     devices: Device[] = [],
     steps: Step[] = [];
   let pads: readonly (Gamepad | null)[] = [];

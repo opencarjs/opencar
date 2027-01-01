@@ -176,3 +176,46 @@ describe('car synth', () => {
     expect(describeSound(car, 1 / 60).driveLoad).toBe(0);
   });
 });
+
+describe('tires and indicators', () => {
+  const rate = 48_000;
+  /** Loudness of the road channel over a second, with nothing else to hear. */
+  const listen = (
+    prepare: (synth: CarSynth) => void,
+    change: Partial<ReturnType<typeof describeSound>> = {},
+  ): number => {
+    const synth = new CarSynth(rate),
+      state = { ...describeSound(simulate(), 1 / 60), ...change },
+      heard: number[] = [];
+    for (let i = 0; i < 75; i++) {
+      // The sound fades in first.
+      if (i === 15) prepare(synth);
+      synth.receive({ type: 'state', state });
+      const [left, right, gears, road] = Array.from({ length: 4 }, () => new Float32Array(rate / 60));
+      synth.process(left!, right!, gears!, road!);
+      if (i >= 15) heard.push(...road!);
+    }
+    return rms(Float32Array.from(heard));
+  };
+  const nothing = (): void => undefined;
+
+  it('bang when a tire bursts and tick when an indicator blinks', () => {
+    const silence = listen(nothing),
+      bang = listen((s) => s.receive({ type: 'blowout' })),
+      tick = listen((s) => s.receive({ type: 'tick', on: true }));
+    expect(bang).toBeGreaterThan(20 * tick);
+    expect(tick).toBeGreaterThan(silence + 1e-4);
+  });
+
+  it('thump with a flat spot, but only while the wheel turns', () => {
+    const car = simulate({}, { speed: 20 });
+    expect(describeSound(car, 1 / 60).thump).toEqual([0, 0, 0, 0]);
+    run(car, 0.5);
+    car.wheels[2]!.tire.flatSpots.grind(0, 0.002);
+    const { thump, wheelRate } = describeSound(car, 1 / 60);
+    expect(thump.map((t) => t > 0)).toEqual([false, false, true, false]);
+    expect(listen(nothing, { thump, wheelRate })).toBeGreaterThan(
+      5 * listen(nothing, { thump, wheelRate: [0, 0, 0, 0] }) + 1e-4,
+    );
+  });
+});

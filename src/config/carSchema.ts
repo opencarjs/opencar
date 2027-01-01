@@ -129,6 +129,42 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
         [1, 0.6],
       ]),
     }),
+    /** A locked wheel slides on one spot and grinds it flat. From then on the tire thumps. */
+    flatSpots: object({
+      /** Depth lost per megajoule of sliding while locked. 0 disables flat spots. */
+      rate: nonNegative(0.008, 'm/MJ'),
+      /** Depth that counts as a flat spot in `car.state` and fires the event. */
+      minDepth: positive(0.001, 'm'),
+    }),
+    /** A burst tire sinks onto its rim, drags, and has little grip until it is repaired. */
+    blowout: object({
+      /** Turn this off to rule out every cause but `car.blowTire()`. */
+      enabled: bool(true),
+      /** Tread temperature that bursts it. Half a minute of donuts stays below the default, a long burnout does not. */
+      temperature: positive(260, 'degC'),
+      /** Load from a kerb or a landing that bursts it. */
+      impactLoad: positive(50_000, 'N'),
+      /** Slower than this, kerbs do no harm. */
+      impactSpeed: nonNegative(10, 'm/s'),
+      /** Flat spot depth that wears it through. So does `wear` reaching 1. */
+      flatSpotDepth: positive(0.009, 'm'),
+      /** Grip that is left, as a fraction. */
+      grip: unit(0.4),
+      /** Vertical stiffness that is left, as a fraction. */
+      stiffness: num(0.08, { min: 0.01, max: 1 }),
+      /** Added rolling resistance. */
+      rollingResistance: nonNegative(0.12),
+    }),
+  });
+
+const beam = (d: { intensity: number; range: number; angle: number; tilt: number }) =>
+  object({
+    intensity: nonNegative(d.intensity),
+    range: positive(d.range, 'm'),
+    /** Half the width of the cone. */
+    angle: num(d.angle, { min: 1, max: 89, unit: 'deg' }),
+    /** How far it points down. */
+    tilt: num(d.tilt, { min: -45, max: 89, unit: 'deg' }),
   });
 
 const brake = (d: { torque: number; radius: number; mass: number; cooling: number }) =>
@@ -490,9 +526,30 @@ export const carSchema = object({
       windVolume: volume(0.4),
     }),
     impactVolume: volume(1),
+    /** The tick of the indicator relay. */
+    indicatorVolume: volume(0.5),
   }),
 
   /** Used by the built-in procedural model. */
+  lights: object({
+    /** Lit while the engine runs and the headlights are off. */
+    daytimeRunningLights: bool(true),
+    indicators: object({
+      /** Blinks per minute. */
+      rate: num(88, { min: 20, max: 300, unit: '1/min' }),
+      /** Turns them off after the car has turned this far and the steering is straight again. 0 disables it. */
+      selfCancelAngle: num(35, { min: 0, max: 360, unit: 'deg' }),
+    }),
+    /** Real light on the road, from spotlights without shadows. */
+    beams: object({
+      /** Each car with beams costs three lights. Turn this off for traffic: its lamps still glow. */
+      enabled: bool(true),
+      low: beam({ intensity: 1300, range: 90, angle: 30, tilt: 2.4 }),
+      high: beam({ intensity: 2800, range: 240, angle: 20, tilt: 0.4 }),
+      fog: beam({ intensity: 110, range: 35, angle: 62, tilt: 7 }),
+    }),
+  }),
+
   visuals: object({
     paint: color('#c8281e'),
     paintMetalness: unit(0.35),
@@ -501,6 +558,7 @@ export const carSchema = object({
     glass: color('#0b1014'),
     rim: color('#b9bdc2'),
     caliper: color('#e0a11b'),
+    /** Whether the low beams start switched on. Later, use `car.send('headlights.off')` and so on. */
     headlights: bool(true),
     /** Draws contact-patch flattening and sidewall shear. */
     tireDeformation: bool(true),

@@ -13,7 +13,9 @@ import {
 
 import type { CarConfig } from '../config/index.js';
 import { clamp, lerp } from '../physics/math.js';
+import type { LampName } from '../state/carState.js';
 import { TriangleBvh } from '../world/TriangleBvh.js';
+import type { LampMaterials } from './lamps.js';
 
 /** Keys run from the tail (-1) to the nose (+1). Heights are fractions of body height, widths of half the width. */
 type Keys = readonly (readonly [at: number, value: number])[];
@@ -338,9 +340,6 @@ export type BodyMaterials = {
   readonly paint: MeshPhysicalMaterial;
   readonly glass: MeshPhysicalMaterial;
   readonly trim: MeshStandardMaterial;
-  readonly headlight: MeshStandardMaterial;
-  readonly taillight: MeshStandardMaterial;
-  readonly reverseLight: MeshStandardMaterial;
   readonly chrome: MeshStandardMaterial;
 };
 
@@ -363,27 +362,18 @@ export function createBodyMaterials({ visuals: v }: CarConfig): BodyMaterials {
       side: DoubleSide,
     }),
     trim: new MeshStandardMaterial({ color: v.trim, roughness: 0.7, metalness: 0.1, side: DoubleSide }),
-    headlight: new MeshStandardMaterial({
-      color: '#aab4be',
-      roughness: 0.15,
-      metalness: 0.2,
-      emissive: '#fff3dc',
-      side: DoubleSide,
-    }),
-    taillight: new MeshStandardMaterial({ color: '#5a0808', roughness: 0.25, emissive: '#ff0804', side: DoubleSide }),
-    reverseLight: new MeshStandardMaterial({
-      color: '#c9c9c9',
-      roughness: 0.3,
-      emissive: '#ffffff',
-      emissiveIntensity: 0,
-      side: DoubleSide,
-    }),
     chrome: new MeshStandardMaterial({ color: '#c4c6c9', metalness: 1, roughness: 0.22, side: DoubleSide }),
   };
 }
 
 /** Builds the bodywork in the car's frame. Every part bends with the soft body. */
-export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
+export function createBodyModel(
+  config: CarConfig,
+  m: BodyMaterials,
+  lamps: LampMaterials,
+  /** Lamps that a part brings along instead. */
+  without: ReadonlySet<LampName> = new Set(),
+): Group {
   const group = new Group(),
     shape = new BodyShape(config),
     { chassis, tires } = config;
@@ -402,18 +392,29 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
   const project = new Projector([skin.paint, skin.glass, skin.trim]);
   const y = (fraction: number): number => low + tall * fraction;
   for (const side of [1, -1] as const) {
-    // Swept-back headlights and a full-width tail light.
-    add(
-      project.panel(
-        'front',
-        (u, v) => [side * W * lerp(0.42, 0.71, u), y(lerp(0.298, 0.335, v) + 0.03 * u ** 2)],
-        30,
-        8,
-        0.008,
-      ),
-      m.headlight,
-      'headlight',
-    );
+    const indicator: LampName = side > 0 ? 'left' : 'right';
+    // Swept-back headlights: a dark housing with the high beam inside, the low beam next to it, the indicator at
+    // the end and the daytime running light below. `u` runs outwards and `v` upwards.
+    const headlamp = (u: number, v: number): readonly [number, number] => [
+      side * W * lerp(0.42, 0.71, u),
+      y(lerp(0.29, 0.337, v) + 0.03 * u ** 2),
+    ];
+    const unit = (
+      name: LampName,
+      [u0, u1]: readonly [number, number],
+      [v0, v1]: readonly [number, number],
+      columns: number,
+    ): void =>
+      add(
+        project.panel('front', (u, v) => headlamp(lerp(u0, u1, u), lerp(v0, v1, v)), columns, 5, 0.011),
+        lamps[name],
+        name,
+      );
+    add(project.panel('front', headlamp, 30, 8, 0.008), m.trim, 'headlamp housing');
+    if (!without.has('highBeam')) unit('highBeam', [0.04, 0.34], [0.36, 0.92], 12);
+    if (!without.has('lowBeam')) unit('lowBeam', [0.38, 0.76], [0.36, 0.92], 14);
+    unit(indicator, [0.8, 0.97], [0.36, 0.92], 8);
+    unit('drl', [0.03, 0.97], [0.08, 0.26], 30);
     add(
       project.panel(
         'front',
@@ -426,10 +427,34 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
       'intake',
     );
     add(
-      project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009),
-      m.reverseLight,
-      'reverse light',
+      project.panel('front', (u, v) => [side * W * lerp(0.5, 0.61, u), y(lerp(0.178, 0.206, v))], 8, 4, 0.014),
+      lamps.frontFog,
+      'frontFog',
     );
+    add(
+      project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009),
+      lamps.reverse,
+      'reverse',
+    );
+    // The tail light runs across the whole car: its outer parts brighten for the brakes and end in the indicators.
+    const rear = (name: LampName, from: number, to: number): void =>
+      add(
+        project.panel(
+          'rear',
+          (u, v) => {
+            const x = lerp(from, to, u);
+            return [side * W * x, y(lerp(0.53, 0.562, v) - 0.02 * (x / 0.79) ** 4)];
+          },
+          20,
+          4,
+          0.008,
+        ),
+        lamps[name],
+        name,
+      );
+    rear('tail', 0, 0.34);
+    rear('brake', 0.345, 0.62);
+    rear(indicator, 0.625, 0.79);
     const flank = side > 0 ? 'left' : 'right';
     const gap = (from: readonly [number, number], to: readonly [number, number]): void => {
       const across = Math.hypot(to[0] - from[0], to[1] - from[1]),
@@ -462,6 +487,9 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
     const mirror = new SphereGeometry(1, 16, 12);
     mirror.scale(0.095, 0.055, 0.06).translate(side * W * 0.965, y(0.662), L * 0.25);
     add(mirror, m.paint, 'mirror');
+    const repeater = new SphereGeometry(1, 12, 8);
+    repeater.scale(0.05, 0.009, 0.03).translate(side * (W * 0.965 + 0.048), y(0.662), L * 0.25);
+    add(repeater, lamps[indicator], indicator);
     for (const offset of [0.46, 0.57])
       add(
         new CylinderGeometry(0.036, 0.036, 0.12, 24, 1, true)
@@ -542,16 +570,16 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
     m.trim,
     'grille',
   );
+  // A third brake light at the top of the rear window, and the rear fog lamp low in the middle.
   add(
-    project.panel(
-      'rear',
-      (u, v) => [W * lerp(-0.79, 0.79, u), y(lerp(0.53, 0.562, v) - 0.02 * (u * 2 - 1) ** 4)],
-      64,
-      4,
-      0.008,
-    ),
-    m.taillight,
-    'taillight',
+    project.panel('rear', (u, v) => [W * lerp(-0.17, 0.17, u), y(lerp(0.938, 0.95, v))], 12, 2, 0.01),
+    lamps.brake,
+    'brake',
+  );
+  add(
+    project.panel('rear', (u, v) => [W * lerp(-0.07, 0.07, u), y(lerp(0.262, 0.298, v))], 6, 4, 0.016),
+    lamps.rearFog,
+    'rearFog',
   );
   add(
     project.panel('rear', (u, v) => [W * lerp(-0.64, 0.64, u) * (1 - 0.1 * v), y(lerp(0.232, 0.33, v))], 48, 10, 0.006),

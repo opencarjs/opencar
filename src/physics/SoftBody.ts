@@ -1,8 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
+import type { CollisionEvent } from '../state/events.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
-import type { CollisionEvent } from './events.js';
 import { clamp, clamp01, smoothstep } from './math.js';
 import type { RigidBody } from './RigidBody.js';
 

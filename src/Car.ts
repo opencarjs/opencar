@@ -3,16 +3,21 @@ import { type AudioListener, Group, Matrix4, type Quaternion, Vector3 } from 'th
 import { eitherSignal, throwIfAborted } from './abort.js';
 import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
+import type { CarPart, PartCommand, PartStates } from './parts/part.js';
 import { type CarInput, CarSimulation, type Pose } from './physics/CarSimulation.js';
-import type { CarEventListener, CarEventName } from './physics/events.js';
+import type { CarCommand, CarState } from './state/carState.js';
+import type { AnyCarEventListener, CarEventListener, CarEventName, WheelIndex } from './state/events.js';
+import type { ReadonlyStore } from './state/store.js';
 import { type CarModel, CarView } from './view/CarView.js';
 import { FlatWorld, type VehicleWorld } from './world/VehicleWorld.js';
 
-export interface CarOptions {
+export interface CarOptions<P extends readonly CarPart[] = readonly CarPart[]> {
   /** What the car drives on. Defaults to an endless flat plane at y = 0. */
   readonly world?: VehicleWorld;
   /** Artwork to use instead of the built-in model. */
   readonly model?: CarModel;
+  /** Scripts and moving parts, such as `activeAero()` or your own from `definePart`. */
+  readonly parts?: P;
   readonly position?: Vector3;
   readonly quaternion?: Quaternion;
 }
@@ -24,7 +29,7 @@ const IDENTITY = new Matrix4(),
 /** Changes to these sections need new geometry or materials. */
 const looks = (c: CarConfig): string =>
   JSON.stringify([
-    c.visuals,
+    { ...c.visuals, headlights: null },
     c.chassis,
     c.tires.front.radius,
     c.tires.front.width,
@@ -46,7 +51,7 @@ const looks = (c: CarConfig): string =>
  * car.update(deltaSeconds);
  * ```
  */
-export class Car extends Group {
+export class Car<const P extends readonly CarPart[] = readonly []> extends Group {
   readonly simulation: CarSimulation;
   view: CarView;
   audio: CarAudio | null = null;
@@ -56,10 +61,10 @@ export class Car extends Group {
   private underTransform = false;
 
   /** @throws {CarConfigError} if the config is invalid. */
-  constructor(config: CarConfigInput | readonly CarConfigInput[] = {}, options: CarOptions = {}) {
+  constructor(config: CarConfigInput | readonly CarConfigInput[] = {}, options: CarOptions<P> = {}) {
     super();
     const layers = (Array.isArray(config) ? config : [config]) as readonly CarConfigInput[];
-    this.simulation = new CarSimulation(resolveCarConfig(...layers), options.world ?? new FlatWorld());
+    this.simulation = new CarSimulation(resolveCarConfig(...layers), options.world ?? new FlatWorld(), options.parts);
     this.model = options.model;
     this.simulation.reset({
       ...(options.position && { position: options.position }),
@@ -91,6 +96,33 @@ export class Car extends Group {
   /** Subscribes to an event and returns the function that unsubscribes. */
   on<K extends CarEventName>(name: K, listener: CarEventListener<K>): () => void {
     return this.simulation.on(name, listener);
+  }
+
+  /** Subscribes to every event at once, for logs, replays or networking. `name` tells them apart. */
+  onAny(listener: AnyCarEventListener): () => void {
+    return this.simulation.onAny(listener);
+  }
+
+  /**
+   * Switches, lamps, gear, engine and tire conditions, in a store like zustand's.
+   *
+   * ```ts
+   * car.state.getState().lights.headlights; // 'low'
+   * car.state.subscribe((s) => s.lamps.brake, (lit) => console.log(lit));
+   * ```
+   */
+  get state(): ReadonlyStore<CarState<PartStates<P>>> {
+    return this.simulation.state as unknown as ReadonlyStore<CarState<PartStates<P>>>;
+  }
+
+  /** Works a light switch or a part, such as `'indicators.left'` or `'wing.break'`. Returns whether that changed anything. */
+  send(command: CarCommand | PartCommand<P>): boolean {
+    return this.simulation.send(command as CarCommand);
+  }
+
+  /** Bursts a tire: 0 front left, 1 front right, 2 rear left, 3 rear right. `repair()` fits a new one. */
+  blowTire(wheel: WheelIndex): void {
+    this.simulation.blowTire(wheel);
   }
 
   /** Advances physics, visuals and sound. Call once per frame with the time since the last one, in seconds. */
@@ -174,7 +206,7 @@ export class Car extends Group {
     this.view.update();
   }
 
-  /** Fixes body damage without stopping the car. */
+  /** Fixes the body and the tires without stopping the car. */
   repair(): void {
     this.simulation.repair();
   }

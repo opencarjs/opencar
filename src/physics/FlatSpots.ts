@@ -1,0 +1,49 @@
+/** A tire keeps this many flat faces. Another one takes the place of the shallowest. */
+const MOST = 12;
+const TURN = Math.PI * 2;
+/** Shortest way between two angles. */
+const apart = (a: number, b: number): number => {
+  const d = (((a - b) % TURN) + TURN) % TURN;
+  return d > Math.PI ? TURN - d : d;
+};
+
+/** Flat faces ground into a tire. Each is a chord of the circle, as wide as its depth makes it. */
+export class FlatSpots {
+  private spots: { angle: number; depth: number }[] = [];
+  /** Depth of the deepest spot in metres. */
+  depth = 0;
+
+  constructor(private readonly radius: () => number) {}
+
+  reset(): void {
+    this.spots = [];
+    this.depth = 0;
+  }
+
+  /** Tread missing at the bottom of a wheel turned this far, in metres. */
+  at(rotation: number): number {
+    let missing = 0;
+    const radius = this.spots.length > 0 ? this.radius() : 0;
+    for (const { angle, depth } of this.spots) {
+      const cos = Math.cos(apart(rotation, angle));
+      if (cos > 0) missing = Math.max(missing, radius - (radius - depth) / cos);
+    }
+    return missing;
+  }
+
+  /** Grinds the bottom of the tire deeper by `amount` metres. */
+  grind(rotation: number, amount: number): void {
+    if (amount <= 0) return;
+    // A wheel that still creeps works on the spot it began.
+    let spot = this.spots.find(
+      (s) => apart(s.angle, rotation) < Math.max(0.04, Math.acos(1 - s.depth / this.radius()) / 2),
+    );
+    if (!spot) {
+      spot = { angle: rotation % TURN, depth: this.at(rotation) };
+      if (this.spots.length === MOST) this.spots.sort((a, b) => b.depth - a.depth).pop();
+      this.spots.push(spot);
+    }
+    spot.depth = Math.min(spot.depth + amount, this.radius() * 0.2);
+    this.depth = Math.max(this.depth, spot.depth);
+  }
+}

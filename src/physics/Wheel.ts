@@ -2,8 +2,9 @@ import { Vector3 } from 'three';
 
 import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
 import { defaultCarConfig } from '../config/index.js';
+import type { WheelIndex } from '../state/events.js';
 import { RayHit } from '../world/VehicleWorld.js';
-import { clamp, DEG, sampleCurve, towardsZero } from './math.js';
+import { clamp, DEG, lerp, sampleCurve, towardsZero } from './math.js';
 import { Tire } from './Tire.js';
 
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
@@ -63,7 +64,7 @@ export class Wheel {
   brakeEnergy = 0;
 
   constructor(
-    readonly index: number,
+    readonly index: WheelIndex,
     config: CarConfig,
   ) {
     this.axle = index < 2 ? 'front' : 'rear';
@@ -119,6 +120,12 @@ export class Wheel {
       over * s.bumpStopRate +
       s.antiRollBar * (this.compression - opposite.compression)
     );
+  }
+
+  /** Vertical stiffness of the tire with the air it has left, in N/m. */
+  get tireStiffness(): number {
+    const { verticalStiffness, blowout } = this.tireConfig;
+    return verticalStiffness * lerp(blowout.stiffness, 1, this.tire.pressure);
   }
 
   /** Brake and rolling resistance. Friction can stop the wheel but never reverse it. */
