@@ -121,7 +121,7 @@ describe('models of your own', () => {
         caliper.position.set(0, 20, -10);
         wheel.add(caliper);
         return caliper;
-      }) as [Mesh, Mesh, Mesh, Mesh];
+      }) as Mesh[] as [Mesh, Mesh, Mesh, Mesh];
     const car = new Car({}, { model: { body, wheels, calipers } });
     const offset = (): Vector3 => {
       car.updateMatrixWorld(true);
