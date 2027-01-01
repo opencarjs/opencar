@@ -8,6 +8,7 @@ import {
   PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
+  Quaternion,
   Scene,
   Timer,
   Vector3,
@@ -25,6 +26,8 @@ import {
   type PresetName,
   presets,
 } from '../../src/index.js';
+import { CameraRig } from './CameraRig.js';
+import { type Action, Controls } from './controls.js';
 import { createTrack } from './track.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
@@ -39,6 +42,7 @@ scene.fog = new Fog('#b9c6cf', 120, 380);
 scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
 scene.environmentIntensity = 0.55;
 scene.add(new HemisphereLight('#dfeaf2', '#6b6458', 0.9));
+const SUN_OFFSET = new Vector3(-14, 24, 12);
 const sun = new DirectionalLight('#fff1dc', 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -56,8 +60,6 @@ scene.add(track);
 const world = new MeshWorld(track);
 
 const choice: { preset: PresetName; engine: EngineModelId } = { preset: 'gt', engine: 'turbo-straight-six' };
-/** 0 chase, 1 bonnet, 2 front corner. */
-let view = 0;
 let car = new Car(presets.gt, { world });
 scene.add(car);
 
@@ -164,6 +166,10 @@ function buildGui(): void {
     .add({ manual: c.transmission.mode === 'manual' }, 'manual')
     .name('manual gearbox')
     .onChange((v: boolean) => car.configure({ transmission: { mode: v ? 'manual' : 'automatic' } }));
+  assists
+    .add({ clutch: !c.transmission.autoClutch }, 'clutch')
+    .name('manual clutch')
+    .onChange((v: boolean) => car.configure({ transmission: { autoClutch: !v } }));
   gui
     .addColor({ paint: c.visuals.paint }, 'paint')
     .onFinishChange((paint: `#${string}`) => car.configure({ visuals: { paint } }));
@@ -171,54 +177,29 @@ function buildGui(): void {
 }
 buildGui();
 
-const held = new Set<string>();
-addEventListener('keydown', (e) => {
-  if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
-  held.add(e.code);
-  if (e.code === 'KeyE') car.shiftUp();
-  if (e.code === 'KeyQ') car.shiftDown();
-  if (e.code === 'KeyF') car.repair();
-  if (e.code === 'KeyC') view = (view + 1) % 3;
-  if (e.code === 'KeyR') car.reset({ position: new Vector3(), quaternion: car.quaternion.clone().identity() });
-  if (e.code === 'Space') e.preventDefault();
+const rig = new CameraRig(camera);
+const actions: Readonly<Record<Action, () => void>> = {
+  shiftUp: () => car.shiftUp(),
+  shiftDown: () => car.shiftDown(),
+  camera: () => rig.next(),
+  reset: () => {
+    car.reset({ position: new Vector3(), quaternion: new Quaternion() });
+    rig.snap();
+  },
+  repair: () => car.repair(),
+};
+const controls = new Controls({
+  keys: window,
+  gamepads: () => navigator.getGamepads(),
+  onAction: (action) => actions[action](),
+  onDevice: (device) => (document.body.dataset['device'] = device),
 });
-addEventListener('keyup', (e) => held.delete(e.code));
-addEventListener('blur', () => held.clear());
 
-function readControls(dt: number): void {
-  const key = (...codes: string[]): number => +codes.some((c) => held.has(c));
-  const pad = navigator.getGamepads().find((p) => p?.mapping === 'standard');
-  const towards = (now: number, target: number, rate: number): number =>
-    now + Math.max(-rate * dt, Math.min(rate * dt, target - now));
-  const { input } = car,
-    stick = pad && Math.abs(pad.axes[0]!) > 0.08 ? pad.axes[0]! : 0;
-  // Keys are on or off, so ease them like a foot would.
-  input.throttle = towards(input.throttle, Math.max(key('KeyW', 'ArrowUp'), pad?.buttons[7]?.value ?? 0), 6);
-  input.brake = towards(input.brake, Math.max(key('KeyS', 'ArrowDown'), pad?.buttons[6]?.value ?? 0), 7);
-  input.steer = towards(input.steer, stick || key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'), 4.5);
-  input.handbrake = Math.max(key('Space'), +(pad?.buttons[0]?.pressed ?? false));
-}
-
-const eye = new Vector3(0, 2.2, -7),
-  goal = new Vector3(),
-  look = new Vector3();
-function moveCamera(dt: number): void {
-  if (view === 1) {
-    camera.position.copy(car.localToWorld(goal.set(0, 1.05, 0.9)));
-    camera.quaternion.copy(car.quaternion);
-    camera.rotateY(Math.PI);
-    return;
-  }
-  const heading = look.set(0, 0, 1).applyQuaternion(car.quaternion).setY(0).normalize();
-  if (view === 0)
-    goal
-      .copy(car.position)
-      .addScaledVector(heading, -6.4)
-      .setY(car.position.y + 2.1);
-  else goal.copy(car.position).add(look.set(-4.2, 1.1, 3.4).applyQuaternion(car.quaternion));
-  eye.lerp(goal, 1 - Math.exp(-dt * 7));
-  camera.position.copy(eye);
-  camera.lookAt(look.copy(car.position).setY(car.position.y + 0.75));
+function drive(dt: number): void {
+  controls.update(car.input, dt);
+  // With a manual clutch the engine can stall. Pressing the clutch starts it again.
+  const { drivetrain } = car.simulation;
+  if (!drivetrain.ignition && car.input.clutch > 0.5) drivetrain.startEngine();
 }
 
 const $ = (id: string): HTMLElement => document.getElementById(id)!;
@@ -256,9 +237,9 @@ timer.connect(document);
 const hooks = { paused: false };
 function frame(dt: number): void {
   car.update(dt);
-  moveCamera(dt);
+  rig.update(car, controls.look, dt);
   sun.target.position.copy(car.position);
-  sun.position.copy(car.position).add(look.set(-14, 24, 12));
+  sun.position.copy(car.position).add(SUN_OFFSET);
   drawDash();
   renderer.render(scene, camera);
 }
@@ -267,7 +248,7 @@ renderer.setAnimationLoop((time) => {
   if (hooks.paused) return;
   // The first frame's timestamp can lie before the timer was made.
   const dt = Math.max(0, Math.min(0.1, timer.getDelta()));
-  readControls(dt);
+  drive(dt);
   frame(dt);
 });
 

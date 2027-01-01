@@ -101,6 +101,13 @@
         color: var(--dim);
         max-width: 272px;
       }
+      #keys p {
+        margin: 0;
+      }
+      body[data-device='keyboard'] .gamepad,
+      body[data-device='gamepad'] .keyboard {
+        display: none;
+      }
       #keys b {
         color: var(--ink);
         font-weight: 600;
@@ -134,12 +141,17 @@
       }
     </style>
   </head>
-  <body>
+  <body data-device="keyboard">
     <div class="panel" id="keys">
       <button id="sound">Turn sound on</button>
-      <p style="margin: 0">
-        <b>WASD</b> or arrows to drive, <b>Space</b> handbrake, <b>E</b> and <b>Q</b> shift, <b>C</b> camera,
-        <b>R</b> reset, <b>F</b> repair. Gamepads work too.
+      <p class="keyboard">
+        <b>W</b> <b>S</b> gas and brake, <b>A</b> <b>D</b> steer, <b>Space</b> handbrake, <b>arrows</b> look around,
+        <b>Tab</b> camera, <b>E</b> <b>Q</b> shift, <b>Shift</b> clutch, <b>R</b> reset, <b>F</b> repair. Or press a
+        button on an Xbox controller.
+      </p>
+      <p class="gamepad">
+        <b>RT</b> <b>LT</b> gas and brake, <b>left stick</b> steer, <b>A</b> handbrake, <b>right stick</b> look around,
+        <b>RB</b> camera, <b>B</b> <b>X</b> shift, <b>LB</b> clutch, <b>Y</b> reset.
       </p>
     </div>
     <div class="panel" id="dash">
