@@ -32,7 +32,7 @@ import { isWindow, judge, placeOf } from './bodyParts.js';
 import { Drivetrain } from './Drivetrain.js';
 import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
-import { clamp, clamp01, DEG, ease, lerp, noise3, sampleCurve, smoothstep } from './math.js';
+import { clamp, clamp01, DEG, ease, frameTime, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
 import { asFields, asList, loadFields, type Saved, saveFields } from './snapshot.js';
 import { combinedMass, SoftBody } from './SoftBody.js';
@@ -198,6 +198,8 @@ export class CarSimulation {
   private slosh = 0;
   private readonly lastVelocity = new Vector3();
   private accumulator = 0;
+  /** How often the car was put somewhere. */
+  private placed = 0;
   private dragThrottle = 0;
   /** From the start of a blowover or rollover until the car stands on its wheels again. */
   private tumbling = false;
@@ -643,11 +645,19 @@ export class CarSimulation {
     const origin = this.carOrigin(new Vector3());
     if (config.visuals.headlights !== this.config.visuals.headlights)
       this.send(config.visuals.headlights ? 'headlights.low' : 'headlights.off');
+    const before = this.config;
     this.config = config;
     this.weigh();
     this.body.position.copy(this.centerOfMass).applyQuaternion(this.body.quaternion).add(origin);
     for (const w of this.wheels) w.configure(config);
     this.drivetrain.configure(config);
+    // Nobody is going to pick first gear for an automatic.
+    if (
+      config.transmission.mode === 'automatic' &&
+      before.transmission.mode === 'manual' &&
+      this.drivetrain.targetGear === 0
+    )
+      this.drivetrain.selectGear(1);
     if (!config.softBody.enabled) this.softBody = null;
     else if (!this.softBody?.configure(config)) {
       this.softBody = new SoftBody(config);
@@ -688,6 +698,7 @@ export class CarSimulation {
 
   private place(pose: Pose): void {
     const { body } = this;
+    this.placed++;
     if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
     const ground = pose.position ? pose.position.clone() : this.carOrigin(new Vector3());
     const lift = (this.config.suspension.front.rideHeight + this.config.suspension.rear.rideHeight) / 2;
@@ -791,14 +802,21 @@ export class CarSimulation {
 
   /** Advances by a variable frame time using fixed steps, then interpolates the render pose. */
   advance(dt: number): void {
-    const step = 1 / this.config.simulation.rate;
-    this.accumulator += clamp(dt, 0, this.config.simulation.maxFrameTime);
+    const step = 1 / this.config.simulation.rate,
+      errors: unknown[] = [];
+    this.accumulator += frameTime(dt, this.config.simulation.maxFrameTime);
     while (this.accumulator >= step) {
       this.accumulator -= step;
       this.remember();
-      this.step(step);
+      try {
+        this.step(step);
+      } catch (error) {
+        // From a listener. Time goes on, or it would pile up and run all at once later.
+        errors.push(error);
+      }
     }
     this.interpolate(this.accumulator / step);
+    if (errors.length > 0) throw errors[0];
   }
 
   /** Remembers the pose before a step, for {@link interpolate}. */
@@ -845,7 +863,10 @@ export class CarSimulation {
       drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
     drivetrain.update(Math.max(gas, this.cancelEngineBraking(dt)), clamp01(this.input.clutch), this.tractionLimit, dt);
     this.brake(brake, dt);
+    const { placed } = this;
     for (const w of wheels) this.findGround(w);
+    // A listener moved the car away. Forces from where it was would throw it about.
+    if (this.placed !== placed) return;
 
     const substeps = config.simulation.tireSubsteps,
       h = dt / substeps;
@@ -864,6 +885,7 @@ export class CarSimulation {
         w.applyFriction(resistance, h);
       }
     }
+    if (this.placed !== placed) return;
     this.applyWheelForces(substeps, dt);
     this.applyBodyForces(dt);
     for (const w of wheels) this.wearTire(w, dt);
@@ -1033,7 +1055,8 @@ export class CarSimulation {
     const { body, up, forward, left, tmp: t } = this,
       c = this.corners[w.index]!;
     const { radius } = w.tireConfig,
-      rays = this.config.simulation.wheelRays;
+      // An even number has none in the middle, where the wheel stands.
+      rays = this.config.simulation.wheelRays | 1;
     c.mount.copy(w.restPosition).add(w.damage).applyQuaternion(body.quaternion).add(this.origin);
     const sin = Math.sin(w.steerAngle),
       cos = Math.cos(w.steerAngle);
@@ -1050,7 +1073,8 @@ export class CarSimulation {
       if (!this.surroundings.raycast(t.ray, t.down, range, w.hit.reset())) return Infinity;
       const normal = w.hit.normal.dot(t.down) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
       const tilt = normal.dot(up);
-      if (tilt < MIN_GROUND_COSINE) return Infinity;
+      // The face of a kerb: whatever is below counts as far down, so that its edge is still found.
+      if (tilt < MIN_GROUND_COSINE) return range;
       const depth = w.hit.distance - lift,
         // The tread curves upwards away from the middle.
         reach = depth + radius - Math.sqrt(radius * radius - offset * offset);

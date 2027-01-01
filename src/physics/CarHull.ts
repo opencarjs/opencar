@@ -18,6 +18,7 @@ export class CarHull {
   private readonly max = new Vector3();
   /** A copy, because a car dents during its turn, and the others must still feel it as it was before. */
   private points = new Float64Array(0);
+  private index: Uint32Array = BOX;
   private measured: unknown = null;
   private revision = -1;
 
@@ -43,6 +44,7 @@ export class CarHull {
           ]).flat(),
         );
     const { points } = this;
+    this.index = softBody?.hull ?? BOX;
     this.min.setScalar(Infinity);
     this.max.setScalar(-Infinity);
     for (let p = 0; p < points.length; p += 3) {
@@ -67,8 +69,7 @@ export class CarHull {
     }
     if (near > far) return false;
 
-    const { points } = this,
-      index = this.car.softBody?.hull ?? BOX;
+    const { points, index } = this;
     let best = maxDistance,
       found = -1;
     for (let i = 0; i < index.length; i += 3) {

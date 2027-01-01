@@ -24,6 +24,8 @@
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
 - Handling closer to real cars, checked against magazine tests: ABS stops from 100 km/h are 3 to 5 m shorter, launches are quicker, and the tires answer less sharply and lose grip more gradually under load. New options: `suspension.*.antiPitch` and `steering.casterTrail`.
 - In a slide, you can always steer as far into it as the car is going.
+- Minutes of full-throttle donuts overheat the engine, which then loses power. `engine.thermal.enabled: false` turns that off.
+- `simulation.rate` starts at 80 Hz. Below that, a car on its roof sank into the ground.
 - `car.disableAudio()` turns sound off again.
 - `model.calipers` keeps brake calipers of your own model from spinning with the wheels.
 - Wheels of your own model keep the size and turn they have in the model, and textures of your own are never disposed.

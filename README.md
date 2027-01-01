@@ -514,7 +514,7 @@ Hold the brake at a standstill to reverse. Turn that off with `assists.autoRever
 
 ## Limits
 
-- Cars only hit each other inside a `CarGroup`. Their wheels are not part of the shape others feel.
+- Cars only hit each other inside a `CarGroup`, and at least one of the two needs its soft body. Their wheels are not part of the shape others feel.
 - Steps up to 8 cm higher than the ground clearance lift the car. Anything higher is a wall.
 - Loose pieces touch the ground, but not cars or walls.
 - The model is meant as a good default, not a replica of any real car. Neither are the physics of a preset.

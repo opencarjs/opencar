@@ -808,10 +808,10 @@ export const carSchema = object({
 
   simulation: object({
     /** Fixed physics steps per second. */
-    rate: num(240, { min: 60, max: 2000, unit: 'Hz' }),
+    rate: num(240, { min: 80, max: 2000, unit: 'Hz' }),
     /** Tire and drivetrain sub-steps inside each physics step. */
     tireSubsteps: num(4, { min: 1, max: 32, integer: true }),
-    /** Rays per wheel, fore to aft. 1 is cheapest; 3 or more roll over kerbs smoothly. */
+    /** Rays per wheel, fore to aft. 1 is cheapest; 3 or more roll over kerbs smoothly. Even numbers get one more. */
     wheelRays: num(3, { min: 1, max: 9, integer: true }),
     /** Longest frame simulated. Longer ones slow down instead of spiralling. */
     maxFrameTime: num(0.1, { min: 0.005, max: 1, unit: 's' }),

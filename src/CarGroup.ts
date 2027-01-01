@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import type { Car } from './Car.js';
 import { CarHull } from './physics/CarHull.js';
 import type { CarSimulation } from './physics/CarSimulation.js';
-import { clamp, clamp01 } from './physics/math.js';
+import { clamp01, frameTime } from './physics/math.js';
 
 export interface CarGroupOptions {
   /**
@@ -37,6 +37,8 @@ export class SimulationGroup {
   remove(car: CarSimulation): void {
     if (!this.hulls.delete(car)) return;
     car.surroundings.near = [];
+    // Nobody would tell it that the car ahead is gone.
+    if (this.options.draft) car.emit('draft', { strength: 0 });
   }
 
   /** Advances all cars by a variable frame time using fixed steps, then interpolates their poses. */
@@ -45,14 +47,20 @@ export class SimulationGroup {
     if (cars.length === 0) return;
     const step = 1 / Math.max(...cars.map((car) => car.config.simulation.rate)),
       longest = Math.min(...cars.map((car) => car.config.simulation.maxFrameTime));
-    this.accumulator += clamp(dt, 0, longest);
+    const errors: unknown[] = [];
+    this.accumulator += frameTime(dt, longest);
     while (this.accumulator >= step) {
       this.accumulator -= step;
       for (const car of cars) car.remember();
-      this.step(step);
+      try {
+        this.step(step);
+      } catch (error) {
+        errors.push(error);
+      }
     }
     for (const car of cars) car.interpolate(this.accumulator / step);
     if (this.options.draft) this.shareDraft(cars);
+    if (errors.length > 0) throw errors[0];
   }
 
   /**
@@ -72,19 +80,19 @@ export class SimulationGroup {
           other.car !== car && car.body.position.distanceTo(other.car.body.position) < reach + reachOf(other.car),
       );
     }
-    for (const { car } of hulls) car.push(dt);
-    for (const { car } of hulls) car.body.integrateVelocity(dt);
-    for (const { car } of hulls) car.stop(dt);
     const errors: unknown[] = [];
     const attempt = <T>(run: () => T): T | null => {
       try {
         return run();
       } catch (error) {
-        // A broken listener of one car must not keep the others from moving.
+        // A broken listener or part of one car must not keep the others from moving.
         errors.push(error);
         return null;
       }
     };
+    for (const { car } of hulls) attempt(() => car.push(dt));
+    for (const { car } of hulls) car.body.integrateVelocity(dt);
+    for (const { car } of hulls) attempt(() => car.stop(dt));
     const hits = hulls.map(({ car }) => ({ car, hit: attempt(() => car.move(dt)) }));
     for (const { car, hit } of hits) {
       if (!hit) continue;

@@ -22,8 +22,8 @@ const CORE = 0.35;
 export function combinedMass(body: RigidBody, other: PushableBody | null, point: Vector3, direction: Vector3): number {
   const own = body.effectiveMass(point, direction);
   if (!other) return own;
-  const its = other.effectiveMass(point, direction);
-  return (own * its) / (own + its);
+  // Written so that something that weighs infinitely much stands as firm as a wall.
+  return 1 / (1 / own + 1 / Math.max(1e-9, other.effectiveMass(point, direction)));
 }
 
 interface Contact {
@@ -523,6 +523,8 @@ export class SoftBody {
     if (this.calm > 30) {
       this.awake = false;
       v.fill(0);
+      // Not bent for good, so it is as good as new. A save then needs to say nothing about it.
+      if (this.maxDamage === 0) x.set(r);
     }
   }
 
