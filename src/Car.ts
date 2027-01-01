@@ -10,8 +10,8 @@ import type { CarCommand, CarState } from './state/carState.js';
 import type {
   AnyCarEventListener,
   CarEventListener,
-  CarEventMap,
   CarEventName,
+  GameEventMap,
   GameEventName,
   WheelIndex,
 } from './state/events.js';
@@ -125,9 +125,10 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
 
   /**
    * Tells the car something only your game knows, such as driving in another car's draft:
-   * `car.emit('draft', { strength: 0.7 })`. It stays true until you say otherwise.
+   * `car.emit('draft', { strength: 0.7 })`, or the weather: `car.emit('wind', { velocity: [8, 0, 0] })`.
+   * It stays true until you say otherwise. Returns whether anything changed.
    */
-  emit<K extends GameEventName>(name: K, event: CarEventMap[K]): boolean {
+  emit<K extends GameEventName>(name: K, event: GameEventMap[K]): boolean {
     return this.simulation.emit(name, event);
   }
 

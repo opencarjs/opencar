@@ -47,6 +47,8 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       return { parts: { ...state.parts, [event.part]: event.to } };
     case 'draft':
       return { draft: event.strength };
+    case 'wind':
+      return { wind: event };
     case 'attitude':
       return { attitude: event.to };
     case 'blowover':

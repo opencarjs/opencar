@@ -28,6 +28,7 @@ export type {
   LightSwitch,
   LightSwitches,
   TireCondition,
+  Wind,
 } from './state/carState.js';
 export type {
   AnyCarEventListener,
@@ -37,6 +38,7 @@ export type {
   CarEventMap,
   CarEventName,
   CollisionEvent,
+  GameEventMap,
   GameEventName,
   LightsEvent,
   WheelIndex,

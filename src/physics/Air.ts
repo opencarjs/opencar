@@ -1,7 +1,8 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
-import { clamp, clamp01 } from './math.js';
+import type { CarState } from '../state/carState.js';
+import { clamp, clamp01, noise3 } from './math.js';
 import type { RigidBody } from './RigidBody.js';
 import type { Wheel } from './Wheel.js';
 
@@ -17,6 +18,9 @@ export class Air {
   downforceRear = 0;
   /** Force under the floor that lifts the car, in N. Negative presses it down. */
   lift = 0;
+  /** Speed of the air past the car in m/s, and the part of it that comes from ahead. */
+  speed = 0;
+  ahead = 0;
   /** Angle at which air meets the floor, in radians. Positive comes from below. */
   angle = 0;
   /** How much of a draft the car feels, 0..1. Follows `state.draft` with a short delay. */
@@ -24,13 +28,18 @@ export class Air {
   /** How far the leading edge of the floor is off the road: 0 on its wheels, 1 once they hang free. */
   exposure = 0;
 
+  /** The air as it moves now, gusts included, in world space and m/s. */
+  readonly wind = new Vector3();
+  private time = 0;
   private readonly velocity = new Vector3();
+  private readonly travel = new Vector3();
   private readonly inverse = new Quaternion();
   private readonly force = new Vector3();
   private readonly point = new Vector3();
 
   reset(): void {
     this.drag = this.downforceFront = this.downforceRear = this.lift = this.angle = this.draft = this.exposure = 0;
+    this.speed = this.ahead = 0;
   }
 
   /** Share of rear downforce that is left behind another car. */
@@ -43,14 +52,22 @@ export class Air {
     origin: Vector3,
     wheels: readonly Wheel[],
     config: CarConfig,
-    draft: number,
+    { draft, wind }: Pick<CarState, 'draft' | 'wind'>,
     dt: number,
   ): void {
     const { aero, chassis: c } = config,
       { velocity: v, force, point } = this;
     this.draft += (clamp01(draft) - this.draft) * (1 - Math.exp(-dt / DRAFT_LAG));
-    v.copy(body.velocity).applyQuaternion(this.inverse.copy(body.quaternion).invert());
-    const speed = v.length();
+    this.time += dt;
+    // Gusts take a second or two to come and go, and hit one place after another.
+    const gust = wind.gusts > 0 ? 1 + wind.gusts * 1.6 * noise3(this.time * 0.7, origin.x * 0.02, origin.z * 0.02) : 1;
+    this.wind.fromArray(wind.velocity).multiplyScalar(Math.max(0, gust));
+    this.inverse.copy(body.quaternion).invert();
+    // What counts is how the car moves through the air, not over the ground.
+    v.copy(body.velocity).sub(this.wind).applyQuaternion(this.inverse);
+    const travel = this.travel.copy(body.velocity).applyQuaternion(this.inverse),
+      speed = (this.speed = v.length());
+    this.ahead = v.z;
     if (speed < 0.1) {
       this.drag = this.downforceFront = this.downforceRear = this.lift = this.angle = 0;
       return;
@@ -67,8 +84,12 @@ export class Air {
     // Against the nose or the tail, and against the flank when the car slides sideways.
     const along = -half * v.z * aero.dragArea * (1 - aero.draft.dragLoss * this.draft),
       across = -half * v.x * aero.sideArea;
-    body.addForceAt(force.set(across, 0, along).applyQuaternion(body.quaternion), body.position);
-    this.drag = (-(across * v.x) - along * v.z) / speed;
+    force.set(0, 0, along);
+    push(0, c.centerOfMassHeight, 0);
+    // The nose catches more of a side wind than the tail, so it turns the car away from it.
+    force.set(across, 0, 0);
+    push(0, middle, 0.08 * c.length * (v.z / speed));
+    this.drag = -(across * travel.x + along * travel.z) / Math.max(1, travel.length());
 
     // The springs of the axle in front tell how far the floor has come up there.
     const front = v.z >= 0;

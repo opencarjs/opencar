@@ -21,6 +21,8 @@ export interface SoundState {
   rattle: number;
   /** Road speed in m/s. */
   speed: number;
+  /** Speed of the air past the car in m/s. */
+  airSpeed: number;
   /** Per wheel: how hard it squeals, 0..1. */
   squeal: readonly number[];
   /** Per wheel: load relative to rest. */

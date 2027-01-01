@@ -89,6 +89,62 @@ describe('draft', () => {
   });
 });
 
+describe('wind', () => {
+  const blow = (velocity: readonly [number, number, number], speed: number, gusts = 0): CarSimulation => {
+    const car = simulate({}, { speed });
+    car.emit('wind', { velocity, gusts });
+    run(car, 3);
+    return car;
+  };
+
+  it('from ahead slows the car, from behind helps it', () => {
+    const [against, calm, behind] = [-15, 0, 15].map((z) => blow([0, 0, z], 40).forwardSpeed) as [
+      number,
+      number,
+      number,
+    ];
+    expect(against).toBeLessThan(calm - 0.5);
+    expect(behind).toBeGreaterThan(calm + 0.3);
+  });
+
+  it('from the side pushes the car over and turns its nose away', () => {
+    const car = blow([15, 0, 0], 40);
+    expect(car.body.position.x).toBeGreaterThan(0.5);
+    const nose = new Vector3(0, 0, 1).applyQuaternion(car.body.quaternion);
+    expect(nose.x).toBeGreaterThan(0.002);
+    expect(blow([-15, 0, 0], 40).body.position.x).toBeCloseTo(-car.body.position.x, 1);
+  });
+
+  it('does not move a parked car, but can be felt there', () => {
+    const car = blow([20, 0, 0], 0);
+    expect(car.body.position.length()).toBeLessThan(0.6);
+    expect(car.air.speed).toBeCloseTo(20, 0);
+  });
+
+  it('comes and goes with gusts, around the same average', () => {
+    const car = simulate();
+    car.emit('wind', { velocity: [10, 0, 0], gusts: 0.5 });
+    const felt: number[] = [];
+    run(car, 40, () => void felt.push(car.air.wind.x));
+    expect(Math.max(...felt)).toBeGreaterThan(12);
+    expect(Math.min(...felt)).toBeLessThan(8);
+    expect(Math.min(...felt)).toBeGreaterThanOrEqual(0);
+    expect(felt.reduce((a, b) => a + b, 0) / felt.length).toBeCloseTo(10, -1);
+  });
+
+  it('is part of the state, survives a reset, and is only announced when it changes', () => {
+    const car = simulate();
+    let heard = 0;
+    car.on('wind', () => heard++);
+    expect(car.emit('wind', { velocity: [3, 0, 4] })).toBe(true);
+    expect(car.emit('wind', { velocity: [3, 0, 4] })).toBe(false);
+    car.reset();
+    expect(car.state.getState().wind).toEqual({ velocity: [3, 0, 4], gusts: 0 });
+    expect(heard).toBe(1);
+    expect(() => car.emit('wind', { velocity: [NaN, 0, 0] })).toThrow('velocity');
+  });
+});
+
 describe('blowovers', () => {
   /** A smooth crest across the road, 60 m long. */
   const crest = (height: number): MeshWorld => {

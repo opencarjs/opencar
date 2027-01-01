@@ -1,3 +1,4 @@
+import type { Vec3 } from '../config/index.js';
 import { createMachine, type EventOf, type StateOf } from './machine.js';
 
 const toggle = createMachine('off', {
@@ -30,6 +31,14 @@ export const tireMachine = createMachine('intact', {
   flatSpotted: { blowout: 'blown', repair: 'intact' },
   blown: { repair: 'intact' },
 });
+
+/** Moving air around the car. */
+export interface Wind {
+  /** Where it blows to and how fast, in world space and m/s. */
+  readonly velocity: Vec3;
+  /** How much its speed comes and goes, as a share of it, 0 to 1. */
+  readonly gusts: number;
+}
 
 /** Which way up the car is. */
 export const attitudeMachine = createMachine('upright', {
@@ -76,6 +85,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly attitude: Attitude;
   /** How deep the car is in the draft of another, 0 to 1. Set by your game with `car.emit('draft', { strength })`. */
   readonly draft: number;
+  /** Set by your game with `car.emit('wind', { velocity })`. */
+  readonly wind: Wind;
   /** What state each added part is in, by name. */
   readonly parts: P;
 }
@@ -94,5 +105,6 @@ export const initialCarState = (): CarState => ({
   tires: ['intact', 'intact', 'intact', 'intact'],
   attitude: attitudeMachine.initial,
   draft: 0,
+  wind: { velocity: [0, 0, 0], gusts: 0 },
   parts: {},
 });

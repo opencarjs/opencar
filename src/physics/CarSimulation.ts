@@ -7,9 +7,9 @@ import type {
   AnyCarEventListener,
   BlowoutCause,
   CarEventListener,
-  CarEventMap,
   CarEventName,
   CollisionEvent,
+  GameEventMap,
   GameEventName,
   WheelIndex,
 } from '../state/events.js';
@@ -223,11 +223,24 @@ export class CarSimulation {
    * Tells the car something only your game knows. It stays true until you say otherwise, so send it
    * when it changes. Returns whether it did.
    */
-  emit<K extends GameEventName>(name: K, event: CarEventMap[K]): boolean {
-    const strength = clamp01(event.strength);
-    if (Number.isNaN(strength)) throw new TypeError(`The strength of a draft must be a number, got ${event.strength}`);
-    if (strength === this.events.state.draft) return false;
-    this.events.emit(name, { strength });
+  emit<K extends GameEventName>(name: K, event: GameEventMap[K]): boolean {
+    const { state } = this.events;
+    const valid = (value: number, what: string): number => {
+      if (!Number.isFinite(value)) throw new TypeError(`The ${what} must be a number, got ${value}`);
+      return value;
+    };
+    if (name === 'draft') {
+      const strength = clamp01(valid((event as GameEventMap['draft']).strength, 'strength of a draft'));
+      if (strength === state.draft) return false;
+      this.events.emit('draft', { strength });
+      return true;
+    }
+    const { velocity, gusts = 0 } = event as GameEventMap['wind'];
+    const [x, y, z] = velocity.map((v) => valid(v, 'velocity of the wind')) as [number, number, number],
+      next = { velocity: [x, y, z] as const, gusts: clamp01(valid(gusts, 'gusts')) };
+    const before = state.wind;
+    if (next.gusts === before.gusts && next.velocity.every((v, i) => v === before.velocity[i])) return false;
+    this.events.emit('wind', next);
     return true;
   }
 
@@ -759,7 +772,7 @@ export class CarSimulation {
   private applyBodyForces(dt: number): void {
     const { body } = this;
     body.force.y -= body.mass * this.config.simulation.gravity;
-    this.air.apply(body, this.origin, this.wheels, this.config, this.events.state.draft, dt);
+    this.air.apply(body, this.origin, this.wheels, this.config, this.events.state, dt);
   }
 
   private bendSuspension(): void {

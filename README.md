@@ -188,7 +188,7 @@ car.temperatures; // { air, road, tires, brakes } in °C, the last three per whe
 
 Ice and snow have their own `temperature`. Give any entry in `surfaces` one.
 
-## Air, draft and rollovers
+## Air, wind and rollovers
 
 Drag depends on which way the car points, and much of the downforce is lost once the floor leaves the ground. `car.air` has the forces of the last step: `drag`, `downforceFront`, `downforceRear`, `lift` and `draft`.
 
@@ -201,6 +201,14 @@ car.emit('draft', { strength: Math.max(0, 1 - gap / 30) });
 ```
 
 A draft takes away drag, and some downforce with it, most of it in front. `aero.draft` says how much. Like everything else it goes through the event spine, so `car.onAny` hears it and `car.state` has it.
+
+Wind works the same way. It changes drag and downforce, pushes the car sideways, and turns its nose away:
+
+```ts
+car.emit('wind', { velocity: [8, 0, 0], gusts: 0.3 }); // m/s in world space, where it blows to
+```
+
+`gusts` lets its speed come and go by that share. It stays through a `reset`, because it belongs to your world.
 
 - **Blowovers:** over a crest at high speed, air gets under the nose and can throw the car over backwards. `aero.floorArea: 0` rules that out.
 - **Rollovers:** sliding broadside on gravel, dirt or grass, the tires dig in and the car can roll. `digIn` in `surfaces` says how much.
@@ -304,23 +312,24 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                              |                                                                                                                                                                                       |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                   |
-| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                                                                                          |
-| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                                                                                         |
-| `car.simulation.steeringTorque`              | For force feedback                                                                                                                                                                    |
-| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`, `draft`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
-| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                                                                        |
-| `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                                                                |
-| `car.emit('draft', { strength })`            | Tells the car about another's draft, 0 to 1                                                                                                                                           |
-| `car.air`                                    | Drag, downforce, lift and draft                                                                                                                                                       |
-| `car.recover()`                              | Back onto the wheels, damage and all                                                                                                                                                  |
-| `car.temperatures`                           | Air, road, tires and brakes in °C                                                                                                                                                     |
-| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                                                              |
-| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                                                                          |
-| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                                                                            |
-| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                                                                                       |
+|                                              |                                                                                                                                                                                               |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                           |
+| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                                                                                                  |
+| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                                                                                                 |
+| `car.simulation.steeringTorque`              | For force feedback                                                                                                                                                                            |
+| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`, `draft`, `wind`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                                                                                |
+| `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                                                                        |
+| `car.emit('draft', { strength })`            | Tells the car about another's draft, 0 to 1                                                                                                                                                   |
+| `car.emit('wind', { velocity, gusts })`      | Tells the car about the wind, in m/s                                                                                                                                                          |
+| `car.air`                                    | Drag, downforce, lift and draft                                                                                                                                                               |
+| `car.recover()`                              | Back onto the wheels, damage and all                                                                                                                                                          |
+| `car.temperatures`                           | Air, road, tires and brakes in °C                                                                                                                                                             |
+| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                                                                      |
+| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                                                                                  |
+| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                                                                                    |
+| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                                                                                               |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 
