@@ -723,7 +723,7 @@ export class CarSimulation {
     this.placed++;
     const lift = (this.config.suspension.front.rideHeight + this.config.suspension.rear.rideHeight) / 2;
     if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
-    else if (!Number.isFinite(body.quaternion.length())) body.quaternion.identity();
+    if (!Number.isFinite(body.quaternion.length())) body.quaternion.identity();
     const ground = pose.position ? new Vector3().copy(pose.position) : this.carOrigin(new Vector3());
     // Nobody knows where it was, so it starts over.
     if (!Number.isFinite(ground.length())) ground.set(0, lift, 0);
@@ -1052,7 +1052,7 @@ export class CarSimulation {
       speed = Math.abs(this.forwardSpeed),
       fluid = this.fluidSystems.supply('brakeFluid');
     for (const w of wheels) {
-      w.updateAbs(config.assists.abs, speed, dt);
+      w.updateAbs(config.assists.abs, this.forwardSpeed, dt);
       const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
       w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease * w.brakeLinePressure * fluid + hand) * w.brakeFade;
     }

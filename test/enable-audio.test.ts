@@ -148,3 +148,14 @@ it('can be asked for again right after it was cancelled', async () => {
   expect(third.audio).toBeNull();
   for (const each of [car, third]) each.dispose();
 });
+
+it('is not harmed by a signal that fires after loading', async () => {
+  const car = new Car(),
+    late = new AbortController(),
+    sound = await car.enableAudio(listener(), { signal: late.signal });
+  late.abort();
+  expect(car.audio).toBe(sound);
+  expect(await car.enableAudio(listener())).toBe(sound);
+  car.dispose();
+  expect(sound.disposed).toBe(true);
+});

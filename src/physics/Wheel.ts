@@ -239,13 +239,14 @@ export class Wheel {
 
   /** Anti-lock control: backs off when slip passes the peak, then feeds back in. */
   updateAbs(enabled: boolean, speed: number, dt: number): void {
-    if (!enabled || speed < 2 || !this.grounded) {
+    // Braking makes it negative, also when the car rolls backwards.
+    const slipRatio = this.tire.slipRatio * (speed < 0 ? -1 : 1);
+    if (!enabled || Math.abs(speed) < 2 || !this.grounded) {
       this.absRelease = 1;
-      this.absSlip = this.tire.slipRatio;
+      this.absSlip = slipRatio;
       return;
     }
-    const { slipRatio } = this.tire,
-      rate = (slipRatio - this.absSlip) / dt;
+    const rate = (slipRatio - this.absSlip) / dt;
     this.absSlip = slipRatio;
     // Looks ahead, or the wheel is long past the peak before the pressure is down.
     const error = 1 + (slipRatio + 0.02 * rate) / this.tireConfig.peakSlipRatio;

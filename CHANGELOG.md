@@ -4,6 +4,12 @@
 
 - The gearbox as a whole can wear out, with `mechanicalDamage.gearbox`, off by default. Crashes, heat, missing fluid and botched shifts harm it. It gets slow, wasteful and noisy, and in the end gives no drive. `car.state` has `gearboxCondition`, the event is `gearboxDamage`, and `car.damageGearbox()` does it by command.
 - Broken gears and botched shifts can be heard.
+- ABS works backwards, too. It used to take the brakes away after reversing under power, which doubled the way to a stop.
+- Calipers of a scaled model sit in the right place, and `car.dispose()` puts the body back under its parent.
+- Cancelling the signal of `enableAudio` after the sound has loaded does nothing. It used to leave an engine running that nothing could stop.
+- A car that leaves its `CarGroup` in the middle of a step loses its draft.
+- Loose parts ride on lifts, fall with `simulation.gravity`, and work far below zero.
+- Engines that rev lower than `transmission.launchRpm` close their clutch.
 
 ## 0.2.0
 
