@@ -5,6 +5,7 @@ import {
   defaultCarConfig,
   type EngineModelId,
   engineModels,
+  type HexColor,
   type PresetName,
   presets,
   type WheelIndex,
@@ -29,12 +30,14 @@ const PAINTS = {
   '#22262c': 'Graphite',
 } as const;
 
+export type CarName = PresetName | 'concept';
 export type Stunt = 'blowover' | 'rollover' | 'kerb' | 'headOn' | 'sideOn';
 
 export interface Game {
   readonly car: Car<readonly CarPart[]>;
-  readonly preset: PresetName;
-  choosePreset(name: PresetName): void;
+  readonly preset: CarName;
+  choosePreset(name: CarName): void;
+  paintCar(paint: HexColor): void;
   /** 0 to 1. */
   volume: number;
   readonly rig: CameraRig;
@@ -124,12 +127,15 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       kind: 'choice',
       label: 'Car',
-      options: (Object.keys(presets) as PresetName[]).map((value) => {
-        const preset: CarConfigInput = presets[value];
-        return { value, label: preset.name ?? defaultCarConfig.name };
-      }),
+      options: [
+        ...(Object.keys(presets) as PresetName[]).map((value) => {
+          const preset: CarConfigInput = presets[value];
+          return { value, label: preset.name ?? defaultCarConfig.name };
+        }),
+        { value: 'concept', label: 'Concept' },
+      ],
       get: () => game.preset,
-      set: (name) => game.choosePreset(name as PresetName),
+      set: (name) => game.choosePreset(name as CarName),
     },
     {
       kind: 'choice',
@@ -143,7 +149,7 @@ export function createTabs(game: Game): readonly Tab[] {
       label: 'Paint',
       options: Object.entries(PAINTS).map(([value, label]) => ({ value, label, swatch: value })),
       get: () => game.car.config.visuals.paint,
-      set: (paint) => game.car.configure({ visuals: { paint: paint as `#${string}` } }),
+      set: (paint) => game.paintCar(paint as HexColor),
     },
     { kind: 'action', label: 'Repair the car', run: () => game.repair() },
     ...(['wing', 'popUps'] as const).map((name): ToggleRow => ({

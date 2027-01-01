@@ -25,6 +25,10 @@ export interface CarModel {
    */
   readonly wheels?: readonly [Object3D, Object3D, Object3D, Object3D];
   /**
+   * Brake calipers inside `wheels`, in the same order. They steer and bounce with the wheel, but do not spin.
+   */
+  readonly calipers?: readonly [Object3D, Object3D, Object3D, Object3D];
+  /**
    * Meshes inside `wheels` that glow when hot, in the same order. Any material with an
    * `emissive` colour works: Standard, Physical, Lambert, Phong or Toon.
    */
@@ -110,6 +114,8 @@ export class CarView extends Group {
       if (custom) {
         const hub = new Group(),
           spinner = new Group();
+        const caliper = model.calipers?.[i];
+        if (caliper) this.fix(caliper, custom, hub);
         this.mount(custom, spinner);
         hub.add(spinner);
         built = { hub, spinner, tire: null, spokes: null, glowing: this.adoptDisc(model.brakeDiscs?.[i]) };
@@ -164,6 +170,29 @@ export class CarView extends Group {
       wheel.position.copy(place);
       if (parent) parent.add(wheel);
       else above.remove(wheel);
+    });
+  }
+
+  /** Takes a caliper out of its wheel and puts it on the hub, where it keeps its place next to the wheel. */
+  private fix(caliper: Object3D, wheel: Object3D, hub: Group): void {
+    const { parent } = caliper;
+    this.bodywork.updateWorldMatrix(true, true);
+    wheel.updateWorldMatrix(true, true);
+    const holder = new Group(),
+      middle = new Matrix4().setPosition(
+        new Vector3().setFromMatrixPosition(wheel.matrixWorld).applyMatrix4(this.bodywork.matrixWorld.clone().invert()),
+      );
+    // From the caliper's parent to the middle of the wheel, turned like the body.
+    const chain = this.bodywork.matrixWorld.clone().multiply(middle).invert();
+    if (parent) chain.multiply(parent.matrixWorld);
+    chain.premultiply(new Matrix4().extractRotation(this.bodywork.matrix));
+    chain.decompose(holder.position, holder.quaternion, holder.scale);
+    holder.add(caliper);
+    hub.add(holder);
+    this.giveBack.push(() => {
+      if (caliper.parent !== holder) return;
+      if (parent) parent.add(caliper);
+      else holder.remove(caliper);
     });
   }
 

@@ -9,6 +9,7 @@ import {
   HemisphereLight,
   type Mesh,
   type MeshBasicMaterial,
+  type MeshStandardMaterial,
   PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
@@ -19,7 +20,6 @@ import {
   Vector3,
   WebGLRenderer,
 } from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import {
   activeAero,
@@ -27,25 +27,26 @@ import {
   Car,
   type CarCommand,
   type CarConfigInput,
-  type CarOptions,
+  type CarModel,
   type CarPart,
   type Fluid,
+  type HexColor,
   LooseParts,
   MeshWorld,
   popUpLights,
-  type PresetName,
   presets,
   Rewind,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
 import { Circuit } from './circuit.js';
+import { conceptConfig, loadConceptCar } from './conceptCar.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { LeakEffects } from './LeakEffects.js';
 import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
-import { createTabs, type Stunt } from './settings.js';
+import { type CarName, createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
 import { TouchPad } from './TouchPad.js';
 import { createSky, createTrack } from './track.js';
@@ -79,7 +80,6 @@ const NIGHT = {
 const scene = new Scene();
 const mist = new Fog(DAY.horizon, 160, 1150);
 scene.fog = mist;
-scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
 const sky = new HemisphereLight('#dfeaf2', '#6b6458');
 scene.add(sky);
 const SUN_OFFSET = new Vector3(-22, 38, 19);
@@ -104,6 +104,8 @@ function setNight(on: boolean): void {
   night = on;
   const time = on ? NIGHT : DAY;
   scene.background = skyOf(time);
+  // Paint and glass mirror the sky of the day. At night it only shines less.
+  scene.environment ??= new PMREMGenerator(renderer).fromEquirectangular(skyOf(DAY)).texture;
   mist.color.set(time.horizon);
   scene.environmentIntensity = time.shine;
   sky.intensity = time.sky;
@@ -133,7 +135,9 @@ const loose = new LooseParts(world),
   leaks = new LeakEffects(world);
 scene.add(loose, leaks);
 
-let preset: PresetName = 'gt';
+let preset: CarName = 'gt';
+/** What the car wears instead of the built-in body. */
+let model: CarModel | null = null;
 let volume = 1;
 /** What the demo changes about every car. */
 const DEMO: CarConfigInput = {
@@ -152,8 +156,9 @@ const DEMO: CarConfigInput = {
 const extras = { wing: true, popUps: true };
 const buildParts = (): CarPart[] => [...(extras.wing ? [activeAero()] : []), ...(extras.popUps ? popUpLights() : [])];
 type AnyCar = Car<readonly CarPart[]>;
-const buildCar = (config: CarConfigInput | readonly CarConfigInput[], options: CarOptions = {}): AnyCar =>
-  new Car(config, { ...options, world, parts: buildParts() });
+const buildCar = (config: CarConfigInput | readonly CarConfigInput[]): AnyCar =>
+  // The wing and the pop-up lights are made for the built-in body.
+  new Car(config, model ? { world, model } : { world, parts: buildParts() });
 let car = buildCar([presets[preset], DEMO]);
 scene.add(car);
 const rivals = new Rivals(car, world, circuit);
@@ -242,9 +247,32 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
   car.emit('draft', { strength: draft });
   if (soundWanted) void turnSoundOn();
 }
-function choosePreset(name: PresetName): void {
+async function choosePreset(name: CarName): Promise<void> {
   preset = name;
-  replaceCar([presets[name], DEMO, { audio: { masterVolume: volume } }], 0);
+  let next: CarModel | null = null;
+  if (name === 'concept') {
+    hud.say('Loading the concept car');
+    try {
+      next = await loadConceptCar();
+    } catch (error) {
+      console.error(error);
+      hud.say('The concept car could not be loaded');
+      return;
+    }
+    // Another one was chosen in the meantime.
+    if (preset !== name) return;
+  }
+  model = next;
+  const config = name === 'concept' ? conceptConfig : presets[name];
+  replaceCar([config, DEMO, { audio: { masterVolume: volume } }], 0);
+}
+/** Paints the car, whatever it wears. */
+function paintCar(paint: HexColor): void {
+  car.configure({ visuals: { paint } });
+  model?.body.traverse((object) => {
+    const { material } = object as Mesh<BufferGeometry, MeshStandardMaterial>;
+    if (material?.name.startsWith('Paint 1')) material.color.set(paint);
+  });
 }
 /** Fits or removes parts. Keeps the tuning and the speed, but the car comes back repaired. */
 function refit(): void {
@@ -368,7 +396,8 @@ const menu = new Menu(
     get preset() {
       return preset;
     },
-    choosePreset,
+    choosePreset: (name) => void choosePreset(name),
+    paintCar,
     get volume() {
       return volume;
     },

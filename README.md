@@ -395,6 +395,7 @@ const car = new Car(config, {
   model: {
     body: gltf.scene, // +Z forward, origin on the ground midway between the axles
     wheels: [fl, fr, rl, rr], // optional; each centred on its own origin, spinning around X. They may be part of body
+    calipers: [cfl, cfr, crl, crr], // optional; inside the wheels, but they do not spin
     brakeDiscs: [dfl, dfr, drl, drr], // optional; these glow
     lamps: { tail: [tailL, tailR], brake: [tailL, tailR], left: blinkerL, right: blinkerR }, // optional
   },
