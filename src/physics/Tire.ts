@@ -89,8 +89,18 @@ export class Tire {
    * @param vy road speed to the tire's left
    * @param vs tread speed minus road speed, along the heading
    * @param lean sine of the tire's lean to the right of the road normal
+   * @param flat depth of the flat spot on the road right now, in metres
    */
-  update(load: number, vx: number, vy: number, vs: number, lean: number, surface: SurfaceConfig, dt: number): void {
+  update(
+    load: number,
+    vx: number,
+    vy: number,
+    vs: number,
+    lean: number,
+    flat: number,
+    surface: SurfaceConfig,
+    dt: number,
+  ): void {
     if (load <= 0) return this.release();
     const c = this.config,
       rolling = Math.abs(vx);
@@ -120,6 +130,7 @@ export class Tire {
     const grip =
       (surface.grip *
         lerp(c.blowout.grip, 1, this.pressure) *
+        (1 - c.flatSpots.gripLoss * clamp01(flat / c.blowout.flatSpotDepth)) *
         clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
         (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *
         (c.wear.rate > 0 ? sampleCurve(c.wear.grip, this.wear) : 1)) /

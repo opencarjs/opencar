@@ -182,6 +182,7 @@ export class CarView extends Group {
         shear,
         lean,
         wheel.rotation,
+        wheel.tire.flatSpots,
       );
     }
     if (glowing.length === 0) return;

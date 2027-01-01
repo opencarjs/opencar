@@ -9,15 +9,25 @@ const apart = (a: number, b: number): number => {
   return d > Math.PI ? TURN - d : d;
 };
 
+export interface FlatFace {
+  /** Rotation of the wheel, in radians, at which it lies on the road. */
+  readonly angle: number;
+  /** In metres. */
+  readonly depth: number;
+}
+
 /** Flat faces ground into a tire. Each is a chord of the circle, as wide as its depth makes it. */
 export class FlatSpots {
   private spots: { angle: number; depth: number }[] = [];
+  /** Goes up whenever the shape changes. */
+  version = 0;
   /** Depth of the deepest spot in metres. */
   depth = 0;
 
   constructor(private readonly radius: () => number) {}
 
   reset(): void {
+    if (this.spots.length > 0) this.version++;
     this.spots = [];
     this.depth = 0;
   }
@@ -47,5 +57,24 @@ export class FlatSpots {
     }
     spot.depth = Math.min(spot.depth + amount, this.radius() * DEEPEST, Math.max(most, spot.depth));
     this.depth = Math.max(this.depth, spot.depth);
+    this.version++;
+  }
+
+  get faces(): readonly FlatFace[] {
+    return this.spots;
+  }
+
+  /**
+   * The beat you feel once per turn, in metres, strongest when the deepest spot hits the road. A spot
+   * touches the road for only a few milliseconds, so this is wider than that: something that looks
+   * 60 times a second would miss it otherwise.
+   */
+  beat(rotation: number): number {
+    let beat = 0;
+    for (const { angle, depth } of this.spots) {
+      const cos = Math.cos(apart(rotation, angle));
+      if (cos > 0) beat = Math.max(beat, depth * cos ** 8);
+    }
+    return beat;
   }
 }

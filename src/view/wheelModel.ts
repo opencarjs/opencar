@@ -18,10 +18,16 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import type { BrakeConfig, CarConfig, TireConfig } from '../config/index.js';
+import type { FlatSpots } from '../physics/FlatSpots.js';
 import { clamp, smoothstep } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
 
-const AROUND = 56;
+const AROUND = 72;
+/** Flat spots are a few millimetres deep. Drawn like that nobody would see them, so they are drawn deeper. */
+const SHOWN_DEPTH = 5,
+  MOST_SHOWN = 0.03;
+/** How much lighter worn rubber is than the rest. */
+const SCUFF = [16, 14.5, 13] as const;
 
 /** A tire whose tread flattens on the road and whose sidewalls lean under side force. */
 export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
@@ -33,6 +39,9 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
   }[];
   private readonly tire: TireConfig;
   private lastKey = '';
+  private shape = -1;
+  /** Around the tire: tread missing in metres, angle of the flat face there, and how scuffed it is. */
+  private readonly worn = Array.from({ length: AROUND + 1 }, () => ({ missing: 0, face: 0, scuff: 0 }));
 
   constructor(tire: TireConfig, material: MeshStandardMaterial) {
     const { radius: R, rimRadius: rim, width: w } = tire,
@@ -84,6 +93,7 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute('normal', new BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+    geometry.setAttribute('color', new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
     super(geometry, material);
     this.tire = tire;
     this.profile = profile;
@@ -96,10 +106,12 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
    * @param squash how far the contact patch is pushed in, in metres
    * @param lean sideways shift of the contact patch, towards +x
    * @param tilt camber in radians, so the flat spot lies on the road
-   * @param rotation wheel spin in radians, which only moves the tread pattern
+   * @param rotation wheel spin in radians
+   * @param spots flat spots, which turn with the wheel
    */
-  pose(squash: number, lean: number, tilt: number, rotation: number): void {
-    const key = `${squash.toFixed(4)}|${lean.toFixed(4)}|${tilt.toFixed(3)}|${rotation.toFixed(3)}`;
+  pose(squash: number, lean: number, tilt: number, rotation: number, spots?: FlatSpots): void {
+    if (spots && spots.version !== this.shape) this.wear(spots);
+    const key = `${squash.toFixed(4)}|${lean.toFixed(4)}|${tilt.toFixed(3)}|${rotation.toFixed(3)}|${this.shape}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     const { radius: R, rimRadius: rim } = this.tire,
@@ -111,19 +123,27 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
     const floor = R - squash,
       slope = Math.tan(tilt);
     for (let i = 0, o = 0; i <= AROUND; i++) {
-      const angle = (i / AROUND) * Math.PI * 2 + rotation,
+      const own = (i / AROUND) * Math.PI * 2,
+        angle = own - rotation,
         sin = Math.sin(angle),
         cos = Math.cos(angle);
+      const { missing, face } = this.worn[i]!,
+        // A flat face looks one way all over.
+        nsin = missing > 0 ? Math.sin(face - rotation) : sin,
+        ncos = missing > 0 ? Math.cos(face - rotation) : cos;
       for (const point of profile) {
         let x = point.x,
           y = -point.r * cos;
-        const z = point.r * sin,
-          height = (point.r - rim) / (R - rim);
+        const height = (point.r - rim) / (R - rim),
+          lost = missing > 0 ? missing * smoothstep(0.55, 0.95, height) : 0,
+          z = (point.r - lost) * sin;
         const below = -y - (floor - slope * x);
         // The patch shifts as a whole and blends out around the tire.
         const near = smoothstep(0.35, 1, cos) * height;
         x += lean * near;
+        // What lies on the road stays there, although the spot is drawn deeper than it is.
         if (below > 0) y += below;
+        else y += lost * cos;
         x +=
           Math.sign(point.x) *
           Math.min(0.05, squash * 1.1) *
@@ -133,12 +153,42 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
         p[o + 1] = y;
         p[o + 2] = z;
         n[o] = point.nx;
-        n[o + 1] = -point.nr * cos;
-        n[o + 2] = point.nr * sin;
+        n[o + 1] = -point.nr * ncos;
+        n[o + 2] = point.nr * nsin;
         o += 3;
       }
     }
     position.needsUpdate = normal.needsUpdate = true;
+  }
+
+  /** Works out where tread is missing, and scuffs it there. */
+  private wear(spots: FlatSpots): void {
+    this.shape = spots.version;
+    const { radius: R, rimRadius: rim } = this.tire,
+      color = this.geometry.getAttribute('color');
+    this.worn.forEach((at, i) => {
+      const own = (i / AROUND) * Math.PI * 2;
+      at.missing = at.scuff = 0;
+      for (const { angle, depth } of spots.faces) {
+        const cos = Math.cos(own - angle),
+          shown = Math.min(depth * SHOWN_DEPTH, MOST_SHOWN, (R - rim) * 0.4);
+        const missing = cos > 0 ? R - (R - shown) / cos : 0;
+        if (missing <= at.missing) continue;
+        at.missing = missing;
+        at.face = angle;
+        at.scuff = smoothstep(0, 0.0015, depth) * smoothstep(0, 0.3, missing / shown);
+      }
+      this.profile.forEach((point, j) => {
+        const worn = at.scuff * smoothstep(0.8, 0.97, (point.r - rim) / (R - rim));
+        color.setXYZ(
+          i * this.profile.length + j,
+          1 + (SCUFF[0] - 1) * worn,
+          1 + (SCUFF[1] - 1) * worn,
+          1 + (SCUFF[2] - 1) * worn,
+        );
+      });
+    });
+    color.needsUpdate = true;
   }
 }
 
@@ -314,7 +364,7 @@ export type WheelMaterials = {
 
 export function createWheelMaterials(config: CarConfig): WheelMaterials {
   return {
-    rubber: new MeshStandardMaterial({ color: '#141416', roughness: 0.92, side: DoubleSide }),
+    rubber: new MeshStandardMaterial({ vertexColors: true, color: '#141416', roughness: 0.92, side: DoubleSide }),
     rim: new MeshStandardMaterial({ color: config.visuals.rim, metalness: 0.85, roughness: 0.3, side: DoubleSide }),
     caliper: new MeshStandardMaterial({ color: config.visuals.caliper, metalness: 0.2, roughness: 0.45 }),
   };

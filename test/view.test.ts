@@ -18,6 +18,7 @@ import {
 import { Car } from '../src/Car.js';
 import { resolveCarConfig } from '../src/config/index.js';
 import { presets } from '../src/config/presets.js';
+import { FlatSpots } from '../src/physics/FlatSpots.js';
 import { BodyShape } from '../src/view/bodyModel.js';
 import { Spokes, TireMesh } from '../src/view/wheelModel.js';
 import { FlatWorld } from '../src/world/VehicleWorld.js';
@@ -237,5 +238,71 @@ describe('built-in model', () => {
           .cross(corner(i + 2).sub(a));
       expect(face.dot(new Vector3().fromBufferAttribute(normal, index.getX(i)))).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('flat spots on the tire', () => {
+  const config = resolveCarConfig().tires.front,
+    R = config.radius;
+  const create = (): TireMesh => new TireMesh(config, new MeshStandardMaterial());
+  /** Outer radius of the tread in a direction, given as the angle from straight down towards the front. */
+  const radiusAt = (mesh: TireMesh, direction: number): number => {
+    const p = mesh.geometry.getAttribute('position');
+    let radius = 0;
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i),
+        z = p.getZ(i);
+      const off = Math.atan2(z, -y) - direction;
+      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 0.05) radius = Math.max(radius, Math.hypot(y, z));
+    }
+    return radius;
+  };
+  const worn = (depth: number): FlatSpots => {
+    const spots = new FlatSpots(() => R);
+    spots.grind(0, depth);
+    return spots;
+  };
+
+  it('are cut into the tread, deeper for deeper spots, and go away with a new tire', () => {
+    const mesh = create(),
+      spots = worn(0.001);
+    mesh.pose(0, 0, 0, Math.PI, spots);
+    const shallow = radiusAt(mesh, -Math.PI);
+    expect(shallow).toBeLessThan(R - 0.003);
+    expect(radiusAt(mesh, 0)).toBeCloseTo(R, 3);
+    spots.grind(0, 0.003);
+    mesh.pose(0, 0, 0, Math.PI, spots);
+    expect(radiusAt(mesh, -Math.PI)).toBeLessThan(shallow - 0.003);
+    spots.reset();
+    mesh.pose(0, 0, 0, Math.PI, spots);
+    expect(radiusAt(mesh, -Math.PI)).toBeCloseTo(R, 3);
+  });
+
+  it('turn the same way as the rim', () => {
+    const mesh = create();
+    // A quarter turn forwards takes what was on the road to the back.
+    mesh.pose(0, 0, 0, Math.PI / 2, worn(0.003));
+    const point = new Vector3(0, -1, 0).applyAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
+    expect(point.z).toBeCloseTo(-1, 6);
+    expect(radiusAt(mesh, -Math.PI / 2)).toBeLessThan(R - 0.01);
+    expect(radiusAt(mesh, Math.PI / 2)).toBeCloseTo(R, 3);
+  });
+
+  it('do not lift the tire off the road', () => {
+    const mesh = create(),
+      squash = 0.012;
+    mesh.pose(squash, 0, 0, 0, worn(0.009));
+    const p = mesh.geometry.getAttribute('position');
+    let lowest = 0;
+    for (let i = 0; i < p.count; i++) lowest = Math.min(lowest, p.getY(i));
+    expect(lowest).toBeCloseTo(-(R - squash), 4);
+  });
+
+  it('are scuffed', () => {
+    const mesh = create(),
+      brightest = (): number => Math.max(...mesh.geometry.getAttribute('color').array);
+    expect(brightest()).toBe(1);
+    mesh.pose(0, 0, 0, 0, worn(0.002));
+    expect(brightest()).toBeGreaterThan(3);
   });
 });

@@ -57,6 +57,9 @@ export interface Headlamp {
   height?: number;
 }
 
+/** Distance in metres from the steering axis to the middle of the contact patch. */
+const SCRUB_RADIUS = 0.03;
+
 /** Steepest ground a wheel can stand on, as the cosine against the car's up axis. */
 const MIN_GROUND_COSINE = 0.25;
 
@@ -81,7 +84,7 @@ export class CarSimulation {
   steerAngle = 0;
   /** 1 lets the throttle through, lower is traction control cutting in. */
   tractionLimit = 1;
-  /** Sum of front self-aligning torque in N*m, for force feedback. */
+  /** Sum of front self-aligning torque in N*m, for force feedback. Pulses with flat spots. */
   steeringTorque = 0;
   /** Brake pedal as the brakes see it, 0..1, after the pedals were swapped for reversing. */
   brakePedal = 0;
@@ -366,6 +369,7 @@ export class CarSimulation {
         const resistance = w.grounded
           ? (w.tireConfig.rollingResistance +
               w.surface.rollingResistance +
+              w.tire.flatSpots.depth * w.tireConfig.flatSpots.rollingResistance +
               (1 - w.tire.pressure) * w.tireConfig.blowout.rollingResistance) *
             w.load *
             w.tireConfig.radius
@@ -560,15 +564,15 @@ export class CarSimulation {
       tire = w.tireConfig;
     c.reach += (c.mountSpeed - c.groundSpeed) * h;
     w.rotation += w.spin * h;
-    const radius = tire.radius - w.tire.flatSpots.at(w.rotation);
-    w.deflection = w.grounded ? Math.max(0, radius - c.reach - w.compression) : 0;
+    const flat = w.tire.flatSpots.at(w.rotation);
+    w.deflection = w.grounded ? Math.max(0, tire.radius - flat - c.reach - w.compression) : 0;
     w.load = 0;
     if (w.deflection > 0) {
       const sidewall = (tire.radius - tire.rimRadius) * 0.75;
       const rim = Math.max(0, w.deflection - sidewall) * tire.verticalStiffness * 5;
       w.load = Math.max(0, w.tireStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed));
     }
-    w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, w.surface, h);
+    w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, flat, w.surface, h);
     w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
 
     const strut = w.strut(this.wheels[w.index ^ 1]!, w.hubSpeed - c.mountSpeed);
@@ -604,7 +608,10 @@ export class CarSimulation {
       w.roadTemperature = w.surface.temperature ?? roadTemperature;
       w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, rate, dt);
       w.updateBrakeHeat(this.config, speed, dt);
-      if (w.axle === 'front') this.steeringTorque += w.tire.aligningTorque;
+      // A flat spot jolts its wheel, which tugs at the steering from its side.
+      if (w.axle === 'front' && w.grounded)
+        this.steeringTorque +=
+          w.tire.aligningTorque + w.side * w.tire.flatSpots.beat(w.rotation) * w.tireStiffness * SCRUB_RADIUS;
     }
   }
 

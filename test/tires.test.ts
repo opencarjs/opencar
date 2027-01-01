@@ -77,6 +77,53 @@ describe('flat spots', () => {
   });
 });
 
+describe('driving on flat spots', () => {
+  const worn = (depth: number, config: CarConfigInput = {}, speed = 20): CarSimulation => {
+    const car = simulate(config, { speed });
+    run(car, 0.5);
+    if (depth > 0) for (const w of car.wheels) w.tire.flatSpots.grind(w.index, depth);
+    return car;
+  };
+
+  it('costs speed, more with deeper ones', () => {
+    const coast = (depth: number): number => {
+      const car = worn(depth);
+      car.drivetrain.selectGear(0);
+      run(car, 4);
+      return car.forwardSpeed;
+    };
+    const [round, shallow, deep] = [coast(0), coast(0.002), coast(0.008)] as const;
+    expect(shallow).toBeLessThan(round - 0.1);
+    expect(deep).toBeLessThan(shallow - 0.3);
+  });
+
+  it('lengthens hard stops', () => {
+    const stop = (depth: number): number => {
+      const car = worn(depth, { assists: { autoReverse: false } }, 28),
+        from = car.body.position.z;
+      car.input.brake = 1;
+      run(car, 10, () => car.forwardSpeed < 0.3);
+      return car.body.position.z - from;
+    };
+    expect(stop(0.008)).toBeGreaterThan(stop(0) + 1);
+  });
+
+  it('tugs at the steering wheel once per turn, slowly enough to catch at 60 Hz', () => {
+    const pulse = (depth: number): number => {
+      const car = simulate({}, { speed: 28 });
+      run(car, 0.5);
+      if (depth > 0) car.wheels[0]!.tire.flatSpots.grind(0, depth);
+      const felt: number[] = [];
+      let step = 0;
+      run(car, 1, () => {
+        if (step++ % 4 === 0) felt.push(car.steeringTorque);
+      });
+      return Math.max(...felt) - Math.min(...felt);
+    };
+    expect(pulse(0.003)).toBeGreaterThan(pulse(0) + 10);
+  });
+});
+
 describe('blowouts', () => {
   it('drop the car onto its rim, drag it to that side and slow it down', () => {
     const coast = (burst: boolean): CarSimulation => {
