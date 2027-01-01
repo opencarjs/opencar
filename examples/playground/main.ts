@@ -119,8 +119,16 @@ function setNight(on: boolean): void {
 setNight(false);
 
 const camera = new PerspectiveCamera(50, 1, 0.08, 2600),
-  listener = new AudioListener();
-camera.add(listener);
+  listener = hear();
+if (listener) camera.add(listener);
+/** Some browsers inside other apps have no sound at all. The car drives anyway. */
+function hear(): AudioListener | null {
+  try {
+    return new AudioListener();
+  } catch {
+    return null;
+  }
+}
 
 const circuit = new Circuit(),
   ourTrack = new Group().add(createTrack(), createScenery(circuit)),
@@ -303,7 +311,7 @@ let soundWanted = false;
 async function turnSoundOn(): Promise<void> {
   const current = car;
   try {
-    await current.enableAudio(listener);
+    if (listener) await current.enableAudio(listener);
   } catch (error) {
     // Another car replaced this one while it was loading. That one starts its own sound.
     if (current !== car) return;
@@ -317,7 +325,7 @@ for (const type of ['pointerdown', 'pointerup', 'keydown'])
     if (!soundWanted) {
       soundWanted = true;
       void turnSoundOn();
-    } else if (listener.context.state === 'suspended') void listener.context.resume();
+    } else if (listener?.context.state === 'suspended') void listener.context.resume();
   });
 
 const rig = new CameraRig(camera);
@@ -425,16 +433,24 @@ function switchNight(on: boolean): void {
   // Nobody wants to start the night in the dark.
   if (on && car.state.getState().lights.headlights === 'off') car.send('headlights.low');
 }
+/** Browsers inside other apps may not have controllers, or not allow them. */
+function readGamepads(): readonly (Gamepad | null)[] {
+  try {
+    return navigator.getGamepads();
+  } catch {
+    return [];
+  }
+}
 const isCommand = (action: Action | CarCommand): action is CarCommand => action.includes('.');
 const controls = new Controls({
   keys: window,
-  gamepads: () => navigator.getGamepads(),
+  gamepads: readGamepads,
   onAction: (action) => (isCommand(action) ? car.send(action) : actions[action]()),
   onStep: (step) => menu.step(step),
   onDevice: (device) => {
     document.body.dataset['device'] = device;
     // A controller button does not count as permission for sound.
-    if (device === 'gamepad' && listener.context.state === 'suspended') hud.say('Click once to turn the sound on');
+    if (device === 'gamepad' && listener?.context.state === 'suspended') hud.say('Click once to turn the sound on');
   },
 });
 lookWithMouse(renderer.domElement, controls);
