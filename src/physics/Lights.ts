@@ -2,6 +2,7 @@ import type { CarConfig } from '../config/index.js';
 import { type LampName, lampNames, type Lamps } from '../state/carState.js';
 import type { EventSpine } from '../state/EventSpine.js';
 import { DEG } from './math.js';
+import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 
 /** What the lamps need to know about the car. */
 export interface LightInputs {
@@ -18,6 +19,8 @@ export interface LightInputs {
 /** Seconds the automatic rain light stays on after the last wet ground. */
 const RAIN_HOLD = 4;
 
+const SAVED = ['blinkTime', 'turned', 'indicating', 'rainTime', 'sinceWet'] as const;
+
 /** Turns switches, pedals and time into lit lamps. */
 export class Lights {
   private blinkTime = 0;
@@ -25,9 +28,18 @@ export class Lights {
   private turned = 0;
   private indicating: string = 'off';
   private rainTime = 0;
-  private sinceWet = Infinity;
+  /** A long time, but one that JSON can hold. */
+  private sinceWet = 1e6;
 
   constructor(private readonly spine: EventSpine) {}
+
+  save(): SavedFields {
+    return saveFields(this, SAVED);
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    loadFields(this, SAVED, saved, where);
+  }
 
   update({ lights: c }: CarConfig, { brake, steer, yawRate, wet }: LightInputs, dt: number): void {
     const { spine } = this;

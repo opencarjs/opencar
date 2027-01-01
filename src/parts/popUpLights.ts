@@ -13,6 +13,7 @@ import {
 
 import type { CarConfig, Vec3 } from '../config/index.js';
 import { clamp, DEG } from '../physics/math.js';
+import { loadFields } from '../physics/snapshot.js';
 import { createMachine } from '../state/machine.js';
 import { BodyShape } from '../view/bodyModel.js';
 import { type CarPart, definePart, perConfig } from './part.js';
@@ -111,6 +112,12 @@ function popUp<const N extends string>(
           // It lights the road once it is nearly up. A broken one stays where it was, and dark.
           headlamp.level = context.state === 'broken' ? 0 : clamp(raised * 3 - 2, 0, 1);
           headlamp.height = hinge().at[1] + 0.07;
+        },
+        save: () => ({ raised, wanted, before }),
+        load(saved) {
+          const fields = { raised, wanted, before };
+          loadFields(fields, Object.keys(fields), saved, 'pop-up light');
+          ({ raised, wanted, before } = fields);
         },
         view() {
           const { at, slope } = hinge(),

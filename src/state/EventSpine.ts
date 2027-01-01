@@ -1,3 +1,4 @@
+import { asFields, misfit, type Saved, type SavedFields } from '../physics/snapshot.js';
 import {
   type CarCommand,
   type CarState,
@@ -24,6 +25,18 @@ import type { Machine } from './machine.js';
 import { callEach, createStore, type Store } from './store.js';
 
 type Tires = CarState['tires'];
+
+/** Whether a value has the same shape as the one it replaces. Lists may have any length, except the one for the tires. */
+function alike(value: unknown, like: unknown): boolean {
+  if (Array.isArray(like)) return Array.isArray(value) && (typeof like[0] !== 'string' || value.length === like.length);
+  if (typeof like === 'object' && like !== null)
+    return (
+      typeof value === 'object' &&
+      value !== null &&
+      Object.entries(like).every(([key, each]) => alike((value as Record<string, unknown>)[key], each))
+    );
+  return typeof value === typeof like && !Number.isNaN(value);
+}
 
 /** What an event means for the state. Pure, and the only place that knows. */
 function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
@@ -99,6 +112,7 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
     case 'blowover':
     case 'rollover':
     case 'kerb':
+    case 'load':
     case 'collision':
       return {};
   }
@@ -159,6 +173,32 @@ export class EventSpine {
     const own = this.listeners.get(happened.name);
     if (own) callEach(own, (listener) => listener(happened.event as never), errors);
     callEach(this.everything, (listener) => listener(happened), errors);
+  }
+
+  save(): SavedFields {
+    return structuredClone(this.state) as unknown as SavedFields;
+  }
+
+  /** Parts keep their state if the save does not know them, and saved parts that are not fitted are left out. */
+  load(saved: Saved | undefined, where: string): void {
+    const { parts, ...rest } = asFields(saved, where),
+      known = Object.entries(initialCarState()).filter(([key]) => key !== 'parts'),
+      next: Record<string, unknown> = {};
+    for (const [key, like] of known) {
+      const value = rest[key];
+      if (!alike(value, like)) throw misfit(`${where}.${key}`);
+      next[key] = structuredClone(value);
+    }
+    const saves = asFields(parts, `${where}.parts`);
+    next['parts'] = Object.fromEntries(
+      Object.entries(this.state.parts).map(([name, state]) => {
+        const value = saves[name] ?? state;
+        if (typeof value !== 'string' || !this.parts.get(name)?.states.includes(value))
+          throw misfit(`${where}.parts.${name}`);
+        return [name, value];
+      }),
+    );
+    this.store.setState(next);
   }
 
   /** Gives a part its place in the state. */

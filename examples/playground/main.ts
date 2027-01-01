@@ -27,6 +27,7 @@ import {
   popUpLights,
   type PresetName,
   presets,
+  Rewind,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
 import { type Action, Controls } from './controls.js';
@@ -383,10 +384,31 @@ resize();
 const timer = new Timer();
 timer.connect(document);
 const hooks = { paused: false };
+/** The last half minute of all cars. Starts over when a car is exchanged. */
+let film = new Rewind([]),
+  cast: readonly AnyCar[] = [],
+  rewound = false;
+function move(dt: number): void {
+  const now = [car, ...rivals.cars];
+  if (now.length !== cast.length || now.some((c, i) => c !== cast[i])) {
+    cast = now;
+    film = new Rewind(cast, { seconds: 30 });
+  }
+  if (controls.rewinding) {
+    if (!rewound) hud.say(film.available > 0.5 ? 'Rewinding' : 'Nothing to rewind');
+    rewound = true;
+    film.back(dt * 2);
+    for (const each of cast) each.render(dt);
+    return;
+  }
+  rewound = false;
+  // Moves the player's car too, because they can hit each other.
+  rivals.update(dt);
+  film.record(dt);
+}
 function frame(dt: number): void {
   const passed = menu.open && frozen ? 0 : dt;
-  // Moves the player's car too, because they can hit each other.
-  if (passed > 0) rivals.update(passed);
+  if (passed > 0) move(passed);
   // The menu shows the car from the front, except where you choose the camera.
   const showroom = menu.open && menu.current !== 'View' && rig.view < 2;
   document.body.classList.toggle('showroom', showroom);

@@ -2,6 +2,7 @@ import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, type O
 
 import type { CarConfig, Vec3 } from '../config/index.js';
 import { clamp, DEG } from '../physics/math.js';
+import { loadFields, saveFields } from '../physics/snapshot.js';
 import { createMachine } from '../state/machine.js';
 import { BodyShape } from '../view/bodyModel.js';
 import { type CarPart, definePart, perConfig } from './part.js';
@@ -94,6 +95,8 @@ export function activeAero({
           force.set(0, -pressure * downforceArea * pose.down, -pressure * airBrakeArea * pose.drag);
           context.applyForce(force, at.set(...pivot()));
         },
+        save: () => saveFields(pose, Object.keys(pose)),
+        load: (saved) => loadFields(pose, Object.keys(pose), saved, 'wing'),
         view() {
           const own = object ? null : buildWing(simulation.config.chassis.width, simulation.config.visuals.trim);
           const root = new Group(),

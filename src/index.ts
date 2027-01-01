@@ -1,4 +1,5 @@
 export { Car, type CarOptions } from './Car.js';
+export { Rewind, type RewindOptions } from './Rewind.js';
 export { CarGroup, type CarGroupOptions, SimulationGroup } from './CarGroup.js';
 export {
   CarConfigError,
@@ -17,6 +18,7 @@ export {
   CarSimulation,
   type CarFluids,
   type CarFuel,
+  type CarSave,
   type CarInput,
   type CarTemperatures,
   type Headlamp,

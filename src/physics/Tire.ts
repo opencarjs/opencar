@@ -1,7 +1,25 @@
 import type { SurfaceConfig, TireConfig } from '../config/index.js';
 import { FlatSpots } from './FlatSpots.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, smoothstep } from './math.js';
+import { asFields, loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 
+const SAVED = [
+  'stretchX',
+  'stretchY',
+  'forceX',
+  'forceY',
+  'slipRatio',
+  'slipAngle',
+  'slip',
+  'slidingPower',
+  'aligningTorque',
+  'temperature',
+  'tread',
+  'damage',
+  'pressure',
+  'shredded',
+  'bare',
+] as const;
 /** Combined slip, in multiples of peak slip, beyond which the contact patch stops winding up. */
 const MAX_SLIP = 6;
 
@@ -192,6 +210,15 @@ export class Tire {
     this.slidingPower = Math.abs(fx * vs) + Math.abs(fy * vy);
     // The pneumatic trail shrinks as the patch starts to slide, which is what makes steering go light.
     this.aligningTorque = -fy * c.width * 0.16 * clamp(1 - s / 1.4, -0.1, 1);
+  }
+
+  save(): SavedFields {
+    return { ...saveFields(this, SAVED), flatSpots: this.flatSpots.save() };
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    loadFields(this, SAVED, saved, where);
+    this.flatSpots.load(asFields(saved, where)['flatSpots'], `${where}.flatSpots`);
   }
 
   /** Advances the temperature using power averaged over the step. */

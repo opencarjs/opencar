@@ -86,6 +86,8 @@ export interface CarEventMap {
   gearBreak: { readonly gear: number; readonly cause: GearBreakCause };
   /** The clutch is worn, or burnt through. */
   clutchDamage: { readonly condition: Exclude<ClutchCondition, 'healthy'>; readonly cause: ClutchDamageCause };
+  /** `car.load` put the car back into an earlier state. What changed shows in `car.state`. */
+  load: Record<string, never>;
   /** The tank became low or empty, or has enough again. */
   fuelLevel: { readonly from: FuelLevel; readonly to: FuelLevel };
   /** A differential broke. */

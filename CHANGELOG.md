@@ -14,6 +14,7 @@
 - Temperatures: tires now also trade heat with the road (`simulation.roadTemperature`, and `temperature` per surface). Read them all from `car.temperatures`.
 - Engine, coolant, gearbox fluid and brake fluid have temperatures too. An overheated engine loses torque, a hot gearbox loses more of it, and boiling brake fluid makes the pedal soft. Cars start warm, so normal driving is unchanged.
 - Mechanical damage, off by default: `mechanicalDamage.leaks`, `mechanicalDamage.engine` and `mechanicalDamage.gears`. Crashes make coolant, engine oil, gearbox fluid and brake fluid leak, engines wear out and seize, and gears break. `car.leak()`, `car.damageEngine()` and `car.breakGear()` do it by command, `car.refill()` seals and fills up, and `car.fluids` tells what is left.
+- `car.save()` and `car.load()` keep everything about a car as plain data, and `Rewind` plays the last seconds backwards.
 - Fuel, with consumption off by default: `fuel.consumption` empties the tank by the power the engine makes, and the car gets lighter. `car.fuel` tells litres and consumption, `car.setFuel()` fills it, and crashes at the back can make it leak.
 - Clutch and differentials heat up when they slip. With `mechanicalDamage.clutch` and `mechanicalDamage.differentials`, both off by default, they also wear out, burn and break. `car.wearClutch()` and `car.breakDifferential()` do it by command.
 - ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.

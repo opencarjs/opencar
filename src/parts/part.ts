@@ -2,6 +2,7 @@ import type { Object3D, Vector3 } from 'three';
 
 import type { CarConfig, Vec3 } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
+import type { Saved } from '../physics/snapshot.js';
 import type { LampName } from '../state/carState.js';
 import type { Machine } from '../state/machine.js';
 import type { LampMeshes } from '../view/lamps.js';
@@ -47,6 +48,10 @@ export interface PartView {
 export interface PartInstance {
   /** Called on every physics step, before forces act. */
   step?(dt: number): void;
+  /** Plain data for `car.save()`, if the part has something that its state does not say. */
+  save?(): Saved;
+  /** Takes back what `save` gave. Not called for saves from before the part was fitted. */
+  load?(saved: Saved): void;
   /** Called only if the car is drawn, and again whenever its looks change. */
   view?(): PartView;
 }

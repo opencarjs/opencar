@@ -166,6 +166,11 @@ export class CarView extends Group {
     this.beams.update(config, lamps, simulation.headlamps);
   }
 
+  /** Call when the car was put into another state, before the next update. */
+  jump(): void {
+    for (const { spokes } of this.wheelModels) spokes?.jump();
+  }
+
   private poseWheel(wheel: Wheel, { hub, spinner, tire, spokes, glowing }: WheelModel, config: CarConfig): void {
     hub.position.copy(wheel.restPosition).add(wheel.damage);
     hub.position.y += wheel.compression;

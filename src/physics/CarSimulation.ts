@@ -30,6 +30,7 @@ import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
 import { clamp, clamp01, DEG, ease, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
+import { asFields, asList, loadFields, type Saved, saveFields } from './snapshot.js';
 import { combinedMass, SoftBody } from './SoftBody.js';
 import { Surroundings } from './Surroundings.js';
 import { Wheel } from './Wheel.js';
@@ -92,6 +93,32 @@ export interface Headlamp {
   level: number;
   height?: number;
 }
+
+const SAVE_FORMAT = 1;
+/** What `car.save()` returns. Plain data: keep it, send it, or turn it into JSON. */
+export interface CarSave {
+  readonly format: typeof SAVE_FORMAT;
+  readonly [part: string]: Saved;
+}
+const SAVED = [
+  'forwardSpeed',
+  'steerAngle',
+  'tractionLimit',
+  'steeringTorque',
+  'brakePedal',
+  'reversing',
+  'engineHit',
+  'previousPosition',
+  'previousQuaternion',
+  'weighedFuel',
+  'slosh',
+  'lastVelocity',
+  'accumulator',
+  'dragThrottle',
+  'tumbling',
+] as const;
+const SAVED_BODY = ['position', 'quaternion', 'velocity', 'angularVelocity'] as const;
+const SAVED_CORNER = ['sinceKerb', 'hit'] as const;
 
 /** Steps in the ground lower than this, in metres, are just rough ground. */
 const MIN_STEP = 0.012;
@@ -407,9 +434,8 @@ export class CarSimulation {
 
   /** Applies a new configuration without disturbing the car's motion. */
   /** Works out mass, balance and inertia, which change as the tank empties. */
-  private weigh(): void {
-    const { chassis: c, tires, fuel } = this.config,
-      { fuel: level } = this.fluidSystems.levels;
+  private weigh(level = this.fluidSystems.levels.fuel): void {
+    const { chassis: c, tires, fuel } = this.config;
     this.weighedFuel = level;
     const unsprung = 2 * (tires.front.mass + tires.rear.mass),
       // Most of a very light car cannot be fuel.
@@ -453,6 +479,98 @@ export class CarSimulation {
   /** False while the engine gets no fuel: the tank is empty, or what is left sloshes away from the pump. */
   get feeding(): boolean {
     return this.fluidSystems.feeding;
+  }
+
+  /**
+   * Everything about the car as plain data that survives JSON: where it is, how fast, how dented, worn, hot and full.
+   * It does not hold the config or the pedals.
+   */
+  save(): CarSave {
+    return {
+      format: SAVE_FORMAT,
+      car: saveFields(this, SAVED),
+      body: saveFields(this.body, SAVED_BODY),
+      corners: this.corners.map((c) => saveFields(c, SAVED_CORNER)),
+      wheels: this.wheels.map((w) => w.save()),
+      drivetrain: this.drivetrain.save(),
+      fluids: this.fluidSystems.save(),
+      softBody: this.softBody?.save() ?? null,
+      air: this.air.save(),
+      lights: this.lights.save(),
+      state: this.events.save(),
+      parts: Object.fromEntries(
+        this.parts.flatMap(({ definition: { name }, instance }) => (instance.save ? [[name, instance.save()]] : [])),
+      ),
+    };
+  }
+
+  /**
+   * Puts the car back into a saved state. With the same config, world and pedals it then drives on exactly as it
+   * did. Throws and changes nothing if the save does not fit.
+   */
+  load(save: CarSave): void {
+    const before = this.save();
+    try {
+      this.restore(save);
+    } catch (error) {
+      this.restore(before);
+      throw error;
+    }
+    this.events.emit('load', {});
+  }
+
+  /** Moves the car part of the way, 0 to 1, to where another save has it. Smooths the steps between two saves. */
+  blend(save: CarSave, share: number): void {
+    const { body } = this,
+      position = new Vector3(),
+      quaternion = new Quaternion();
+    const towards = (
+      at: Vector3,
+      turn: Quaternion,
+      saved: Saved | undefined,
+      keys: readonly [string, string],
+    ): void => {
+      const pose = { [keys[0]]: position, [keys[1]]: quaternion };
+      loadFields(pose, keys, saved, 'pose');
+      at.lerp(position, share);
+      turn.slerp(quaternion, share);
+    };
+    towards(body.position, body.quaternion, save['body'], ['position', 'quaternion']);
+    towards(this.previousPosition, this.previousQuaternion, save['car'], ['previousPosition', 'previousQuaternion']);
+    const time = { accumulator: 0 };
+    loadFields(time, ['accumulator'], save['car'], 'car');
+    this.accumulator = lerp(this.accumulator, time.accumulator, share);
+    this.locate();
+    this.interpolate(this.accumulator * this.config.simulation.rate);
+  }
+
+  private restore(save: CarSave): void {
+    const data = asFields(save, 'the save');
+    if (data['format'] !== SAVE_FORMAT)
+      throw new Error(`Cannot load a save of format ${JSON.stringify(data['format'])}`);
+    // First, because the rest asks the state what is broken.
+    this.events.load(data['state'], 'state');
+    this.fluidSystems.load(data['fluids'], 'fluids');
+    loadFields(this, SAVED, data['car'], 'car');
+    loadFields(this.body, SAVED_BODY, data['body'], 'body');
+    this.body.force.set(0, 0, 0);
+    this.body.torque.set(0, 0, 0);
+    asList(data['corners'], 'corners', 4).forEach((c, i) =>
+      loadFields(this.corners[i]!, SAVED_CORNER, c, `corners.${i}`),
+    );
+    asList(data['wheels'], 'wheels', 4).forEach((w, i) => this.wheels[i]!.restore(w, `wheels.${i}`, this.config));
+    this.drivetrain.load(data['drivetrain'], 'drivetrain');
+    this.softBody?.load(data['softBody'], 'softBody');
+    this.air.load(data['air'], 'air');
+    this.lights.load(data['lights'], 'lights');
+    const parts = asFields(data['parts'], 'parts');
+    for (const { definition, instance } of this.parts) {
+      const part = parts[definition.name];
+      if (part !== undefined) instance.load?.(part);
+    }
+    this.weigh(this.weighedFuel);
+    this.locate();
+    this.interpolate(this.accumulator * this.config.simulation.rate);
   }
 
   /** Litres in the tank and what the engine burns. */

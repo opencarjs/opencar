@@ -16,7 +16,8 @@ export const BINDINGS: readonly { readonly name: string; readonly keys: string; 
   { name: 'Fog lamps, front and rear', keys: 'G B', pad: 'In the menu' },
   { name: 'Rain light', keys: 'V', pad: 'In the menu' },
   { name: 'Day or night', keys: 'N', pad: 'In the menu' },
-  { name: 'Back to the start', keys: 'R', pad: 'Y' },
+  { name: 'Rewind, while held', keys: 'R', pad: 'Y' },
+  { name: 'Back to the start', keys: 'Backspace', pad: 'In the menu' },
   { name: 'Back onto the wheels', keys: 'U', pad: 'In the menu' },
   { name: 'Repair', keys: 'F', pad: 'In the menu' },
   { name: 'Telemetry', keys: 'T', pad: 'In the menu' },
@@ -51,7 +52,7 @@ const KEY_ACTIONS: Readonly<Record<string, Action | CarCommand>> = {
   KeyE: 'shiftUp',
   KeyQ: 'shiftDown',
   Tab: 'camera',
-  KeyR: 'reset',
+  Backspace: 'reset',
   KeyF: 'repair',
   KeyU: 'recover',
   KeyT: 'telemetry',
@@ -107,7 +108,6 @@ const PAD_ACTIONS: readonly (readonly [button: number, action: Action | CarComma
   [PAD.b, 'shiftUp'],
   [PAD.x, 'shiftDown'],
   [PAD.rb, 'camera'],
-  [PAD.y, 'reset'],
   [PAD.menu, 'menu'],
   [PAD.up, 'headlights.next'],
   [PAD.left, 'indicators.left'],
@@ -159,6 +159,8 @@ export class Controls {
   readonly look = { x: 0, y: 0 };
   /** Hands keys and buttons to the menu. The car gets no input meanwhile. */
   inMenu = false;
+  /** Whether the player wants to go back in time. */
+  rewinding = false;
   private readonly held = new Set<string>();
   /** Pedals and steering as worked by keys. */
   private readonly eased = { throttle: 0, brake: 0, steer: 0 };
@@ -208,6 +210,7 @@ export class Controls {
       Object.assign(this.eased, { throttle: 0, brake: 0, steer: 0 });
       Object.assign(input, { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
       this.look.x = this.look.y = 0;
+      this.rewinding = false;
       const pad = this.readPad();
       if (this.inMenu) this.navigate(pad, dt);
       return;
@@ -231,6 +234,7 @@ export class Controls {
     input.steer = stick || eased.steer;
     input.handbrake = Math.max(key('Space'), button(PAD.a));
     input.clutch = Math.max(key('ShiftLeft', 'ShiftRight'), button(PAD.lb));
+    this.rewinding = key('KeyR') > 0 || button(PAD.y) > 0.5;
 
     const tilt = Math.hypot(axis(2), axis(3)),
       reach = live(tilt, LOOK_DEAD_ZONE);
