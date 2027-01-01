@@ -1,7 +1,8 @@
 import { Vector3 } from 'three';
 
 import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
-import { defaultCarConfig } from '../config/index.js';
+import { defaultCarConfig, unsprungMass } from '../config/index.js';
+import { isJoined } from '../config/suspensionTypes.js';
 import type { WheelIndex } from '../state/events.js';
 import { type PushableBody, RayHit } from '../world/VehicleWorld.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, towardsZero } from './math.js';
@@ -33,7 +34,12 @@ const SAVED = [
   'brakeEnergy',
   'absRelease',
   'absSlip',
+  'stuck',
+  'twist',
+  'twistSpeed',
 ] as const;
+/** How far the leaves of a spring bend before they slip on each other, in metres. */
+const LEAF_GIVE = 0.003;
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
 export type AxleName = 'front' | 'rear';
 
@@ -62,6 +68,16 @@ export class Wheel {
   compression = 0;
   /** Hub speed along the body's up axis, in world space. */
   hubSpeed = 0;
+  /** Whether a beam joins it to the wheel on the other side. */
+  joined = false;
+  /** Mass that moves with the wheel, with half the beam of a joined axle. */
+  unsprung = 0;
+  /** How far the leaves of its spring are bent while they stick together, in metres. */
+  private stuck = 0;
+  /** How far drive or brakes have pushed it forwards against its springs, in metres. */
+  twist = 0;
+  /** How fast `twist` grows, in m/s. */
+  twistSpeed = 0;
   /** Force the suspension puts on the body, in N. */
   suspensionForce = 0;
   /** Spin in rad/s, positive when rolling forwards. */
@@ -118,10 +134,12 @@ export class Wheel {
     this.suspension = config.suspension[this.axle];
     this.brake = config.brakes[this.axle];
     this.tire.configure(this.tireConfig);
-    const unsprung = 2 * (config.tires.front.mass + config.tires.rear.mass);
+    const unsprung = unsprungMass(config, 'front') + unsprungMass(config, 'rear');
+    this.joined = isJoined(this.suspension.type);
+    this.unsprung = unsprungMass(config, this.axle) / 2;
     this.staticLoad =
       (chassis.mass - unsprung) * simulation.gravity * (front ? chassis.frontWeight : 1 - chassis.frontWeight) * 0.5;
-    const squash = (this.staticLoad + this.tireConfig.mass * simulation.gravity) / this.tireConfig.verticalStiffness;
+    const squash = (this.staticLoad + this.unsprung * simulation.gravity) / this.tireConfig.verticalStiffness;
     this.restPosition.set(
       (this.side * (front ? chassis.trackFront : chassis.trackRear)) / 2,
       this.tireConfig.radius - squash,
@@ -137,6 +155,7 @@ export class Wheel {
     this.hubSpeed = this.spin = this.suspensionForce = this.brakeTorque = this.brakeEnergy = 0;
     this.load = this.staticLoad;
     this.deflection = 0;
+    this.stuck = this.twist = this.twistSpeed = 0;
     this.grounded = false;
     this.absRelease = 1;
     this.absSlip = 0;
@@ -150,20 +169,53 @@ export class Wheel {
   }
 
   /** Spring, damper, bump stops and anti-roll bar. */
-  strut(opposite: Wheel, shaftSpeed: number): number {
+  strut(opposite: Wheel, shaftSpeed: number, oppositeShaftSpeed: number, dt: number): number {
     const s = this.suspension,
       travel = this.compression + s.rideHeight;
+    let bend = travel;
+    if (this.joined) {
+      // Springs and dampers stand closer together than the wheels, so they feel less of a lean, and with less leverage.
+      const lever = s.springSpacing ** 2,
+        middle = (this.compression + opposite.compression) / 2 + s.rideHeight;
+      bend = lerp(middle, travel, lever);
+      shaftSpeed = lerp((shaftSpeed + oppositeShaftSpeed) / 2, shaftSpeed, lever);
+    }
+    let friction = 0;
+    if (s.springFriction > 0) {
+      this.stuck = clamp(this.stuck + shaftSpeed * dt, -LEAF_GIVE, LEAF_GIVE);
+      friction = (s.springFriction * this.stuck) / LEAF_GIVE;
+    }
     const low = shaftSpeed > 0 ? s.bumpDamping : s.reboundDamping;
     const speed = Math.abs(shaftSpeed),
       knee = s.damperKnee;
     const damping = Math.sign(shaftSpeed) * low * (speed < knee ? speed : knee + (speed - knee) * s.highSpeedDamping);
     const over = travel > s.bumpTravel ? travel - s.bumpTravel : travel < -s.droopTravel ? travel + s.droopTravel : 0;
     return (
-      Math.max(0, this.staticLoad + s.springRate * travel) +
+      Math.max(0, this.staticLoad + s.springRate * bend) +
+      friction +
       damping +
       over * s.bumpStopRate +
       s.antiRollBar * (this.compression - opposite.compression)
     );
+  }
+
+  /**
+   * Lets the axle twist on its springs under a force along the road. Returns what arrives at the body.
+   * Implicit, so that stiff springs stay stable.
+   */
+  windUp(force: number, dt: number): number {
+    const give = this.suspension.windUp;
+    if (give === 0) {
+      this.twist = this.twistSpeed = 0;
+      return force;
+    }
+    const stiffness = 1000 / give,
+      damping = 0.3 * Math.sqrt(stiffness * this.unsprung);
+    this.twistSpeed =
+      (this.twistSpeed + (dt / this.unsprung) * (force - stiffness * this.twist)) /
+      (1 + (dt / this.unsprung) * (damping + stiffness * dt));
+    this.twist += this.twistSpeed * dt;
+    return stiffness * this.twist + damping * this.twistSpeed;
   }
 
   /** Radius it rolls on: that of the tire, or of the rim once the tire is gone. */

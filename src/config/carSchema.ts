@@ -22,6 +22,16 @@ const positive = (value: number, u = '') => num(value, { min: 1e-6, unit: u });
 const nonNegative = (value: number, u = '') => num(value, { min: 0, unit: u });
 const degrees = (value: number, limit = 90) => num(value, { min: -limit, max: limit, unit: 'deg' });
 
+const suspensionTypes = [
+  'independent',
+  'macPherson',
+  'doubleWishbone',
+  'multiLink',
+  'solidAxle',
+  'leafSpring',
+] as const;
+export type SuspensionType = (typeof suspensionTypes)[number];
+
 const suspension = (d: {
   spring: number;
   bump: number;
@@ -33,6 +43,13 @@ const suspension = (d: {
   antiPitch: number;
 }) =>
   object({
+    /**
+     * How the wheels are held. Sets the numbers that come with the design: `camber`, `camberGain`, `toe`, `bumpSteer`,
+     * `rollCenterHeight`, `antiPitch`, `beamMass`, `springSpacing`, `springFriction` and `windUp`. What you give next
+     * to it goes first. `solidAxle` and `leafSpring` join both wheels with a beam, so that a bump under one also
+     * moves the other.
+     */
+    type: oneOf(suspensionTypes, 'independent'),
     /** Wheel rate. Ride height is held constant when you change it. */
     springRate: positive(d.spring, 'N/m'),
     /** Raises (+) or lowers (-) the body relative to the design ride height. */
@@ -59,10 +76,20 @@ const suspension = (d: {
     camberGain: num(-18, { min: -200, max: 200, unit: 'deg/m' }),
     /** Static toe. Positive is toe-in. */
     toe: degrees(d.toe, 10),
+    /** Toe-in gained per metre of compression. A joined axle turns as a whole when the car leans. */
+    bumpSteer: num(0, { min: -60, max: 60, unit: 'deg/m' }),
     /** Height at which lateral force enters the body. Higher means less roll, more jacking. */
     rollCenterHeight: num(d.rollCenter, { min: -0.3, max: 0.6, unit: 'm' }),
     /** Slope of the links in side view. More means less dive under braking and less squat under power. */
     antiPitch: num(d.antiPitch, { min: -0.5, max: 0.5 }),
+    /** Mass of the beam between two joined wheels, with its differential. Part of `chassis.mass`. */
+    beamMass: num(0, { min: 0, max: 5000, unit: 'kg' }),
+    /** Distance between the springs of a joined axle, as a share of the track. Closer springs resist leaning less. */
+    springSpacing: num(1, { min: 0.1, max: 1.2 }),
+    /** Friction between the leaves of a spring, per wheel. Small bumps then do not move it at all. */
+    springFriction: nonNegative(0, 'N'),
+    /** How far drive and brakes move a wheel forwards or back, by twisting the axle on its springs. Makes it hop. */
+    windUp: num(0, { min: 0, max: 0.05, unit: 'm/kN' }),
   });
 
 const tire = (d: { width: number; radius: number; grip: number; peak: number }) =>

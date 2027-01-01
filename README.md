@@ -156,6 +156,26 @@ The games are named to give you an idea. opencar has nothing to do with them and
 
 [`src/config/carSchema.ts`](src/config/carSchema.ts) lists every option with its default.
 
+### Suspension types
+
+```ts
+const pickup = new Car({
+  suspension: {
+    front: { type: 'doubleWishbone' },
+    rear: { type: 'leafSpring', springRate: 45_000 },
+  },
+});
+```
+
+| Type                                        | What you feel                                                                               |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `independent`                               | The default. Each wheel moves on its own                                                    |
+| `macPherson`, `doubleWishbone`, `multiLink` | The same with other numbers: how wheels lean and steer as they move, and how the body dives |
+| `solidAxle`                                 | A beam joins both wheels. A bump under one tilts the other and tugs the car to the side     |
+| `leafSpring`                                | A solid axle on leaf springs, which rub, and twist under power until the axle hops          |
+
+A type is a set of numbers, such as `camberGain` and `rollCenterHeight`. What you write next to it goes first. Arms and joints are not simulated one by one, and not drawn.
+
 ### From JSON
 
 ```json
