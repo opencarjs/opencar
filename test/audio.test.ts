@@ -133,6 +133,35 @@ describe('car synth', () => {
     expect(loud.at).toBeGreaterThan(3 * quiet.at);
   });
 
+  it('runs unevenly and knocks once the engine is damaged', () => {
+    /** How much the loudness changes from turn to turn, and how strong the knock is next to the engine's own notes. */
+    const listen = (health: number): { uneven: number; knock: number } => {
+      const car = simulate();
+      if (health < 1) car.damageEngine(1 - health);
+      const s = synth(48_000),
+        state = { ...describeSound(car, 1 / 60), rpm: 1500, throttle: 0.3 };
+      const left = new Float32Array(48_000);
+      for (let i = 0; i < 90; i++) {
+        s.receive({ type: 'state', state });
+        // 6 blocks of 128 are about a frame. The first half second is for settling.
+        const [heard] = play(s, 48_000, 0.016);
+        if (i >= 28) left.set(heard.subarray(0, Math.min(768, left.length - (i - 28) * 768)), (i - 28) * 768);
+      }
+      const beats: number[] = [];
+      // One turn of the crank each.
+      for (let i = 0; i + 1920 <= left.length; i += 1920) beats.push(rms(left.subarray(i, i + 1920)));
+      const mean = beats.reduce((a, b) => a + b, 0) / beats.length;
+      return {
+        uneven: Math.sqrt(beats.reduce((sum, b) => sum + (b - mean) ** 2, 0) / beats.length) / mean,
+        knock: tone(left, 437, 48_000) + tone(left, 423, 48_000),
+      };
+    };
+    const healthy = listen(1),
+      damaged = listen(0.25);
+    expect(damaged.uneven).toBeGreaterThan(healthy.uneven * 1.5);
+    expect(damaged.knock).toBeGreaterThan(healthy.knock * 1.5);
+  });
+
   it('squeals only when the tires slide', () => {
     const car = simulate({}, { speed: 20 });
     run(car, 0.5);

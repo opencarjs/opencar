@@ -61,6 +61,8 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       };
     case 'gearBreak':
       return { brokenGears: [...new Set([...state.brokenGears, event.gear])].sort((a, b) => a - b) };
+    case 'bodyPart':
+      return { body: { ...state.body, [event.part]: event.to } };
     case 'fuelLevel':
       return { fuelLevel: fuelMachine.next(state.fuelLevel, event.to) };
     case 'clutchDamage':
@@ -95,6 +97,7 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
         }),
         ...(Object.values(state.leaks).includes(true) && { leaks: initialCarState().leaks }),
         ...(state.brokenGears.length > 0 && { brokenGears: [] }),
+        ...(Object.values(state.body).some((c) => c !== 'intact') && { body: initialCarState().body }),
         ...(state.clutchCondition !== 'healthy' && {
           clutchCondition: clutchMachine.next(state.clutchCondition, 'repair'),
         }),

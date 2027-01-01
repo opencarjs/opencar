@@ -350,7 +350,8 @@ export class SoftBody {
       contact.surface = t.hit.surface;
       contact.object = t.hit.object;
       contact.body = t.hit.body;
-      if (rest[p + 1]! === this.min.y && !contact.body) this.rideUp(contact, t.anchor, up, world);
+      const lowest = Math.abs(rest[p + 1]! - this.min.y) < 1e-9;
+      if (lowest && !contact.body) this.rideUp(contact, t.anchor, up, world);
       this.contacts++;
     }
 

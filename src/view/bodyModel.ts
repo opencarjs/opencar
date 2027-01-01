@@ -13,8 +13,9 @@ import {
 
 import type { CarConfig } from '../config/index.js';
 import { clamp, lerp } from '../physics/math.js';
-import type { LampName } from '../state/carState.js';
+import type { BodyPart, LampName } from '../state/carState.js';
 import { TriangleBvh } from '../world/TriangleBvh.js';
+import { CRACK_SCALE, crackTexture } from './crackTexture.js';
 import type { LampMaterials } from './lamps.js';
 
 /** Keys run from the tail (-1) to the nose (+1). Heights are fractions of body height, widths of half the width. */
@@ -165,9 +166,17 @@ export class BodyShape {
 }
 
 type Skin = 'paint' | 'glass' | 'trim';
+/** A stretch of the shell: its material, and the part it belongs to if that can break. */
+interface Piece {
+  readonly skin: Skin;
+  readonly part: BodyPart | null;
+  readonly geometry: BufferGeometry;
+}
+/** The bumpers reach this far up, as a share of the height of the body, and begin this far from the middle. */
+const BUMPERS = { front: { top: 0.27, from: 0.82 }, rear: { top: 0.336, from: 0.84 } } as const;
 
 /** Lofts the shell, leaves out the wheel openings and sorts faces by material. */
-function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
+function shell(shape: BodyShape): Piece[] {
   const { config, length } = shape,
     { chassis, tires } = config;
   const arches = [1, -1].map((end) => {
@@ -226,7 +235,10 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
       });
     }
 
-  const faces: Record<Skin, number[]> = { paint: [], glass: [], trim: [] };
+  const faces = new Map<string, { skin: Skin; part: BodyPart | null; index: number[] }>();
+  const rowsBelow = ({ top }: { readonly top: number }, s: number): number =>
+    shape.section(s).findIndex(([, y]) => y > shape.low + shape.tall * top);
+  const bumperRows = { front: rowsBelow(BUMPERS.front, 0.97), rear: rowsBelow(BUMPERS.rear, -0.97) };
   const between = (s: number, [a, b]: readonly [number, number]): boolean => s > a && s < b;
   for (const [flip, base] of [
     [false, 0],
@@ -243,19 +255,34 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
           shrink = Math.min(rings[i]!.shrink, rings[i + 1]!.shrink),
           s = (rings[i]!.s + rings[i + 1]!.s) / 2;
         let skin: Skin = (part === 'floor' || part === 'sill') && shrink > 0.839 ? 'trim' : 'paint';
+        let piece: BodyPart | null = null;
         if (shrink === 1) {
-          if (part === 'roof' && (between(s, WINDSCREEN) || between(s, REAR_WINDOW))) skin = 'glass';
-          if (part === 'window' && step > 0 && step < PARTS.window - 1 && SIDE_WINDOWS.some((w) => between(s, w)))
+          if (part === 'roof' && (between(s, WINDSCREEN) || between(s, REAR_WINDOW))) {
             skin = 'glass';
+            piece = s > 0 ? 'windscreen' : 'rearWindow';
+          }
+          if (part === 'window' && step > 0 && step < PARTS.window - 1 && SIDE_WINDOWS.some((w) => between(s, w))) {
+            skin = 'glass';
+            piece = flip ? 'rightWindow' : 'leftWindow';
+          }
+        }
+        if (!piece) {
+          const z = (rings[i]!.z + rings[i + 1]!.z) / 2 / length,
+            end = z > 0 ? 'front' : 'rear';
+          // Whole rows, so that the seam is one clean line.
+          if (Math.abs(z) > BUMPERS[end].from && j < bumperRows[end]) piece = `${end}Bumper`;
         }
         const quad = flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c];
-        faces[skin].push(...quad);
+        const key = `${skin} ${piece ?? ''}`;
+        let group = faces.get(key);
+        if (!group) faces.set(key, (group = { skin, part: piece, index: [] }));
+        group.index.push(...quad);
       }
 
   // Shade everything as one smooth surface before splitting it by material.
   const whole = new BufferGeometry();
   whole.setAttribute('position', new Float32BufferAttribute(position, 3));
-  whole.setIndex([...faces.paint, ...faces.glass, ...faces.trim]);
+  whole.setIndex([...faces.values()].flatMap((f) => f.index));
   whole.computeVertexNormals();
   const normal = Array.from(whole.getAttribute('normal').array);
   // Both halves meet in the middle: keep normals there free of a sideways part.
@@ -279,7 +306,33 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
     g.setIndex(out);
     return g;
   };
-  return { paint: pick(faces.paint), glass: pick(faces.glass), trim: pick(faces.trim) };
+  return [...faces.values()].map(({ skin, part, index }) => ({ skin, part, geometry: pick(index) }));
+}
+
+/** Lays the picture of the cracks on a window, from above or from the side, whichever it faces more. */
+function mapCracks(geometry: BufferGeometry): void {
+  const position = geometry.getAttribute('position'),
+    normal = geometry.getAttribute('normal');
+  let sideways = 0;
+  for (let i = 0; i < normal.count; i++) sideways += Math.abs(normal.getX(i)) - Math.abs(normal.getY(i));
+  const uv: number[] = [];
+  for (let i = 0; i < position.count; i++)
+    uv.push(position.getZ(i) / CRACK_SCALE, (sideways > 0 ? position.getY(i) : position.getX(i)) / CRACK_SCALE);
+  geometry.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+}
+
+function inset(geometry: BufferGeometry, depth: number): BufferGeometry {
+  const inner = geometry.clone(),
+    position = inner.getAttribute('position'),
+    normal = inner.getAttribute('normal');
+  for (let i = 0; i < position.count; i++)
+    position.setXYZ(
+      i,
+      position.getX(i) - normal.getX(i) * depth,
+      position.getY(i) - normal.getY(i) * depth,
+      position.getZ(i) - normal.getZ(i) * depth,
+    );
+  return inner;
 }
 
 /** Lays flat panels onto the shell by projecting them along an axis. */
@@ -341,7 +394,14 @@ export type BodyMaterials = {
   readonly glass: MeshPhysicalMaterial;
   readonly trim: MeshStandardMaterial;
   readonly chrome: MeshStandardMaterial;
+  /** Glass that is crazed all over. */
+  readonly cracked: MeshStandardMaterial;
+  /** What shows once a bumper or a window is gone. */
+  readonly inside: MeshStandardMaterial;
 };
+
+/** The meshes of each part that can break. */
+export type BodyPieces = ReadonlyMap<BodyPart, { readonly outside: Mesh[]; readonly inside: Mesh[] }>;
 
 export function createBodyMaterials({ visuals: v }: CarConfig): BodyMaterials {
   return {
@@ -362,6 +422,8 @@ export function createBodyMaterials({ visuals: v }: CarConfig): BodyMaterials {
       side: DoubleSide,
     }),
     trim: new MeshStandardMaterial({ color: v.trim, roughness: 0.7, metalness: 0.1, side: DoubleSide }),
+    cracked: new MeshStandardMaterial({ map: crackTexture(), roughness: 0.4, side: DoubleSide }),
+    inside: new MeshStandardMaterial({ color: '#0b0c0d', roughness: 1, side: DoubleSide }),
     chrome: new MeshStandardMaterial({ color: '#c4c6c9', metalness: 1, roughness: 0.22, side: DoubleSide }),
   };
 }
@@ -373,26 +435,44 @@ export function createBodyModel(
   lamps: LampMaterials,
   /** Lamps that a part brings along instead. */
   without: ReadonlySet<LampName> = new Set(),
-): Group {
+): { readonly group: Group; readonly pieces: BodyPieces } {
   const group = new Group(),
     shape = new BodyShape(config),
     { chassis, tires } = config;
   const { length: L, half: W, low, tall } = shape;
-  const add = (geometry: BufferGeometry, material: Material, name: string): void => {
+  const pieces = new Map<BodyPart, { outside: Mesh[]; inside: Mesh[] }>();
+  const pieceOf = (part: BodyPart): { outside: Mesh[]; inside: Mesh[] } => {
+    let piece = pieces.get(part);
+    if (!piece) pieces.set(part, (piece = { outside: [], inside: [] }));
+    return piece;
+  };
+  const add = (geometry: BufferGeometry, material: Material, name: string, part: BodyPart | null = null): Mesh => {
     const mesh = new Mesh(geometry, material);
     mesh.name = name;
     mesh.castShadow = mesh.receiveShadow = true;
     group.add(mesh);
+    if (part) pieceOf(part).outside.push(mesh);
+    return mesh;
   };
-  const lamp = (geometry: BufferGeometry, name: LampName, material: Material = lamps[name]): void => {
-    if (!without.has(name)) add(geometry, material, name);
+  const lamp = (
+    geometry: BufferGeometry,
+    name: LampName,
+    { part = null, material = lamps[name] }: { part?: BodyPart | null; material?: Material } = {},
+  ): void => {
+    if (!without.has(name)) add(geometry, material, name, part);
   };
   const skin = shell(shape);
-  add(skin.paint, m.paint, 'paint');
-  add(skin.glass, m.glass, 'glass');
-  add(skin.trim, m.trim, 'trim');
+  for (const { skin: material, part, geometry } of skin) {
+    if (material === 'glass') mapCracks(geometry);
+    add(geometry, m[material], material, part);
+    if (!part) continue;
+    // The structure behind it, a little further in.
+    const behind = add(inset(geometry, material === 'glass' ? 0.03 : 0.05), m.inside, 'inside');
+    behind.visible = false;
+    pieceOf(part).inside.push(behind);
+  }
 
-  const project = new Projector([skin.paint, skin.glass, skin.trim]);
+  const project = new Projector(skin.map((s) => s.geometry));
   const y = (fraction: number): number => low + tall * fraction;
   for (const side of [1, -1] as const) {
     const indicator: LampName = side > 0 ? 'left' : 'right';
@@ -427,10 +507,12 @@ export function createBodyModel(
       ),
       m.trim,
       'intake',
+      'frontBumper',
     );
     lamp(
       project.panel('front', (u, v) => [side * W * lerp(0.5, 0.61, u), y(lerp(0.178, 0.206, v))], 8, 4, 0.014),
       'frontFog',
+      { part: 'frontBumper' },
     );
     lamp(
       project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009),
@@ -485,10 +567,11 @@ export function createBodyModel(
 
     const mirror = new SphereGeometry(1, 16, 12);
     mirror.scale(0.095, 0.055, 0.06).translate(side * W * 0.965, y(0.662), L * 0.25);
-    add(mirror, m.paint, 'mirror');
+    const ofMirror: BodyPart = side > 0 ? 'leftMirror' : 'rightMirror';
+    add(mirror, m.paint, 'mirror', ofMirror);
     const repeater = new SphereGeometry(1, 12, 8);
     repeater.scale(0.05, 0.009, 0.03).translate(side * (W * 0.965 + 0.048), y(0.662), L * 0.25);
-    lamp(repeater, indicator);
+    lamp(repeater, indicator, { part: ofMirror });
     for (const offset of [0.46, 0.57])
       add(
         new CylinderGeometry(0.036, 0.036, 0.12, 24, 1, true)
@@ -568,21 +651,24 @@ export function createBodyModel(
     ),
     m.trim,
     'grille',
+    'frontBumper',
   );
   // A third brake light at the top of the rear window, and the rear fog lamp low in the middle.
   lamp(
     project.panel('rear', (u, v) => [W * lerp(-0.17, 0.17, u), y(lerp(0.938, 0.95, v))], 12, 2, 0.01),
     'brake',
-    lamps.thirdBrake,
+    { part: null, material: lamps.thirdBrake },
   );
   lamp(
     project.panel('rear', (u, v) => [W * lerp(-0.07, 0.07, u), y(lerp(0.262, 0.298, v))], 6, 4, 0.016),
     'rearFog',
+    { part: 'rearBumper' },
   );
   add(
     project.panel('rear', (u, v) => [W * lerp(-0.64, 0.64, u) * (1 - 0.1 * v), y(lerp(0.232, 0.33, v))], 48, 10, 0.006),
     m.trim,
     'diffuser',
+    'rearBumper',
   );
-  return group;
+  return { group, pieces };
 }

@@ -1,12 +1,13 @@
-import type { Material, Mesh } from 'three';
-import { Color, Group, type Object3D, Vector3 } from 'three';
+import type { Material, Texture } from 'three';
+import { Box3, Color, Group, Mesh, type Object3D, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type PartView } from '../parts/part.js';
+import { isWindow } from '../physics/bodyParts.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
-import type { LampName } from '../state/carState.js';
+import type { BodyPart, CarState, LampName } from '../state/carState.js';
 import { isMesh } from '../three.js';
 import { createBodyMaterials, createBodyModel } from './bodyModel.js';
 import { brakeGlow } from './glow.js';
@@ -33,6 +34,8 @@ export interface CarModel {
    * the brake light. Needs the same kinds of material as `brakeDiscs`.
    */
   readonly lamps?: LampMeshes;
+  /** Bumpers, mirrors and windows, which disappear when they come off. May be nested in `body`. */
+  readonly bodyParts?: Readonly<Partial<Record<BodyPart, Object3D | readonly Object3D[]>>>;
   /** Return false for meshes that must not bend. Everything bends by default. */
   readonly deformable?: (mesh: Mesh) => boolean;
 }
@@ -44,6 +47,12 @@ export class CarView extends Group {
   private readonly wheelModels: readonly WheelModel[];
   private readonly glass: LampGlass[];
   private readonly parts: { readonly view: PartView; readonly holder: Group; readonly place: Vector3 | null }[] = [];
+  private readonly pieces: ReadonlyMap<
+    BodyPart,
+    { readonly outside: readonly Object3D[]; readonly inside: readonly Object3D[] }
+  >;
+  private readonly glassLooks: { readonly intact: Material; readonly cracked: Material } | null = null;
+  private shownBody: CarState['body'] | null = null;
   private beams: Beams | null = null;
   private readonly ownedMaterials: Material[] = [];
   /** Undoes what was done to your own model. */
@@ -61,13 +70,17 @@ export class CarView extends Group {
     if (model) {
       this.bodywork = model.body;
       this.glass = this.adoptLamps(model.lamps ?? {});
+      this.pieces = this.adoptPieces(model.bodyParts ?? {});
     } else {
       const materials = createBodyMaterials(config),
         lamps = createLampMaterials();
       this.ownedMaterials.push(...Object.values<Material>(materials), ...Object.values(lamps));
       this.glass = builtInGlass(lamps);
       const replaced = new Set(simulation.parts.flatMap(({ definition }) => definition.replaces ?? []));
-      this.bodywork = createBodyModel(config, materials, lamps, replaced);
+      const { group, pieces } = createBodyModel(config, materials, lamps, replaced);
+      this.bodywork = group;
+      this.pieces = pieces;
+      this.glassLooks = { intact: materials.glass, cracked: materials.cracked };
     }
     // A carrier keeps whatever transform the model's own root has.
     const carrier = new Group();
@@ -114,6 +127,66 @@ export class CarView extends Group {
     return disc ? this.ownCopies(disc).map((material) => ({ material, color: material.color.clone() })) : [];
   }
 
+  private adoptPieces(parts: NonNullable<CarModel['bodyParts']>): CarView['pieces'] {
+    return new Map(
+      (Object.entries(parts) as [BodyPart, Object3D | readonly Object3D[]][]).map(([part, objects]) => {
+        const outside = 'isObject3D' in objects ? [objects] : objects;
+        for (const object of outside) {
+          const { visible } = object;
+          this.giveBack.push(() => void (object.visible = visible));
+        }
+        return [part, { outside, inside: [] }];
+      }),
+    );
+  }
+
+  /** Shows what is left of bumpers, mirrors and windows. */
+  private showBody(body: CarState['body']): void {
+    if (body === this.shownBody) return;
+    this.shownBody = body;
+    for (const [part, { outside, inside }] of this.pieces) {
+      const condition = body[part];
+      for (const object of inside) object.visible = condition === 'gone';
+      for (const object of outside) {
+        object.visible = condition !== 'gone';
+        if (this.glassLooks && isWindow(part) && isMesh(object))
+          object.material = condition === 'cracked' ? this.glassLooks.cracked : this.glassLooks.intact;
+      }
+    }
+  }
+
+  /**
+   * A copy of a bumper, mirror or window as it is bent right now, placed in the world, for throwing it around.
+   * Its geometries and materials are its own: dispose them when it is no longer needed.
+   */
+  copyPiece(part: BodyPart): Group | null {
+    const piece = this.pieces.get(part);
+    if (!piece) return null;
+    this.updateWorldMatrix(true, true);
+    const meshes: Mesh[] = [];
+    for (const root of piece.outside)
+      root.traverse((object) => {
+        if (isMesh(object)) meshes.push(object);
+      });
+    if (meshes.length === 0) return null;
+    const box = new Box3(),
+      centre = new Vector3(),
+      group = new Group();
+    for (const mesh of meshes) box.expandByObject(mesh, true);
+    box.getCenter(centre);
+    group.position.copy(centre);
+    for (const mesh of meshes) {
+      const { material } = mesh,
+        copy = new Mesh(
+          mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).translate(-centre.x, -centre.y, -centre.z),
+          Array.isArray(material) ? material.map((each) => each.clone()) : material.clone(),
+        );
+      copy.castShadow = copy.receiveShadow = true;
+      group.add(copy);
+    }
+    return group;
+  }
+
   private adoptLamps(lamps: LampMeshes, headlamp?: LampGlass['headlamp']): LampGlass[] {
     const uses = new Map<Mesh, LampName[]>();
     for (const [name, meshes] of Object.entries(lamps) as [LampName, Mesh | readonly Mesh[]][])
@@ -155,7 +228,8 @@ export class CarView extends Group {
       else holder.position.set(0, 0, 0);
       view.update?.();
     }
-    const { lamps } = simulation.state.getState();
+    const { lamps, body } = simulation.state.getState();
+    this.showBody(body);
     for (const glass of this.glass) glow(glass, lamps);
     if (!config.lights.beams.enabled) {
       this.beams?.dispose();
@@ -212,7 +286,10 @@ export class CarView extends Group {
     this.skin?.dispose();
     for (const undo of this.giveBack) undo();
     for (const { tire } of this.wheelModels) tire?.dispose();
-    for (const material of this.ownedMaterials) material.dispose();
+    for (const material of this.ownedMaterials) {
+      if ('map' in material) (material.map as Texture | null)?.dispose();
+      material.dispose();
+    }
     const free = (root: Object3D): void =>
       root.traverse((object) => {
         if (isMesh(object)) object.geometry.dispose();

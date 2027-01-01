@@ -3,6 +3,7 @@ import type { SoundLevels, SoundMessage, SoundState } from '../protocol.js';
 import { Burst, Ear, Noise, OnePole, Resonator, Smooth } from './dsp.js';
 
 const TAU = Math.PI * 2;
+const WELL = [1, 0] as const;
 /** Without news from the game for this long, the sound fades out: the tab is hidden or the game paused. */
 const PATIENCE = 0.35;
 
@@ -20,6 +21,7 @@ export class CarSynth {
     shaftRate: 0,
     driveLoad: 0,
     straightCut: 0,
+    roughness: 0,
     rattle: 0,
     speed: 0,
     airSpeed: 0,
@@ -62,6 +64,10 @@ export class CarSynth {
 
   private readonly clunk: Burst;
   private readonly clunkModes: readonly Resonator[];
+  private readonly knock: Burst;
+  private readonly knockMode: Resonator;
+  private readonly missing: Smooth;
+  private crank = 0;
   private readonly rattleMode: Resonator;
   private readonly rattle: Burst;
 
@@ -108,6 +114,9 @@ export class CarSynth {
         [2150, 12],
       ] as const
     ).map(([f, q]) => new Resonator(f, q, rate));
+    this.knock = new Burst(0.004, rate);
+    this.knockMode = new Resonator(430, 7, rate);
+    this.missing = smooth(0.006);
     this.rattle = new Burst(0.0014, rate);
     this.rattleMode = new Resonator(1450, 5, rate);
     this.squeals = [0, 1, 2, 3].map(() => ({ amount: smooth(0.05), phase: 0, drift: new OnePole(9, rate) }));
@@ -179,6 +188,9 @@ export class CarSynth {
       case 'kerb':
         this.slaps[message.wheel]?.hit.hit(2.5 * message.strength);
         return;
+      case 'glass':
+        this.tinkle.hit(message.strength);
+        return;
       case 'blowout':
         this.bang.hit(1);
         this.hiss.hit(1);
@@ -214,11 +226,27 @@ export class CarSynth {
     for (let i = 0; i < frames; i++) {
       const presence = this.presence.next(),
         gain = presence * this.levels.engine;
-      engineLeft[i] = engineLeft[i]! * gain;
-      engineRight[i] = engineRight[i]! * gain;
+      const [beat, knock] = this.wornEngine();
+      engineLeft[i] = (engineLeft[i]! * beat + knock) * gain;
+      engineRight[i] = (engineRight[i]! * beat + knock) * gain;
       transmission[i] = this.gears() * presence;
       road[i] = (this.road() + this.crash() + this.tires() + this.indicator()) * presence;
     }
+  }
+
+  /** A damaged engine: how much of each beat is left, and the knock of a loose bearing. */
+  private wornEngine(): readonly [beat: number, knock: number] {
+    const { roughness, rpm, ignition } = this.state;
+    if (roughness === 0 || !ignition) return WELL;
+    // Twice per turn of the crank a cylinder may miss its turn.
+    this.crank += (rpm / 60 / this.rate) * 2;
+    if (this.crank >= 1) {
+      this.crank %= 1;
+      this.missing.target = this.noise.unit() < roughness * 0.4 ? 0.75 : 0;
+      this.knock.hit(roughness * (0.6 + 0.4 * this.noise.unit()));
+    }
+    const hit = this.knock.next();
+    return [1 - this.missing.next(), this.knockMode.run(hit * this.noise.next()) * 0.8];
   }
 
   private gears(): number {

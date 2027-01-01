@@ -2,6 +2,7 @@ import { type AudioListener, Group, PositionalAudio } from 'three';
 
 import { throwIfAborted } from '../abort.js';
 import type { CarConfig } from '../config/index.js';
+import { isWindow } from '../physics/bodyParts.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp, clamp01, smoothstep } from '../physics/math.js';
 import { FiringOrder } from './FiringOrder.js';
@@ -96,6 +97,9 @@ export class CarAudio extends Group {
     this.unsubscribe = [
       simulation.on('kerb', ({ wheel, speed }) => {
         this.send({ type: 'kerb', wheel, strength: Math.min(1, 0.15 + speed / 25) });
+      }),
+      simulation.on('bodyPart', ({ part, to }) => {
+        if (isWindow(part)) this.send({ type: 'glass', strength: to === 'gone' ? 1 : 0.45 });
       }),
       simulation.on('blowout', () => this.send({ type: 'blowout' })),
       simulation.state.subscribe(
@@ -217,6 +221,7 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
     shaftRate,
     driveLoad: peak > 0 ? clamp(d.clutchTorque / peak, -1, 1) : 0,
     straightCut: d.gear < 0 ? Math.max(0.8, t.straightCut) : t.straightCut,
+    roughness: d.ignition ? clamp01((1 - d.health) * 1.25) : 0,
     rattle: d.ignition
       ? (1 - d.clutchEngagement) * (1 - smoothstep(config.engine.idleRpm * 1.2, config.engine.idleRpm * 2.2, d.rpm))
       : 0,

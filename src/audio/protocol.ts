@@ -17,6 +17,8 @@ export interface SoundState {
   driveLoad: number;
   /** 0 is helical, 1 straight-cut. */
   straightCut: number;
+  /** How badly the engine runs, 0..1: it knocks and misses beats. */
+  roughness: number;
   /** Loose gears rattling, 0..1. */
   rattle: number;
   /** Road speed in m/s. */
@@ -62,6 +64,8 @@ export type SoundMessage =
   | { readonly type: 'shift'; readonly strength: number }
   | { readonly type: 'impact'; readonly strength: number }
   | { readonly type: 'blowout' }
+  /** A window cracking or breaking out. */
+  | { readonly type: 'glass'; readonly strength: number }
   | { readonly type: 'kerb'; readonly wheel: number; readonly strength: number }
   /** The indicator relay closing or opening. */
   | { readonly type: 'tick'; readonly on: boolean }

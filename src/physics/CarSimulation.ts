@@ -4,6 +4,9 @@ import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
 import {
   attitudeMachine,
+  type BodyPart,
+  bodyPartMachine,
+  bodyPartNames,
   type CarCommand,
   type CarState,
   type Differential,
@@ -25,6 +28,7 @@ import { EventSpine } from '../state/EventSpine.js';
 import { callEach, type ReadonlyStore } from '../state/store.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import { Air } from './Air.js';
+import { isWindow, judge, placeOf } from './bodyParts.js';
 import { Drivetrain } from './Drivetrain.js';
 import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
@@ -346,6 +350,39 @@ export class CarSimulation {
       callEach(new Set([harm]), (amount) => this.drivetrain.damageEngine(amount, 'impact'), errors);
     }
     if (errors.length > 0) throw errors[0];
+  }
+
+  /** What a hit does to bumpers, mirrors and windows. */
+  private breakBody({ point, speed }: CollisionEvent): void {
+    const { panels, glass, toughness } = this.config.bodyDamage;
+    if (!panels && !glass) return;
+    const at = this.toCar(point, this.tmp.a),
+      { b: place, c: bend } = this.tmp,
+      { body } = this.events.state,
+      broken: [BodyPart, 'crack' | 'lose'][] = [];
+    for (const part of bodyPartNames) {
+      const isGlass = isWindow(part);
+      if (body[part] === 'gone' || !(isGlass ? glass : panels)) continue;
+      placeOf(part, this.config, place);
+      const bent = isGlass ? (this.softBody?.displacementAt(place, bend).length() ?? 0) : 0,
+        verdict = judge(part, at.distanceTo(place), speed, bent, toughness);
+      if (verdict) broken.push([part, verdict]);
+    }
+    const errors: unknown[] = [];
+    callEach(new Set(broken), ([part, verdict]) => this.changeBody(part, verdict), errors);
+    if (errors.length > 0) throw errors[0];
+  }
+
+  private changeBody(part: BodyPart, event: 'crack' | 'lose'): void {
+    const from = this.events.state.body[part],
+      to = bodyPartMachine.next(from, event);
+    if (to !== from) this.events.emit('bodyPart', { part, from, to });
+  }
+
+  /** Takes off a bumper or a mirror, or breaks a window. `crack` only cracks it, which does nothing to a bumper. */
+  breakBodyPart(part: BodyPart, how: 'crack' | 'lose' = 'lose'): void {
+    if (!bodyPartNames.includes(part)) throw new Error(`The body has no part "${part}"`);
+    if (how === 'lose' || isWindow(part)) this.changeBody(part, how);
   }
 
   /** A point in the world, as the car sees it. */
@@ -856,7 +893,11 @@ export class CarSimulation {
       try {
         this.breakMechanics(event);
       } finally {
-        this.breakParts(event);
+        try {
+          this.breakBody(event);
+        } finally {
+          this.breakParts(event);
+        }
       }
     }
   }
