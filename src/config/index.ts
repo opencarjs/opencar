@@ -1,0 +1,101 @@
+import { engineCycles } from '../audio/engineModels.js';
+import { type CarConfig, type CarConfigInput, carSchema } from './carSchema.js';
+import { type ConfigIssue, defaultOf, resolveField, toJsonSchema } from './schema.js';
+
+export type * from './carSchema.js';
+export type { ConfigIssue, Curve, HexColor, Vec3 } from './schema.js';
+
+export class CarConfigError extends Error {
+  override readonly name = 'CarConfigError';
+  constructor(readonly issues: readonly ConfigIssue[]) {
+    super(`Invalid car config:\n${issues.map((i) => `  ${i.path}: ${i.message}`).join('\n')}`);
+  }
+}
+
+function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
+  const check = (ok: boolean, path: string, message: string): void => {
+    if (!ok) issues.push({ path, message });
+  };
+  const { engine: e, transmission: t, tires, chassis, brakes } = c;
+  check(e.idleRpm < e.limiterRpm, 'engine.idleRpm', 'must be below engine.limiterRpm');
+  check(
+    e.limiterHysteresis < e.limiterRpm - e.idleRpm,
+    'engine.limiterHysteresis',
+    'must be smaller than the idle-to-limiter range',
+  );
+  check(e.stallRpm < e.idleRpm, 'engine.stallRpm', 'must be below engine.idleRpm');
+  check(t.launchRpm > e.idleRpm, 'transmission.launchRpm', 'must be above engine.idleRpm');
+  check(
+    t.downshiftRpmLight < t.upshiftRpmLight,
+    'transmission.downshiftRpmLight',
+    'must be below transmission.upshiftRpmLight',
+  );
+  check(
+    t.downshiftRpmFull < t.upshiftRpmFull,
+    'transmission.downshiftRpmFull',
+    'must be below transmission.upshiftRpmFull',
+  );
+  for (const axle of ['front', 'rear'] as const) {
+    check(
+      tires[axle].rimRadius < tires[axle].radius,
+      `tires.${axle}.rimRadius`,
+      'must be smaller than the tire radius',
+    );
+    check(4 * tires[axle].mass < chassis.mass, `tires.${axle}.mass`, 'unsprung mass must be well below chassis.mass');
+  }
+  check(chassis.groundClearance < chassis.height, 'chassis.groundClearance', 'must be below chassis.height');
+  check(
+    brakes.glow.startTemperature < brakes.glow.fullTemperature,
+    'brakes.glow.startTemperature',
+    'must be below brakes.glow.fullTemperature',
+  );
+  const { model, overrides } = c.audio.engine,
+    cycle = engineCycles[model];
+  overrides.cylinders?.forEach(({ fireAngle }, i) =>
+    check(
+      fireAngle <= cycle,
+      `audio.engine.overrides.cylinders.${i}.fireAngle`,
+      `must be within the ${cycle} degree cycle of ${model}, got ${fireAngle}`,
+    ),
+  );
+}
+
+function resolveUnknown(layers: readonly unknown[], base?: CarConfig): CarConfig {
+  const issues: ConfigIssue[] = [];
+  let config: unknown = base;
+  for (const layer of layers) config = resolveField(carSchema, config, layer, '', issues);
+  const result = (config ?? defaultCarConfig) as CarConfig;
+  if (issues.length === 0) crossCheck(result, issues);
+  if (issues.length > 0) throw new CarConfigError(issues);
+  return result;
+}
+
+/** The complete default configuration. */
+export const defaultCarConfig = defaultOf(carSchema) as CarConfig;
+
+/**
+ * Merges partial configs left to right over the defaults and validates the result.
+ * @throws {CarConfigError} listing every problem found.
+ */
+export const resolveCarConfig = (...layers: readonly CarConfigInput[]): CarConfig => resolveUnknown(layers);
+
+/** Layers a change over an existing complete config. */
+export const extendCarConfig = (base: CarConfig, ...layers: readonly CarConfigInput[]): CarConfig =>
+  resolveUnknown(layers, base);
+
+/** Like {@link resolveCarConfig}, for untyped data such as a fetched or imported `.json` file. */
+export const parseCarConfig = (json: unknown): CarConfig => resolveUnknown([json]);
+
+/** Identity helper that type-checks a partial config while keeping it reusable. */
+export const defineCarConfig = <const T extends CarConfigInput>(config: T): T => config;
+
+/** JSON Schema for config files. Also published as `opencar/schema.json`. */
+export function carConfigJsonSchema(): Record<string, unknown> {
+  const schema = toJsonSchema(carSchema) as { properties: Record<string, unknown> };
+  return {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    title: 'opencar configuration',
+    ...schema,
+    properties: { $schema: { type: 'string' }, ...schema.properties },
+  };
+}

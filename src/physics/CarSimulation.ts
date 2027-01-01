@@ -1,0 +1,462 @@
+import { Quaternion, Vector3 } from 'three';
+
+import type { CarConfig } from '../config/index.js';
+import type { VehicleWorld } from '../world/VehicleWorld.js';
+import { Drivetrain } from './Drivetrain.js';
+import { type CarEventListener, type CarEventName, Emitter } from './events.js';
+import { clamp, clamp01, DEG, lerp, noise3, sampleCurve } from './math.js';
+import { RigidBody } from './RigidBody.js';
+import { SoftBody } from './SoftBody.js';
+import { Wheel } from './Wheel.js';
+
+/** Driver controls. Write to these at any time. */
+export interface CarInput {
+  /** 0..1 */
+  throttle: number;
+  /** 0..1. Reverses the car from a standstill when `assists.autoReverse` is on. */
+  brake: number;
+  /** -1 (left) to 1 (right) */
+  steer: number;
+  /** 0..1 */
+  handbrake: number;
+  /** 0..1, where 1 is the pedal on the floor. Only used when `transmission.autoClutch` is off. */
+  clutch: number;
+}
+
+export interface Pose {
+  /** Ground-level point midway between the axles. */
+  readonly position?: Vector3;
+  /** Keeps the current heading if left out. */
+  readonly quaternion?: Quaternion;
+  /** Rolling speed in m/s, with wheels, gear and revs to match. Defaults to 0. */
+  readonly speed?: number;
+}
+
+/** Steepest ground a wheel can stand on, as the cosine against the car's up axis. */
+const MIN_GROUND_COSINE = 0.25;
+
+/**
+ * The whole car without graphics or sound. Runs anywhere three's math runs, including
+ * Node and workers. The car's frame is +Z forward, +Y up, +X left, with its origin on the
+ * ground midway between the axles.
+ */
+export class CarSimulation {
+  readonly input: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 };
+  readonly body = new RigidBody();
+  /** Front left, front right, rear left, rear right. */
+  readonly wheels: readonly Wheel[];
+  readonly drivetrain: Drivetrain;
+  softBody: SoftBody | null = null;
+  /** Interpolated pose for rendering. */
+  readonly position = new Vector3();
+  readonly quaternion = new Quaternion();
+  /** Road speed along the car's heading in m/s. Negative in reverse. */
+  forwardSpeed = 0;
+  /** Steering angle before Ackermann, in radians. Positive turns left. */
+  steerAngle = 0;
+  /** 1 lets the throttle through, lower is traction control cutting in. */
+  tractionLimit = 1;
+  /** Sum of front self-aligning torque in N*m, for force feedback. */
+  steeringTorque = 0;
+  /** True while the pedals are swapped because the car is reversing. */
+  reversing = false;
+
+  private readonly events = new Emitter();
+  private readonly centerOfMass = new Vector3();
+  private readonly previousPosition = new Vector3();
+  private readonly previousQuaternion = new Quaternion();
+  private sprungRatio = 1;
+  private accumulator = 0;
+  private readonly up = new Vector3();
+  private readonly forward = new Vector3();
+  private readonly left = new Vector3();
+  private readonly origin = new Vector3();
+  private readonly tmp = {
+    a: new Vector3(),
+    b: new Vector3(),
+    c: new Vector3(),
+    ray: new Vector3(),
+    down: new Vector3(),
+    v: new Vector3(),
+  };
+  private readonly corners = Array.from({ length: 4 }, () => ({
+    mount: new Vector3(),
+    heading: new Vector3(),
+    leftward: new Vector3(),
+    mountSpeed: 0,
+    groundSpeed: 0,
+    reach: 0,
+    tilt: 1,
+    vx: 0,
+    vy: 0,
+    lean: 0,
+    lift: 0,
+    fx: 0,
+    fy: 0,
+    power: 0,
+  }));
+
+  constructor(
+    public config: CarConfig,
+    public world: VehicleWorld,
+  ) {
+    this.wheels = [0, 1, 2, 3].map((i) => new Wheel(i, config));
+    this.drivetrain = new Drivetrain(config, this.events);
+    this.configure(config);
+    this.reset();
+  }
+
+  on<K extends CarEventName>(name: K, listener: CarEventListener<K>): () => void {
+    return this.events.on(name, listener);
+  }
+
+  /** Applies a new configuration without disturbing the car's motion. */
+  configure(config: CarConfig): void {
+    // Keep the chassis where it is even if its centre of mass moves.
+    const origin = this.carOrigin(new Vector3());
+    this.config = config;
+    const { chassis: c, tires } = config;
+    const unsprung = 2 * (tires.front.mass + tires.rear.mass);
+    this.sprungRatio = (c.mass - unsprung) / c.mass;
+    this.body.mass = c.mass - unsprung;
+    this.centerOfMass.set(0, c.centerOfMassHeight, c.wheelbase * (c.frontWeight - 0.5));
+    const tall = c.height - c.groundClearance,
+      k = this.body.mass / 12;
+    this.body.inertia.set(
+      k * (tall ** 2 + c.length ** 2) * c.inertiaScale[0],
+      k * (c.width ** 2 + c.length ** 2) * c.inertiaScale[1],
+      k * (c.width ** 2 + tall ** 2) * c.inertiaScale[2],
+    );
+    this.body.position.copy(this.centerOfMass).applyQuaternion(this.body.quaternion).add(origin);
+    for (const w of this.wheels) w.configure(config);
+    this.drivetrain.configure(config);
+    if (!config.softBody.enabled) this.softBody = null;
+    else if (!this.softBody?.configure(config)) {
+      this.softBody = new SoftBody(config);
+      for (const w of this.wheels) w.damage.set(0, 0, 0);
+    }
+  }
+
+  private carOrigin(out: Vector3): Vector3 {
+    return out.copy(this.centerOfMass).negate().applyQuaternion(this.body.quaternion).add(this.body.position);
+  }
+
+  /** Puts the car somewhere, repaired and at rest unless `speed` is given. */
+  reset(pose: Pose = {}): void {
+    const { body } = this;
+    if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
+    const ground = pose.position ? pose.position.clone() : this.carOrigin(new Vector3());
+    const lift = (this.config.suspension.front.rideHeight + this.config.suspension.rear.rideHeight) / 2;
+    if (pose.position) ground.addScaledVector(new Vector3(0, 1, 0).applyQuaternion(body.quaternion), lift);
+    body.position.copy(this.centerOfMass).applyQuaternion(body.quaternion).add(ground);
+    body.velocity.set(0, 0, 0);
+    body.angularVelocity.set(0, 0, 0);
+    body.force.set(0, 0, 0);
+    body.torque.set(0, 0, 0);
+    for (const w of this.wheels) w.reset(this.config);
+    this.drivetrain.reset();
+    if (pose.speed) {
+      body.velocity.set(0, 0, pose.speed).applyQuaternion(body.quaternion);
+      for (const w of this.wheels) w.spin = pose.speed / w.tireConfig.radius;
+      this.drivetrain.matchSpeed(this.wheels);
+    }
+    this.forwardSpeed = pose.speed ?? 0;
+    this.steerAngle = this.accumulator = 0;
+    this.tractionLimit = 1;
+    this.reversing = false;
+    this.repair();
+    this.previousPosition.copy(ground);
+    this.previousQuaternion.copy(body.quaternion);
+    this.position.copy(ground);
+    this.quaternion.copy(body.quaternion);
+  }
+
+  repair(): void {
+    this.softBody?.repair();
+    for (const w of this.wheels) w.damage.set(0, 0, 0);
+    this.events.emit('repair', {});
+  }
+
+  /** Advances by a variable frame time using fixed steps, then interpolates the render pose. */
+  advance(dt: number): void {
+    const step = 1 / this.config.simulation.rate;
+    this.accumulator += clamp(dt, 0, this.config.simulation.maxFrameTime);
+    while (this.accumulator >= step) {
+      this.accumulator -= step;
+      this.carOrigin(this.previousPosition);
+      this.previousQuaternion.copy(this.body.quaternion);
+      this.step(step);
+    }
+    const alpha = this.accumulator / step;
+    this.carOrigin(this.position).lerpVectors(this.previousPosition, this.position.clone(), alpha);
+    this.quaternion.slerpQuaternions(this.previousQuaternion, this.body.quaternion, alpha);
+  }
+
+  /** One fixed physics step. Prefer {@link advance}. */
+  step(dt: number): void {
+    const { body, config, wheels, drivetrain } = this;
+    this.up.set(0, 1, 0).applyQuaternion(body.quaternion);
+    this.forward.set(0, 0, 1).applyQuaternion(body.quaternion);
+    this.left.set(1, 0, 0).applyQuaternion(body.quaternion);
+    this.carOrigin(this.origin);
+    this.forwardSpeed = body.velocity.dot(this.forward);
+
+    const { gas, brake } = this.pedals();
+    this.steer(dt);
+    this.controlTraction(dt);
+    if (config.transmission.mode === 'automatic')
+      drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
+    drivetrain.update(gas, clamp01(this.input.clutch), this.tractionLimit, dt);
+    this.brake(brake, dt);
+    for (const w of wheels) this.findGround(w, dt);
+
+    const substeps = config.simulation.tireSubsteps,
+      h = dt / substeps;
+    for (let i = 0; i < substeps; i++) {
+      for (const w of wheels) this.stepCorner(w, h);
+      drivetrain.step(wheels, h);
+      for (const w of wheels) {
+        const resistance = w.grounded
+          ? (w.tireConfig.rollingResistance + w.surface.rollingResistance) * w.load * w.tireConfig.radius
+          : 0;
+        w.applyFriction(resistance, h);
+      }
+    }
+    this.applyWheelForces(substeps, dt);
+    this.applyBodyForces();
+
+    this.softBody?.step(body, this.centerOfMass, this.world, dt);
+    body.integrateVelocity(dt);
+    this.softBody?.resolveHardContacts(body);
+    body.integratePosition(dt);
+    const event = this.softBody?.describeImpact();
+    if (event) {
+      this.bendSuspension();
+      this.events.emit('collision', event);
+    }
+  }
+
+  /** Reads the pedals, swapping them while the car is being driven backwards. */
+  private pedals(): { gas: number; brake: number } {
+    const { config, drivetrain, forwardSpeed } = this;
+    const gas = clamp01(this.input.throttle),
+      brake = clamp01(this.input.brake);
+    if (config.transmission.mode !== 'automatic' || !config.assists.autoReverse) {
+      this.reversing = false;
+      return { gas, brake };
+    }
+    if (drivetrain.targetGear >= 0) {
+      if (brake > 0.1 && gas < 0.05 && Math.abs(forwardSpeed) < 0.4) drivetrain.selectGear(-1);
+    } else if (gas > 0.1 && forwardSpeed > -0.6) drivetrain.selectGear(1);
+    this.reversing = drivetrain.targetGear < 0;
+    return this.reversing ? { gas: brake, brake: gas } : { gas, brake };
+  }
+
+  private steer(dt: number): void {
+    const { steering: s, chassis: c } = this.config;
+    const limit = s.maxAngle * DEG * clamp01(sampleCurve(s.speedLimit, Math.abs(this.forwardSpeed)));
+    const target = -clamp(this.input.steer, -1, 1) * limit,
+      rate = s.rate * DEG * dt;
+    this.steerAngle += clamp(target - this.steerAngle, -rate, rate);
+    const tan = Math.tan(this.steerAngle);
+    for (const w of this.wheels) {
+      const ackermann =
+        w.axle === 'front'
+          ? Math.atan((c.wheelbase * tan) / Math.max(0.1, c.wheelbase - (w.side * c.trackFront * tan) / 2))
+          : 0;
+      const base = w.axle === 'front' ? lerp(this.steerAngle, ackermann, s.ackermann) : 0;
+      // A mount knocked backwards drags the wheel out of line.
+      w.steerAngle =
+        base -
+        w.side * w.suspension.toe * DEG +
+        w.side * clamp(w.damage.z * 0.9 - w.damage.x * w.side * 0.5, -0.25, 0.25);
+      w.camber =
+        (w.suspension.camber + w.suspension.camberGain * (w.compression + w.suspension.rideHeight)) * DEG +
+        clamp(w.damage.x * w.side * 0.8, -0.2, 0.2);
+    }
+  }
+
+  private controlTraction(dt: number): void {
+    let slip = 0;
+    // Slip ratio explodes near a standstill, so measure slip speed against a minimum road speed.
+    const road = Math.max(Math.abs(this.forwardSpeed), 7);
+    for (const w of this.wheels) {
+      if (!this.drivetrain.isDriven(w) || !w.grounded) continue;
+      slip = Math.max(
+        slip,
+        (Math.abs(w.spin) * w.tireConfig.radius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio),
+      );
+    }
+    // Integrate towards peak slip, cutting faster than it gives back.
+    const error = this.config.assists.tractionControl ? 0.9 - slip : 1;
+    this.tractionLimit = clamp(this.tractionLimit + dt * clamp(error * (error < 0 ? 2 : 4), -3, 4), 0.4, 1);
+  }
+
+  private brake(pedal: number, dt: number): void {
+    const { config, wheels } = this,
+      speed = Math.abs(this.forwardSpeed);
+    for (const w of wheels) {
+      w.updateAbs(config.assists.abs, speed, dt);
+      const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
+      w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease + hand) * w.brakeFade;
+    }
+    if (config.assists.stabilityControl && this.forwardSpeed > 5) {
+      // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
+      const limit = (config.tires.front.lateralGrip * 9.81) / speed;
+      const wanted = clamp(
+        (speed * Math.tan(this.steerAngle)) / (config.chassis.wheelbase * (1 + (speed / 28) ** 2)),
+        -limit,
+        limit,
+      );
+      const error = this.body.angularVelocity.dot(this.up) - wanted;
+      if (Math.abs(error) > 0.1) {
+        const turningLeftTooMuch = error > 0;
+        const oversteer = Math.abs(wanted + error) > Math.abs(wanted);
+        const target = oversteer ? wheels[turningLeftTooMuch ? 1 : 0]! : wheels[turningLeftTooMuch ? 3 : 2]!;
+        target.brakeTorque = Math.max(
+          target.brakeTorque,
+          Math.min(1, (Math.abs(error) - 0.1) * 3) *
+            target.brake.maxTorque *
+            0.7 *
+            target.absRelease *
+            target.brakeFade,
+        );
+      }
+    }
+  }
+
+  /** Casts rays down from the hub and prepares the contact frame for the sub-steps. */
+  private findGround(w: Wheel, dt: number): void {
+    const { body, up, forward, left, tmp: t } = this,
+      c = this.corners[w.index]!;
+    const { radius } = w.tireConfig,
+      rays = this.config.simulation.wheelRays;
+    c.mount.copy(w.restPosition).add(w.damage).applyQuaternion(body.quaternion).add(this.origin);
+    const sin = Math.sin(w.steerAngle),
+      cos = Math.cos(w.steerAngle);
+    const heading = t.a.copy(forward).multiplyScalar(cos).addScaledVector(left, sin);
+    const lift = w.suspension.bumpTravel + radius * 0.6;
+    const range = lift + radius + w.suspension.droopTravel + Math.abs(w.suspension.rideHeight) + 0.1;
+    t.down.copy(up).negate();
+    w.grounded = false;
+    c.reach = Infinity;
+    for (let i = 0; i < rays; i++) {
+      const offset = rays === 1 ? 0 : ((2 * i) / (rays - 1) - 1) * radius * 0.75;
+      // The tread curves upwards away from the middle.
+      const rise = radius - Math.sqrt(radius * radius - offset * offset);
+      t.ray.copy(c.mount).addScaledVector(up, lift).addScaledVector(heading, offset);
+      if (!this.world.raycast(t.ray, t.down, range, w.hit.reset())) continue;
+      const normal = w.hit.normal.dot(t.down) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
+      const tilt = normal.dot(up);
+      if (tilt < MIN_GROUND_COSINE) continue;
+      const reach = w.hit.distance - lift + rise;
+      if (reach >= c.reach) continue;
+      c.reach = reach;
+      c.tilt = tilt;
+      c.groundSpeed = w.hit.velocity.dot(up);
+      w.grounded = true;
+      w.contactPoint.copy(t.ray).addScaledVector(t.down, w.hit.distance);
+      w.contactNormal.copy(normal);
+      w.surfaceName = w.hit.surface;
+      t.c.copy(w.hit.velocity);
+    }
+    c.mountSpeed = body.velocityAt(c.mount, t.v).dot(up);
+    c.lift = c.fx = c.fy = c.power = 0;
+    w.rotation = (w.rotation + w.spin * dt) % (Math.PI * 2);
+    if (!w.grounded) return;
+    w.surface = this.config.surfaces[w.surfaceName] ?? this.config.surfaces['asphalt']!;
+    if (w.surface.roughness > 0) {
+      const p = w.contactPoint;
+      c.reach -= w.surface.roughness * noise3(p.x * 2.6, p.y * 2.6, p.z * 2.6);
+    }
+    c.heading.copy(heading).addScaledVector(w.contactNormal, -heading.dot(w.contactNormal)).normalize();
+    c.leftward.crossVectors(w.contactNormal, c.heading);
+    body.velocityAt(w.contactPoint, t.v).sub(t.c);
+    c.vx = t.v.dot(c.heading);
+    c.vy = t.v.dot(c.leftward);
+    // Lean of the wheel to its own right, measured from the road.
+    const lean = -w.side * w.camber;
+    c.lean = left.dot(w.contactNormal) * Math.cos(lean) + c.tilt * Math.sin(lean);
+  }
+
+  private stepCorner(w: Wheel, h: number): void {
+    const c = this.corners[w.index]!,
+      tire = w.tireConfig;
+    c.reach += (c.mountSpeed - c.groundSpeed) * h;
+    w.deflection = w.grounded ? Math.max(0, tire.radius - c.reach - w.compression) : 0;
+    w.load = 0;
+    if (w.deflection > 0) {
+      const sidewall = (tire.radius - tire.rimRadius) * 0.75;
+      const rim = Math.max(0, w.deflection - sidewall) * tire.verticalStiffness * 5;
+      w.load = Math.max(
+        0,
+        tire.verticalStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed),
+      );
+    }
+    w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, w.surface, h);
+    w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
+
+    const strut = w.strut(this.wheels[w.index ^ 1]!, w.hubSpeed - c.mountSpeed);
+    const halfTrack = Math.abs(w.restPosition.x);
+    const jacking = (-w.tire.forceY * w.side * w.suspension.rollCenterHeight) / halfTrack;
+    w.suspensionForce = strut + jacking;
+    w.hubSpeed += ((w.load * c.tilt - w.suspensionForce) / tire.mass - this.config.simulation.gravity * this.up.y) * h;
+    w.compression = clamp(w.compression + (w.hubSpeed - c.mountSpeed) * h, -1, 1);
+    c.lift += w.suspensionForce;
+    c.fx += w.tire.forceX;
+    c.fy += w.tire.forceY;
+    c.power += w.tire.slidingPower;
+  }
+
+  private applyWheelForces(substeps: number, dt: number): void {
+    const { body, up, tmp: t } = this,
+      speed = body.velocity.length(),
+      { ambientTemperature } = this.config.simulation;
+    this.steeringTorque = 0;
+    for (const w of this.wheels) {
+      const c = this.corners[w.index]!;
+      body.addForceAt(t.a.copy(up).multiplyScalar(c.lift / substeps), c.mount);
+      if (w.grounded) {
+        // The body carries only its sprung mass, so scale road forces to keep the whole car's acceleration.
+        const k = this.sprungRatio / substeps;
+        t.a
+          .copy(c.heading)
+          .multiplyScalar(c.fx * k)
+          .addScaledVector(c.leftward, c.fy * k);
+        body.addForceAt(t.a, w.contactPoint);
+      }
+      w.tire.updateCondition(c.power / substeps, w.load, speed, ambientTemperature, dt);
+      w.updateBrakeHeat(this.config, speed, dt);
+      if (w.axle === 'front') this.steeringTorque += w.tire.aligningTorque;
+    }
+  }
+
+  private applyBodyForces(): void {
+    const { body, up, tmp: t } = this,
+      { aero, chassis, simulation } = this.config;
+    body.force.y -= body.mass * simulation.gravity;
+    const pressure = 0.5 * aero.airDensity * body.velocity.length();
+    body.force.addScaledVector(body.velocity, -pressure * aero.dragArea);
+    const dynamic = 0.5 * aero.airDensity * this.forwardSpeed ** 2;
+    for (const [area, end] of [
+      [aero.downforceAreaFront, 0.5],
+      [aero.downforceAreaRear, -0.5],
+    ] as const) {
+      t.b
+        .set(0, this.centerOfMass.y, chassis.wheelbase * end)
+        .applyQuaternion(body.quaternion)
+        .add(this.origin);
+      body.addForceAt(t.a.copy(up).multiplyScalar(-dynamic * area), t.b);
+    }
+  }
+
+  private bendSuspension(): void {
+    const { softBody, config } = this;
+    if (!softBody) return;
+    for (const w of this.wheels)
+      softBody
+        .displacementAt(w.restPosition, w.damage)
+        .multiplyScalar(config.softBody.wheelDamage)
+        .clampLength(0, 0.14);
+  }
+}

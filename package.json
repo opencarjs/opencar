@@ -1,0 +1,75 @@
+{
+  "name": "opencar",
+  "version": "0.1.0",
+  "description": "A drop-in, fully configurable car for three.js with tire, suspension, drivetrain and soft-body physics, and simulated engine and gearbox sound.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/opencarjs/opencar.git"
+  },
+  "keywords": [
+    "three",
+    "threejs",
+    "car",
+    "vehicle",
+    "physics",
+    "soft-body",
+    "tire",
+    "engine-sound",
+    "webaudio"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./worklet.js": "./dist/worklet.js",
+    "./schema.json": "./dist/schema.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "gen": "bun scripts/build-worklet.ts",
+    "dev": "bun run gen && bun examples/playground/index.html",
+    "build": "bun run gen && bun scripts/clean.ts && tsc -p tsconfig.build.json && bun scripts/postbuild.ts",
+    "build:wasm": "bun scripts/build-wasm.ts",
+    "build:playground": "bun run gen && bun build examples/playground/index.html --outdir examples/playground/dist --minify",
+    "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p scripts",
+    "test": "bun run gen && bun test --parallel --timeout 60000",
+    "prepublishOnly": "bun run check && bun run build && bun run check:package",
+    "format": "bun fmt --no-script",
+    "format:check": "bun fmt --no-script --check",
+    "lint": "bun lint --no-script --max-warnings 0",
+    "check": "bun run format:check && bun run typecheck && bun run lint && bun run test",
+    "check:package": "bun scripts/check-package.ts"
+  },
+  "peerDependencies": {
+    "@types/three": ">=0.160.0",
+    "three": ">=0.160.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2"
+  },
+  "homepage": "https://github.com/opencarjs/opencar#readme",
+  "bugs": "https://github.com/opencarjs/opencar/issues",
+  "publishConfig": {
+    "access": "public"
+  },
+  "packageManager": "bun@1.5.0",
+  "peerDependenciesMeta": {
+    "@types/three": {
+      "optional": true
+    }
+  }
+}

@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'bun:test';
+
+import {
+  Box3,
+  BoxGeometry,
+  type BufferGeometry,
+  Group,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhongMaterial,
+  MeshStandardMaterial,
+  Quaternion,
+  Raycaster,
+  Vector3,
+} from 'three';
+
+import { Car } from '../src/Car.js';
+import { resolveCarConfig } from '../src/config/index.js';
+import { presets } from '../src/config/presets.js';
+import { BodyShape } from '../src/view/bodyModel.js';
+import { TireMesh } from '../src/view/wheelModel.js';
+
+const block = (): Mesh =>
+  new Mesh(new BoxGeometry(1.8, 1, 4.3, 6, 3, 14).translate(0, 0.7, 0), new MeshStandardMaterial());
+const positions = (mesh: Mesh): number[] => Array.from(mesh.geometry.getAttribute('position').array);
+
+describe('Car', () => {
+  it('shows up where the physics is, whatever its parent does', () => {
+    const level = new Group(),
+      world = new Group().add(level);
+    world.position.set(100, 5, -20);
+    level.rotation.y = 1.1;
+    level.scale.setScalar(2);
+    const car = new Car({}, { position: new Vector3(3, 0, 7) });
+    level.add(car);
+    car.update(1 / 60);
+    const at = (): number[] => [
+      ...car.getWorldPosition(new Vector3()),
+      ...car.getWorldQuaternion(new Quaternion()),
+      ...car.getWorldScale(new Vector3()),
+    ];
+    const physics = (): number[] => [...car.simulation.position, ...car.simulation.quaternion, 1, 1, 1];
+    at().forEach((value, i) => expect(value).toBeCloseTo(physics()[i]!, 4));
+    // Back in a plain scene, no scale may be left over.
+    new Group().add(car);
+    car.update(1 / 60);
+    at().forEach((value, i) => expect(value).toBeCloseTo(physics()[i]!, 4));
+  });
+});
+
+describe('soft skin', () => {
+  const dent = (car: Car): void => {
+    const body = car.simulation.softBody!;
+    // Push in the front row of nodes, as a wall would.
+    for (let j = 0; j < body.ny; j++)
+      for (let i = 0; i < body.nx; i++) {
+        const z = body.index(i, j, body.nz - 1) * 3 + 2;
+        body.nodes[z]! -= 0.5;
+        body.anchors[z]! -= 0.5;
+      }
+    body.revision++;
+    car.view.update();
+  };
+
+  it('keeps bounds and raycasts in step with the dented shape', () => {
+    const mesh = block();
+    mesh.geometry.computeBoundingBox();
+    const car = new Car({}, { model: { body: mesh } });
+    dent(car);
+    const exact = new Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as never);
+    expect(mesh.geometry.boundingBox!.max.z).toBeCloseTo(exact.max.z, 5);
+    expect(exact.max.z).toBeLessThan(2);
+    // A ray from ahead must travel on to where the dented nose now is, and one over the top must miss.
+    const ray = (y: number): number | undefined =>
+      new Raycaster(new Vector3(0.1, y, 10), new Vector3(0, 0, -1)).intersectObject(mesh)[0]?.distance;
+    expect(ray(0.7)).toBeGreaterThan(10 - 2.15 + 0.2);
+    expect(ray(0.7)).toBeLessThan(10 - 1.4);
+    expect(ray(1.5)).toBeUndefined();
+    expect(mesh.geometry.boundingSphere!.radius).toBeLessThan(
+      new Box3().setFromObject(block()).getSize(new Vector3()).length() / 2,
+    );
+  });
+
+  it('keeps the dents when a new look rebuilds the view', () => {
+    const mesh = block(),
+      car = new Car({}, { model: { body: mesh } });
+    dent(car);
+    const dented = positions(mesh);
+    car.configure({ visuals: { paint: '#00ff00' } });
+    car.view.update();
+    expect(positions(mesh)).toEqual(dented);
+    car.repair();
+    car.view.update();
+    expect(mesh.geometry.getAttribute('position').getZ(0)).toBeCloseTo(
+      block().geometry.getAttribute('position').getZ(0),
+      5,
+    );
+  });
+
+  it('follows crease settings after the damage is done', () => {
+    const mesh = block(),
+      car = new Car({}, { model: { body: mesh } });
+    dent(car);
+    const shapes = [positions(mesh)];
+    for (const softBody of [{ creaseDepth: 0.1 }, { creaseFrequency: 12 }]) {
+      car.configure({ softBody });
+      car.view.update();
+      shapes.push(positions(mesh));
+    }
+    expect(shapes[1]).not.toEqual(shapes[0]!);
+    expect(shapes[2]).not.toEqual(shapes[1]!);
+  });
+
+  it('frees its copies and returns the original geometry', () => {
+    const mesh = block(),
+      original = mesh.geometry,
+      before = positions(mesh);
+    const car = new Car({}, { model: { body: mesh } }),
+      copies = new Map<BufferGeometry, boolean>();
+    for (const resolution of [
+      [5, 3, 8],
+      [6, 4, 9],
+      [4, 3, 7],
+    ] as const) {
+      const copy = mesh.geometry;
+      expect(copy).not.toBe(original);
+      copies.set(copy, false);
+      copy.addEventListener('dispose', () => copies.set(copy, true));
+      dent(car);
+      car.configure({ softBody: { resolution } });
+      car.view.update();
+      expect(positions(mesh)).toEqual(before);
+    }
+    expect([...copies.values()]).toEqual([true, true, true]);
+    car.dispose();
+    expect(mesh.geometry).toBe(original);
+  });
+});
+
+describe('custom brake discs', () => {
+  const withDiscs = (material: Material | Material[]): { car: Car; discs: readonly [Mesh, Mesh, Mesh, Mesh] } => {
+    const discs = [0, 1, 2, 3].map(() => new Mesh(new BoxGeometry(), material)) as unknown as [Mesh, Mesh, Mesh, Mesh];
+    return { car: new Car({}, { model: { body: block(), wheels: discs, brakeDiscs: discs } }), discs };
+  };
+
+  it('glow one by one, in every material that can', () => {
+    const shared = [new MeshBasicMaterial(), new MeshPhongMaterial({ color: '#888888' }), new MeshStandardMaterial()];
+    const { car, discs } = withDiscs(shared);
+    car.simulation.wheels[1]!.brakeTemperature = 850;
+    car.view.update();
+    const glow = discs.map(({ material }) =>
+      (material as Material[]).map((m) => (m as Partial<MeshPhongMaterial>).emissiveIntensity ?? 'none'),
+    );
+    expect(glow[0]).toEqual(['none', 0, 0]);
+    expect(glow[1]![1]).toBeGreaterThan(0.5);
+    expect(glow[1]![2]).toBeGreaterThan(0.5);
+  });
+
+  it('get their own materials back unchanged', () => {
+    const material = new MeshStandardMaterial({ color: '#888888' }),
+      { car, discs } = withDiscs(material);
+    car.simulation.wheels[0]!.brakeTemperature = 850;
+    car.view.update();
+    // A new look rebuilds the view around the same model.
+    car.configure({ visuals: { rim: '#112233' } });
+    car.simulation.wheels[0]!.brakeTemperature = 20;
+    car.view.update();
+    expect((discs[0].material as MeshStandardMaterial).color.getHexString()).toBe('888888');
+    car.dispose();
+    expect(discs[0].material).toBe(material);
+  });
+});
+
+describe('built-in model', () => {
+  it('never folds the body over itself, however flat it is', () => {
+    const flat = { chassis: { height: 0.2, groundClearance: 0.19 } };
+    for (const config of [flat, ...Object.values(presets)]) {
+      const shape = new BodyShape(resolveCarConfig(config));
+      for (let s = -1; s <= 1; s += 0.05) {
+        const heights = shape.section(s).map(([, y]) => y);
+        heights.slice(1).forEach((y, i) => expect(y).toBeGreaterThanOrEqual(heights[i]! - 1e-9));
+      }
+    }
+  });
+
+  it('turns the faces of the tire outwards', () => {
+    const { geometry } = new TireMesh(resolveCarConfig().tires.front, new MeshStandardMaterial());
+    const index = geometry.getIndex()!,
+      position = geometry.getAttribute('position'),
+      normal = geometry.getAttribute('normal');
+    const corner = (i: number): Vector3 => new Vector3().fromBufferAttribute(position, index.getX(i));
+    for (let i = 0; i < index.count; i += 3) {
+      const a = corner(i),
+        face = corner(i + 1)
+          .sub(a)
+          .cross(corner(i + 2).sub(a));
+      expect(face.dot(new Vector3().fromBufferAttribute(normal, index.getX(i)))).toBeGreaterThan(0);
+    }
+  });
+});

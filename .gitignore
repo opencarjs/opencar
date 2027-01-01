@@ -1,0 +1,5 @@
+node_modules
+dist
+src/audio/worklet.generated.ts
+*.log
+audio-out
