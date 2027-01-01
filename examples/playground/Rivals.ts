@@ -48,9 +48,15 @@ export class Rivals extends Group {
     }
     while (this.cars.length < amount) {
       const [preset, paint] = LINE_UP[this.cars.length]!;
-      const car: AnyCar = new Car([presets[preset], { visuals: { paint }, lights: { beams: { enabled: false } } }], {
-        world: this.world,
-      });
+      const car: AnyCar = new Car(
+        [
+          presets[preset],
+          { visuals: { paint }, lights: { beams: { enabled: false } }, bodyDamage: { panels: true, glass: true } },
+        ],
+        {
+          world: this.world,
+        },
+      );
       this.cars.push(car);
       this.add(car);
       this.group.add(car);

@@ -17,12 +17,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 import {
   activeAero,
+  type BodyPart,
   Car,
   type CarCommand,
   type CarConfigInput,
   type CarOptions,
   type CarPart,
   type Fluid,
+  LooseParts,
   MeshWorld,
   popUpLights,
   type PresetName,
@@ -33,6 +35,7 @@ import { CameraRig } from './CameraRig.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
+import { LeakEffects } from './LeakEffects.js';
 import { Rivals } from './Rivals.js';
 import { createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
@@ -99,6 +102,9 @@ scene.add(track);
 const world = new MeshWorld(track);
 const skids = new SkidEffects();
 scene.add(skids);
+const loose = new LooseParts(world),
+  leaks = new LeakEffects(world);
+scene.add(loose, leaks);
 
 let preset: PresetName = 'gt';
 let volume = 1;
@@ -112,6 +118,7 @@ const DEMO: CarConfigInput = {
   tires: { front: { wear: { rate: 0.25 } }, rear: { wear: { rate: 0.25 } } },
   // A full tank lasts about ten minutes of hard driving.
   fuel: { consumption: true, rate: 4 },
+  bodyDamage: { panels: true, glass: true },
   mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true },
 };
 /** What is fitted to the car, chosen in the menu. */
@@ -127,6 +134,16 @@ rivals.amount = 1;
 scene.add(rivals);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track);
+const BODY_NAMES: Readonly<Record<BodyPart, string>> = {
+  frontBumper: 'Front bumper',
+  rearBumper: 'Rear bumper',
+  leftMirror: 'Left mirror',
+  rightMirror: 'Right mirror',
+  windscreen: 'Windscreen',
+  rearWindow: 'Rear window',
+  leftWindow: 'Left windows',
+  rightWindow: 'Right windows',
+};
 const WHEEL_NAMES = ['Front left', 'Front right', 'Rear left', 'Rear right'] as const;
 const PART_NAMES: Readonly<Record<string, string>> = {
   wing: 'Rear wing',
@@ -153,6 +170,10 @@ function listen(): void {
   current.on('bald', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire is bald`));
   current.on('part', ({ part, to }) => {
     if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
+  });
+  current.on('bodyPart', ({ part, to }) => {
+    const glass = part.startsWith('wind') || part.endsWith('Window');
+    hud.say(`${BODY_NAMES[part]} ${to === 'cracked' ? 'cracked' : glass ? 'broken' : 'came off'}`);
   });
   current.on('leak', ({ fluid }) => hud.say(`${FLUID_NAMES[fluid]} is leaking`));
   current.on('refill', () => hud.say('Leaks sealed and filled up'));
@@ -279,6 +300,7 @@ const actions: Readonly<Record<Action, () => void>> = {
 function switchNight(on: boolean): void {
   setNight(on);
   skids.brightness = on ? 0.06 : 1;
+  leaks.brightness = on ? 0.12 : 1;
   // Nobody wants to start the night in the dark.
   if (on && car.state.getState().lights.headlights === 'off') car.send('headlights.low');
 }
@@ -387,12 +409,16 @@ const hooks = { paused: false };
 /** The last half minute of all cars. Starts over when a car is exchanged. */
 let film = new Rewind([]),
   cast: readonly AnyCar[] = [],
-  rewound = false;
+  rewound = false,
+  watched: (() => void)[] = [];
 function move(dt: number): void {
   const now = [car, ...rivals.cars];
   if (now.length !== cast.length || now.some((c, i) => c !== cast[i])) {
     cast = now;
     film = new Rewind(cast, { seconds: 30 });
+    loose.sweep();
+    for (const stop of watched) stop();
+    watched = cast.map((each) => loose.watch(each));
   }
   if (controls.rewinding) {
     if (!rewound) hud.say(film.available > 0.5 ? 'Rewinding' : 'Nothing to rewind');
@@ -417,6 +443,10 @@ function frame(dt: number): void {
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).add(SUN_OFFSET);
   skids.update(car, passed);
+  if (passed > 0) {
+    loose.update(passed);
+    leaks.update([car, ...rivals.cars], passed);
+  }
   hud.update(car, passed, rivals.cars);
   renderer.render(scene, camera);
 }
