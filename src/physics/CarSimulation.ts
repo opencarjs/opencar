@@ -21,6 +21,7 @@ import type {
   CollisionEvent,
   GameEventMap,
   GameEventName,
+  Impact,
   LeakCause,
   WheelIndex,
 } from '../state/events.js';
@@ -52,6 +53,8 @@ export interface CarInput {
   /** 0..1, where 1 is the pedal on the floor. Only used when `transmission.autoClutch` is off. */
   clutch: number;
 }
+
+const INPUTS = ['throttle', 'brake', 'steer', 'handbrake', 'clutch'] as const satisfies readonly (keyof CarInput)[];
 
 export interface Pose {
   /** Ground-level point midway between the axles. */
@@ -198,6 +201,9 @@ export class CarSimulation {
   private slosh = 0;
   private readonly lastVelocity = new Vector3();
   private accumulator = 0;
+  /** Seconds simulated, and when the car last touched what. */
+  private clock = 0;
+  private readonly touched = new Map<unknown, number>();
   /** How often the car was put somewhere. */
   private placed = 0;
   private dragThrottle = 0;
@@ -699,9 +705,12 @@ export class CarSimulation {
   private place(pose: Pose): void {
     const { body } = this;
     this.placed++;
-    if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
-    const ground = pose.position ? pose.position.clone() : this.carOrigin(new Vector3());
     const lift = (this.config.suspension.front.rideHeight + this.config.suspension.rear.rideHeight) / 2;
+    if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
+    else if (!Number.isFinite(body.quaternion.length())) body.quaternion.identity();
+    const ground = pose.position ? new Vector3().copy(pose.position) : this.carOrigin(new Vector3());
+    // Nobody knows where it was, so it starts over.
+    if (!Number.isFinite(ground.length())) ground.set(0, lift, 0);
     if (pose.position) ground.addScaledVector(new Vector3(0, 1, 0).applyQuaternion(body.quaternion), lift);
     body.position.copy(this.centerOfMass).applyQuaternion(body.quaternion).add(ground);
     body.velocity.set(0, 0, 0);
@@ -719,6 +728,7 @@ export class CarSimulation {
     this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
     this.tractionSlip = 0;
+    this.touched.clear();
     this.air.reset();
     this.dragThrottle = 0;
     this.reversing = false;
@@ -851,6 +861,9 @@ export class CarSimulation {
   /** First part of a step: all forces on the car. A {@link CarGroup} runs each part for all its cars in turn. */
   push(dt: number): void {
     const { body, config, wheels, drivetrain } = this;
+    this.clock += dt;
+    // A controller that was just unplugged reads undefined. One such value would spoil every number in here for good.
+    for (const pedal of INPUTS) if (!(this.input[pedal] >= -Infinity)) this.input[pedal] = 0;
     this.locate();
     this.forwardSpeed = body.velocity.dot(this.forward);
 
@@ -906,7 +919,7 @@ export class CarSimulation {
   }
 
   /** Last part: moves the car and tells what it hit. Returns that, unless it was nothing. */
-  move(dt: number): CollisionEvent | null {
+  move(dt: number): Impact | null {
     this.body.integratePosition(dt);
     const event = this.softBody?.describeImpact() ?? null;
     if (event) this.takeHit(event);
@@ -914,7 +927,11 @@ export class CarSimulation {
   }
 
   /** Everything a collision does besides denting the body. */
-  takeHit(event: CollisionEvent): void {
+  takeHit(impact: Impact): void {
+    const last = this.touched.get(impact.object) ?? -Infinity,
+      event: CollisionEvent = { ...impact, first: this.clock - last > 0.25 };
+    if (this.touched.size > 16) this.touched.clear();
+    this.touched.set(impact.object, this.clock);
     this.bendSuspension();
     const errors: unknown[] = [];
     // Listeners hear about the hit last, so that a repair in one of them is not undone by the same hit.

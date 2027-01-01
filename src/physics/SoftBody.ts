@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
-import type { CollisionEvent } from '../state/events.js';
+import type { Impact } from '../state/events.js';
 import { type PushableBody, RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import { clamp, clamp01, smoothstep } from './math.js';
 import type { RigidBody } from './RigidBody.js';
@@ -559,7 +559,7 @@ export class SoftBody {
   }
 
   /** Sums up this step's contacts with whatever was hit hardest overall, or returns null if nothing was. */
-  describeImpact(): CollisionEvent | null {
+  describeImpact(): Impact | null {
     const contacts = this.found.slice(0, this.contacts),
       strength = (c: Contact): number => c.crushImpulse + c.stopImpulse;
     const totals = new Map<unknown, number>();

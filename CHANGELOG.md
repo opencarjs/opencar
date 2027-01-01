@@ -27,6 +27,8 @@
 - Minutes of full-throttle donuts overheat the engine, which then loses power. `engine.thermal.enabled: false` turns that off.
 - `simulation.rate` starts at 80 Hz. Below that, a car on its roof sank into the ground.
 - Headlights light the road more evenly, without a white spot right in front of the car. Their settings mean the same as before.
+- Collision events say whether they are the `first` of a contact.
+- Inputs that are not numbers count as 0, and `reset()` always brings the car back. An empty `MeshWorld` warns you.
 - `car.disableAudio()` turns sound off again.
 - `model.calipers` keeps brake calipers of your own model from spinning with the wheels.
 - Wheels of your own model keep the size and turn they have in the model, and textures of your own are never disposed.

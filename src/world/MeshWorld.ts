@@ -21,6 +21,7 @@ export class MeshWorld implements VehicleWorld {
   private triangles = new Float32Array(0);
   private bvh = new TriangleBvh(this.triangles);
   private owners: readonly { readonly firstTriangle: number; readonly mesh: Mesh; readonly surface: string }[] = [];
+  private warned = false;
   private readonly toLocal = new Quaternion();
   private readonly v = new Vector3();
 
@@ -74,6 +75,13 @@ export class MeshWorld implements VehicleWorld {
   }
 
   raycast(origin: Vector3, direction: Vector3, maxDistance: number, hit: RayHit): boolean {
+    if (this.triangles.length === 0 && !this.warned) {
+      this.warned = true;
+      // oxlint-disable-next-line no-console -- the car silently falling forever is worse
+      console.warn(
+        'opencar: this MeshWorld is empty, so the car falls. Call world.rebuild() once the ground is there.',
+      );
+    }
     const triangle = this.bvh.raycast(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, maxDistance);
     if (triangle < 0) return false;
     const t = this.triangles,

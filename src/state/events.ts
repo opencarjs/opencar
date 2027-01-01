@@ -29,7 +29,14 @@ export interface CollisionEvent {
   readonly surface: string;
   /** Whatever the world attached to the hit, such as a mesh. */
   readonly object: unknown;
+  /**
+   * True when the car has not touched this object for a quarter of a second. The event repeats in every physics
+   * step for as long as they touch, so count crashes and play sounds with this.
+   */
+  readonly first: boolean;
 }
+/** A collision as the bodywork reports it, before anybody knows whether it is a new one. */
+export type Impact = Omit<CollisionEvent, 'first'>;
 
 /** Front left, front right, rear left, rear right. */
 export type WheelIndex = 0 | 1 | 2 | 3;
