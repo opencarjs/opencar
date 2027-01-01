@@ -47,6 +47,7 @@ const SAVED = [
   'shaftSpeed',
   'burnt',
   'centerTorque',
+  'moved',
 ] as const;
 
 interface Shift {
@@ -243,8 +244,10 @@ export class Drivetrain {
       // Without the one in the middle, the gearbox only reaches the rear.
       if (layout === 'awd' && broken.includes('center'))
         [front, rear] = this.hasClutch && frontTorqueSplit > 0.5 ? [1, 0] : [0, 1];
-      if (broken.includes('front')) [front, rear] = [0, rear && 1];
-      if (broken.includes('rear')) [front, rear] = [front && 1, 0];
+      // The computer closes a clutch in the middle for good if that is the only way to move.
+      const closed = this.hasClutch && !broken.includes('center');
+      if (broken.includes('front')) [front, rear] = [0, closed ? 1 : rear && 1];
+      if (broken.includes('rear')) [front, rear] = [(closed && !broken.includes('front')) || front ? 1 : 0, 0];
     }
     this.share[0] = this.share[1] = front / 2;
     this.share[2] = this.share[3] = rear / 2;
@@ -259,6 +262,7 @@ export class Drivetrain {
     this.ignition = !this.seized && this.fluids.levels.fuel > 0;
     this.limiting = false;
     this.sinceShift = 10;
+    this.centerTorque = this.moved = 0;
     this.boost =
       this.throttle =
       this.shiftThrottle =

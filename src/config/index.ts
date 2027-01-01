@@ -53,7 +53,7 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
     );
     check(4 * tires[axle].mass < chassis.mass, `tires.${axle}.mass`, 'unsprung mass must be well below chassis.mass');
     check(
-      unsprungMass(c, axle) < chassis.mass * 0.4,
+      !isJoined(c.suspension[axle].type) || unsprungMass(c, axle) < chassis.mass * 0.4,
       `suspension.${axle}.beamMass`,
       'unsprung mass must be well below chassis.mass',
     );

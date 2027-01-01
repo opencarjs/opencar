@@ -1097,7 +1097,9 @@ export class CarSimulation {
     }
     if (config.assists.stabilityControl && this.forwardSpeed > 5 && !(this.input.handbrake > 0.1)) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
-      const limit = (config.tires.front.lateralGrip * 9.81) / speed;
+      // On slippery ground a car cannot turn as fast as it is asked to. Pulling it round anyway would spin it.
+      const grip = config.tires.front.lateralGrip * Math.min(wheels[0].surface.grip, wheels[1].surface.grip),
+        limit = (grip * 9.81) / speed;
       const wanted = clamp(
         (speed * Math.tan(this.steerAngle)) / (config.chassis.wheelbase * (1 + (speed / 28) ** 2)),
         -limit,
@@ -1526,7 +1528,7 @@ function upgrade(save: CarSave): CarSave {
   return {
     ...save,
     car: fill(save['car'], { gearboxHit: { speed: 0, age: 0 } }),
-    drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0, centerTorque: 0 }),
+    drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0, centerTorque: 0, moved: 0 }),
     state: fill(save['state'], { gearboxCondition: 'healthy' }),
     wheels: Array.isArray(save['wheels'])
       ? save['wheels'].map((wheel: Saved) => fill(wheel, { stuck: 0, twist: 0, twistSpeed: 0 }))

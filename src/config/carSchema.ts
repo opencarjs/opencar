@@ -305,7 +305,8 @@ export const carSchema = object({
   engine: object({
     /**
      * Where the engine sits. Sets `chassis.frontWeight` and `chassis.inertiaScale` to what is usual for it and for
-     * `drivetrain.layout`, unless given next to it, and decides which crashes reach engine and gearbox.
+     * `drivetrain.layout`, unless given next to it. Give the layout first, or in the same config. Also decides which
+     * crashes reach engine and gearbox.
      */
     position: oneOf(enginePositions, 'front'),
     /** Full-throttle crank torque without boost. */
@@ -583,7 +584,7 @@ export const carSchema = object({
   brakes: object({
     /**
      * Share of the brake torque at the front. Moves torque between the axles and keeps the sum of both `maxTorque`.
-     * Without it, both count as they are. More at the front is stable, more at the rear helps the car turn in.
+     * Without it, both count as they are. Once set it stays, until you give another share. More at the front is stable, more at the rear helps the car turn in.
      */
     balance: optional(unit(0.64)),
     front: brake({ torque: 2700, radius: 0.18, mass: 9, cooling: 9 }),

@@ -12,7 +12,7 @@
 - A locking center differential no longer works against the car when front and rear tires differ in size.
 - **Suspension types:** `suspension.front.type` and `suspension.rear.type` take `macPherson`, `doubleWishbone`, `multiLink`, `solidAxle` or `leafSpring`. The last two join both wheels with a beam. Cars without a type drive as before. New options: `bumpSteer`, `beamMass`, `springSpacing`, `springFriction` and `windUp`.
 - `steering.curve` bends the input, for thumb sticks. `steering.response` says how fast the wheels turn, against speed.
-- Stability control waits while the handbrake is on.
+- Stability control waits while the handbrake is on, and knows how slippery the ground is. It used to spin cars on snow, grass and gravel.
 - The body sits firmly on its wheels. Treads are drawn at most 2 cm aside in corners instead of 4.5, and the three road cars have stiffer anti-roll bars, so they lean less.
 
 ## 0.3.0

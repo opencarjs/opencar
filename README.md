@@ -179,7 +179,7 @@ const car = new Car([
 
 The cars are named to give you an idea. opencar has nothing to do with their makers, and the numbers are estimates around what is published. Build your own with `centerDifferential: { type: 'clutch' }` and `drivetrain.centerClutch`. `car.simulation.drivetrain.frontShare` tells how much reaches the front right now.
 
-`engine.position` is `front`, `middle` or `rear`. It sets `chassis.frontWeight` and `chassis.inertiaScale` unless you give them next to it, and decides which crashes reach the engine. Cars with the weight at the rear want wider rear tires, as in reality. `brakes.balance` is the share of the brakes at the front, and can be changed while driving.
+`engine.position` is `front`, `middle` or `rear`. It sets `chassis.frontWeight` and `chassis.inertiaScale` unless you give them next to it, and decides which crashes reach the engine. The weight depends on the layout, so give that first or in the same config. Cars with the weight at the rear want wider rear tires, as in reality. `brakes.balance` is the share of the brakes at the front, and can be changed while driving.
 
 ### Suspension types
 
