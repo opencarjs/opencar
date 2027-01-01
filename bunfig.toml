@@ -37,3 +37,12 @@ perf = "warn"
 files = ["scripts/**", "examples/**"]
 [lint.overrides.rules]
 "no-console" = "off"
+
+# three.js objects are made to be changed in every frame, and the scene is only rendered once.
+[[lint.overrides]]
+files = ["examples/react/**"]
+[lint.overrides.rules]
+"react-hooks/set-state-in-effect" = "off"
+"react-hooks/immutability" = "off"
+"react-perf/jsx-no-new-object-as-prop" = "off"
+"react-perf/jsx-no-new-array-as-prop" = "off"

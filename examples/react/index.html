@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>opencar: with React Three Fiber</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #b9cfe0;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      #root {
+        height: 100vh;
+      }
+      p {
+        position: fixed;
+        left: 16px;
+        bottom: 12px;
+        margin: 0;
+        color: #10151b;
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <p>
+      Arrow keys or WASD to drive, Space for the handbrake.
+      <a href="https://github.com/opencarjs/opencar/blob/main/examples/react">Code</a>
+    </p>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

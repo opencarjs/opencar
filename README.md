@@ -4,6 +4,8 @@ A complete car for three.js: tire, suspension, drivetrain and soft-body physics,
 
 > **v0.1.** It works and is tested, but the API may still change between minor versions.
 
+**[Drive it in your browser](https://opencarjs.vercel.app)**, with a keyboard, an Xbox controller or a phone. You can drop a `.glb` track of your own on the page and drive on that.
+
 ## Quick start
 
 ```sh
@@ -40,6 +42,19 @@ const car = new Car({}, { world: new MeshWorld(levelGroup) });
 ```
 
 `MeshWorld` reads any static meshes, and leaves cars in the same scene out. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` if you move something.
+
+### Examples
+
+Each is one short file to copy from.
+
+| Example                                                                                        | Shows                                                        |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))            | A complete first scene: ground, light, keys, camera, sound   |
+| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts)) | A `.glb` with its own wheels, lamps, and parts that come off |
+| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))               | Driving on Rapier colliders and pushing its bodies           |
+| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))     | The starter as components                                    |
+
+To move the car, call `car.reset({ position, quaternion })`. Setting `car.position` has no effect, because the physics overwrites it.
 
 ## Configure it
 
@@ -476,7 +491,7 @@ const world: VehicleWorld = {
 };
 ```
 
-To let the car push your bodies, give `hit.body` an object with `velocityAt`, `effectiveMass` and `applyImpulseAt`. The car then pushes as hard as it is pushed, and crumples less on light things.
+To let the car push your bodies, give `hit.body` an object with `velocityAt`, `effectiveMass` and `applyImpulseAt`. The car then pushes as hard as it is pushed, and crumples less on light things. [`RapierWorld.ts`](examples/rapier/RapierWorld.ts) does all of this for Rapier.
 
 Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
