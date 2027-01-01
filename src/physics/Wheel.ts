@@ -8,6 +8,8 @@ import { clamp, clamp01, DEG, lerp, sampleCurve, towardsZero } from './math.js';
 import { exchangeHeat } from './PowertrainHeat.js';
 import { Tire } from './Tire.js';
 
+/** How far the edge of the rim stands out over `rimRadius`, in metres. */
+const FLANGE = 0.006;
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
 export type AxleName = 'front' | 'rear';
 
@@ -133,6 +135,14 @@ export class Wheel {
       over * s.bumpStopRate +
       s.antiRollBar * (this.compression - opposite.compression)
     );
+  }
+
+  /** Radius it rolls on: that of the tire, or of the rim once the tire is gone. */
+  get rollingRadius(): number {
+    const { radius, rimRadius } = this.tireConfig;
+    // Asked for many times a step.
+    if (this.tire.bare === 0) return radius;
+    return lerp(radius, Math.min(radius, rimRadius + FLANGE), this.tire.bare);
   }
 
   /** Vertical stiffness of the tire with the air it has left, in N/m. */

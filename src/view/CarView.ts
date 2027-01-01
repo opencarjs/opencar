@@ -174,6 +174,10 @@ export class CarView extends Group {
     spinner.rotation.x = wheel.rotation;
     spokes?.pose(wheel.rotation);
     if (tire) {
+      tire.visible = wheel.tire.bare < 0.5;
+      // The mesh runs from the car's right to its left, a tire from its inner edge to its outer one.
+      const [inner, middle, outer] = wheel.tire.tread;
+      tire.wearTo(wheel.side > 0 ? [inner, middle, outer] : [outer, middle, inner], wheel.tire.pressure < 0.5);
       const deform = config.visuals.tireDeformation && wheel.grounded;
       // The road pushes the contact patch sideways; the rim carries on.
       const shear = deform ? clamp(wheel.tire.forceY / (wheel.tireConfig.verticalStiffness * 0.55), -0.045, 0.045) : 0;
@@ -202,6 +206,7 @@ export class CarView extends Group {
     // Your own model may be reused by the next view, so hand it back as it came.
     this.skin?.dispose();
     for (const undo of this.giveBack) undo();
+    for (const { tire } of this.wheelModels) tire?.dispose();
     for (const material of this.ownedMaterials) material.dispose();
     const free = (root: Object3D): void =>
       root.traverse((object) => {

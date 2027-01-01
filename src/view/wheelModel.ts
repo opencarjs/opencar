@@ -21,69 +21,64 @@ import type { BrakeConfig, CarConfig, TireConfig } from '../config/index.js';
 import type { FlatSpots } from '../physics/FlatSpots.js';
 import { clamp, smoothstep } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
+import { GROOVE_HALF, GROOVES, SIDEWALL, TILES, TREAD_HALF, treadShade, TreadTexture } from './treadTexture.js';
 
 const AROUND = 72;
 /** Flat spots are a few millimetres deep. Drawn like that nobody would see them, so they are drawn deeper. */
 const SHOWN_DEPTH = 5,
   MOST_SHOWN = 0.03;
-/** How much lighter worn rubber is than the rest. */
+/** How much lighter a fresh flat spot is than the sidewall. */
 const SCUFF = [16, 14.5, 13] as const;
+/** Depth of the grooves in a new tire, in metres. */
+const GROOVE_DEPTH = 0.008;
+/** Where a burst tire is torn open: the angle in radians, half the length of the tear, and its depth as a share of the sidewall. */
+const TEARS = [
+  [0.9, 0.34, 0.62],
+  [3.1, 0.16, 0.35],
+  [4.6, 0.24, 0.5],
+] as const;
+/** Turning further than this between two pictures, in radians, the pattern would flicker, so it smears. */
+const SMEAR_FROM = Math.PI / TILES / 2;
 
-/** A tire whose tread flattens on the road and whose sidewalls lean under side force. */
+interface ProfilePoint {
+  readonly x: number;
+  readonly r: number;
+  readonly nx: number;
+  readonly nr: number;
+}
+
+/** A tire whose tread flattens on the road and wears off, and whose sidewalls lean under side force. */
 export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
-  private readonly profile: readonly {
-    readonly x: number;
-    readonly r: number;
-    readonly nx: number;
-    readonly nr: number;
-  }[];
-  private readonly tire: TireConfig;
+  /** From the inner bead, up the sidewall, across the grooved tread and down again. */
+  private profile: readonly ProfilePoint[] = [];
+  private readonly texture = new TreadTexture();
+  private readonly rubber: Color;
   private lastKey = '';
   private shape = -1;
+  /** Goes up whenever something about the tire changes that turns with it. */
+  private revision = 0;
+  private tread: readonly [number, number, number] = [0, 0, 0];
+  private torn = false;
+  private stale = true;
+  private rotationBefore = 0;
   /** Around the tire: tread missing in metres, angle of the flat face there, and how scuffed it is. */
   private readonly worn = Array.from({ length: AROUND + 1 }, () => ({ missing: 0, face: 0, scuff: 0 }));
 
-  constructor(tire: TireConfig, material: MeshStandardMaterial) {
-    const { radius: R, rimRadius: rim, width: w } = tire,
+  /** Uses a copy of the material, because each tire wears by itself. */
+  constructor(
+    private readonly tire: TireConfig,
+    material: MeshStandardMaterial,
+  ) {
+    const { radius: R, width: w } = tire,
       half = w / 2;
-    // From the inner bead, up the sidewall, across the grooved tread and down again.
-    const groove = 0.008;
-    const points: [number, number][] = [
-      [-0.4, 0],
-      [-0.5, 0.3],
-      [-0.515, 0.55],
-      [-0.49, 0.84],
-      [-0.45, 0.965],
-      [-0.4, 0.995],
-    ].map(([x, t]) => [x! * w, rim + (R - rim) * t!]);
-    for (const x of [-0.24, 0, 0.24])
-      points.push(
-        [(x - 0.02) * w, R],
-        [(x - 0.012) * w, R - groove],
-        [(x + 0.012) * w, R - groove],
-        [(x + 0.02) * w, R],
-      );
-    points.push(
-      ...points
-        .slice(0, 6)
-        .reverse()
-        .map(([x, r]): [number, number] => [-x, r]),
-    );
-    const profile = points.map(([x, r], i) => {
-      const a = points[Math.max(0, i - 1)]!,
-        b = points[Math.min(points.length - 1, i + 1)]!;
-      const tx = b[0] - a[0],
-        tr = b[1] - a[1],
-        length = Math.hypot(tx, tr) || 1;
-      return { x, r, nx: -tr / length, nr: tx / length };
-    });
+    const profile = profileOf(tire, [0, 0, 0]);
     const geometry = new BufferGeometry(),
       count = (AROUND + 1) * profile.length,
       index: number[] = [],
       uv = new Float32Array(count * 2);
     for (let i = 0; i <= AROUND; i++)
       for (let j = 0; j < profile.length; j++) {
-        uv.set([i / AROUND, j / (profile.length - 1)], (i * profile.length + j) * 2);
+        uv.set([(i / AROUND) * TILES, acrossPicture(profile[j]!, tire)], (i * profile.length + j) * 2);
         if (i === AROUND || j === profile.length - 1) continue;
         const a = i * profile.length + j,
           b = a + profile.length;
@@ -94,12 +89,40 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
     geometry.setAttribute('normal', new BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute('uv', new BufferAttribute(uv, 2));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(count * 3).fill(1), 3));
-    super(geometry, material);
-    this.tire = tire;
-    this.profile = profile;
+    super(geometry, material.clone());
+    this.rubber = material.color.clone();
+    // The texture has the colour of the rubber in it.
+    this.material.color.set('#ffffff');
+    this.material.bumpScale = 3;
+    this.wearTo([0, 0, 0], false);
     this.pose(0, 0, 0, 0);
     geometry.computeBoundingSphere();
     geometry.boundingSphere!.radius = Math.hypot(R, half) * 1.15;
+  }
+
+  /**
+   * Shows how used the tire is.
+   * @param tread wear on its right edge, in the middle and on its left edge, as `Tire.tread` has it for a left wheel
+   * @param torn whether it has burst
+   */
+  wearTo(tread: readonly [number, number, number], torn: boolean): void {
+    // In steps too small to see, because drawing it takes a moment.
+    const next = tread.map((t) => Math.round(t * 80) / 80) as [number, number, number];
+    const same = this.profile.length > 0 && next.every((t, i) => t === this.tread[i]);
+    if (same && torn === this.torn) return;
+    this.torn = torn;
+    this.stale = true;
+    if (same) return;
+    this.tread = next;
+    const { baldAt } = this.tire.wear,
+      [right, middle, left] = next;
+    this.texture.draw(this.rubber, [left, middle, right], baldAt);
+    this.profile = profileOf(this.tire, next);
+  }
+
+  override dispose(): void {
+    this.texture.dispose();
+    this.material.dispose();
   }
 
   /**
@@ -110,8 +133,13 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
    * @param spots flat spots, which turn with the wheel
    */
   pose(squash: number, lean: number, tilt: number, rotation: number, spots?: FlatSpots): void {
-    if (spots && spots.version !== this.shape) this.wear(spots);
-    const key = `${squash.toFixed(4)}|${lean.toFixed(4)}|${tilt.toFixed(3)}|${rotation.toFixed(3)}|${this.shape}`;
+    const { sharp, smeared } = this.texture,
+      look = Math.abs(rotation - this.rotationBefore) > SMEAR_FROM ? smeared : sharp;
+    this.rotationBefore = rotation;
+    this.material.map = look.map;
+    this.material.bumpMap = look.bump;
+    if (this.stale || (spots && spots.version !== this.shape)) this.wear(spots);
+    const key = `${squash.toFixed(4)}|${lean.toFixed(4)}|${tilt.toFixed(3)}|${rotation.toFixed(3)}|${this.revision}`;
     if (key === this.lastKey) return;
     this.lastKey = key;
     const { radius: R, rimRadius: rim } = this.tire,
@@ -161,35 +189,95 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
     position.needsUpdate = normal.needsUpdate = true;
   }
 
-  /** Works out where tread is missing, and scuffs it there. */
-  private wear(spots: FlatSpots): void {
-    this.shape = spots.version;
+  /** Works out where rubber is missing, and scuffs it there. */
+  private wear(spots?: FlatSpots): void {
+    this.stale = false;
+    this.revision++;
+    this.shape = spots?.version ?? -1;
     const { radius: R, rimRadius: rim } = this.tire,
+      wall = R - rim,
       color = this.geometry.getAttribute('color');
+    // Tread that is grey already has less far to go.
+    const shade = treadShade(Math.max(...this.tread) / this.tire.wear.baldAt);
     this.worn.forEach((at, i) => {
       const own = (i / AROUND) * Math.PI * 2;
       at.missing = at.scuff = 0;
-      for (const { angle, depth } of spots.faces) {
+      for (const { angle, depth } of spots?.faces ?? []) {
         const cos = Math.cos(own - angle),
-          shown = Math.min(depth * SHOWN_DEPTH, MOST_SHOWN, (R - rim) * 0.4);
+          shown = Math.min(depth * SHOWN_DEPTH, MOST_SHOWN, wall * 0.4);
         const missing = cos > 0 ? R - (R - shown) / cos : 0;
         if (missing <= at.missing) continue;
         at.missing = missing;
         at.face = angle;
         at.scuff = smoothstep(0, 0.0015, depth) * smoothstep(0, 0.3, missing / shown);
       }
+      for (const [angle, half, depth] of this.torn ? TEARS : []) {
+        // Every other step sticks out, which makes the edge ragged.
+        const off = Math.abs(own - angle) / half,
+          missing = off < 1 ? wall * depth * (1 - off ** 2) * (i % 2 ? 1 : 0.6) : 0;
+        if (missing <= at.missing) continue;
+        at.missing = missing;
+        at.face = own;
+        at.scuff = 0.12;
+      }
       this.profile.forEach((point, j) => {
-        const worn = at.scuff * smoothstep(0.8, 0.97, (point.r - rim) / (R - rim));
+        const worn = at.scuff * smoothstep(0.8, 0.97, (point.r - rim) / wall);
         color.setXYZ(
           i * this.profile.length + j,
-          1 + (SCUFF[0] - 1) * worn,
-          1 + (SCUFF[1] - 1) * worn,
-          1 + (SCUFF[2] - 1) * worn,
+          1 + (Math.max(1, SCUFF[0] / shade) - 1) * worn,
+          1 + (Math.max(1, SCUFF[1] / shade) - 1) * worn,
+          1 + (Math.max(1, SCUFF[2] / shade) - 1) * worn,
         );
       });
     });
     color.needsUpdate = true;
   }
+}
+
+/** The cross-section of a tire. Its grooves get shallower as the tread wears off. */
+function profileOf(
+  { radius: R, rimRadius: rim, width: w, wear: { baldAt } }: TireConfig,
+  [right, middle, left]: readonly [number, number, number],
+): readonly ProfilePoint[] {
+  const points: [number, number][] = [
+    [-0.4, 0],
+    [-0.5, 0.3],
+    [-0.515, 0.55],
+    [-0.49, 0.84],
+    [-0.45, 0.965],
+    [-0.4, 0.995],
+  ].map(([x, t]) => [x! * w, rim + (R - rim) * t!]);
+  GROOVES.forEach((x, i) => {
+    const bottom = R - GROOVE_DEPTH * (1 - clamp([right, middle, left][i]! / baldAt, 0, 1));
+    points.push(
+      [(x - GROOVE_HALF * 1.25) * w, R],
+      [(x - GROOVE_HALF * 0.75) * w, bottom],
+      [(x + GROOVE_HALF * 0.75) * w, bottom],
+      [(x + GROOVE_HALF * 1.25) * w, R],
+    );
+  });
+  points.push(
+    ...points
+      .slice(0, 6)
+      .reverse()
+      .map(([x, r]): [number, number] => [-x, r]),
+  );
+  return points.map(([x, r], i) => {
+    const a = points[Math.max(0, i - 1)]!,
+      b = points[Math.min(points.length - 1, i + 1)]!;
+    const tx = b[0] - a[0],
+      tr = b[1] - a[1],
+      length = Math.hypot(tx, tr) || 1;
+    return { x, r, nx: -tr / length, nr: tx / length };
+  });
+}
+
+/** Where a point of the cross-section lies in the picture of the tread, from 0 to 1. */
+function acrossPicture({ x, r }: ProfilePoint, { radius: R, rimRadius: rim, width }: TireConfig): number {
+  const t = x / width / TREAD_HALF;
+  if (Math.abs(t) <= 1.0001 && r > (R + rim) / 2) return 0.5 + t * (0.5 - SIDEWALL);
+  const edge = (SIDEWALL * (r - rim)) / (R - rim);
+  return x < 0 ? edge : 1 - edge;
 }
 
 /** A ten-spoke rim: what looks the same at any angle, and the spokes. The outer face points towards +x. */

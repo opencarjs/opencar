@@ -32,13 +32,37 @@ export class Tire {
   /** Self-aligning torque in N*m. */
   aligningTorque = 0;
   temperature = 0;
-  /** 0 is new, 1 is worn out. */
-  wear = 0;
+  /** How worn the tread is on its inner edge, in the middle and on its outer edge. 0 is new, 1 worn through. */
+  readonly tread: [inner: number, middle: number, outer: number] = [0, 0, 0];
   /** Harm from heat and hits, from 0 to 1. At 1 the tire bursts. */
   damage = 0;
   /** Air left, from 1 down to 0 after a blowout. */
   pressure = 1;
+  /** How far a burst tire has come off the wheel, from 0 (all there) to 1 (gone). */
+  shredded = 0;
+  /** How much of the height of the tire is missing, because the wheel stands on its rim: 0 or 1, and in between for a moment. */
+  bare = 0;
   readonly flatSpots = new FlatSpots(() => this.config.radius);
+
+  /** Wear of the whole tread, from 0 (new) to 1 (worn through). Setting it wears the tread evenly. */
+  get wear(): number {
+    return (this.tread[0] + this.tread[1] + this.tread[2]) / 3;
+  }
+  set wear(wear: number) {
+    this.tread.fill(wear);
+  }
+  /** Wear where the tread is thinnest. */
+  get deepestWear(): number {
+    const [inner, middle, outer] = this.tread;
+    return Math.max(inner, middle, outer);
+  }
+
+  /** Share of the grip left by what remains on the wheel. */
+  private get wholeness(): number {
+    if (this.pressure === 1 && this.bare === 0) return 1;
+    const { grip, rimGrip } = this.config.blowout;
+    return lerp(lerp(grip, 1, this.pressure), rimGrip, this.bare);
+  }
 
   constructor(private config: TireConfig) {
     this.temperature = config.thermal.initialTemperature;
@@ -67,7 +91,7 @@ export class Tire {
 
   /** A new tire of the same make. Air comes back over the next moments, or the car would jump. */
   repair(): void {
-    this.wear = this.damage = 0;
+    this.wear = this.damage = this.shredded = 0;
     this.temperature = this.config.thermal.initialTemperature;
     this.flatSpots.reset();
   }
@@ -76,6 +100,7 @@ export class Tire {
     this.release();
     this.repair();
     this.pressure = 1;
+    this.bare = 0;
   }
 
   /** The tire left the ground. */
@@ -127,13 +152,18 @@ export class Tire {
     this.slip = s;
 
     const slidingSpeed = Math.hypot(vs, vy) * smoothstep(0.7, 1.5, s);
+    const { wear } = this,
+      treadGrip =
+        wear === 0
+          ? c.wear.grip[0]![1]
+          : sampleCurve(c.wear.grip, wear) * (1 - surface.baldLoss * clamp01(wear / c.wear.baldAt) ** 2);
     const grip =
       (surface.grip *
-        lerp(c.blowout.grip, 1, this.pressure) *
+        this.wholeness *
         (1 - c.flatSpots.gripLoss * clamp01(flat / c.blowout.flatSpotDepth)) *
         clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
         (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *
-        (c.wear.rate > 0 ? sampleCurve(c.wear.grip, this.wear) : 1)) /
+        treadGrip) /
       (1 + c.slidingSpeedFalloff * slidingSpeed);
     const limitX = load * grip * c.longitudinalGrip,
       limitY = load * grip * c.lateralGrip;
@@ -164,17 +194,9 @@ export class Tire {
     this.aligningTorque = -fy * c.width * 0.16 * clamp(1 - s / 1.4, -0.1, 1);
   }
 
-  /** Advances temperature and wear using power averaged over the step. */
-  updateCondition(
-    slidingPower: number,
-    load: number,
-    speed: number,
-    air: number,
-    road: number,
-    damageRate: number,
-    dt: number,
-  ): void {
-    const { thermal: t, wear, rollingResistance, nominalLoad } = this.config;
+  /** Advances the temperature using power averaged over the step. */
+  updateCondition(slidingPower: number, load: number, speed: number, air: number, road: number, dt: number): void {
+    const { thermal: t, rollingResistance, nominalLoad } = this.config;
     if (t.enabled) {
       const heating = t.slipHeating * slidingPower + 0.5 * rollingResistance * load * speed;
       const toAir = t.coolingAtRest + t.coolingPerSpeed * speed,
@@ -184,6 +206,15 @@ export class Tire {
         (this.temperature + (dt / t.heatCapacity) * (heating + toAir * air + toRoad * road)) /
         (1 + (dt * (toAir + toRoad)) / t.heatCapacity);
     }
-    this.wear = clamp01(this.wear + (slidingPower * dt * wear.rate * damageRate) / 1e6);
+  }
+
+  /**
+   * Rubs tread off.
+   * @param energy of sliding, in J
+   * @param outward where the tire is pressed down most: -1 is its inner edge, 0 all of it, 1 its outer edge
+   */
+  scrub(energy: number, outward: number): void {
+    const lost = (energy * this.config.wear.rate) / 1e6;
+    for (let i = 0; i < 3; i++) this.tread[i] = clamp01(this.tread[i]! + lost * (1 + (i - 1) * outward));
   }
 }
