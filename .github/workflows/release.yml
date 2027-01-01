@@ -9,7 +9,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }} # One per tag, or a third tag would push a waiting one out.
   cancel-in-progress: false
 
 jobs:
