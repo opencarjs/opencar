@@ -29,6 +29,7 @@ import {
   type CarConfigInput,
   type CarModel,
   type CarPart,
+  feels,
   type Fluid,
   type HexColor,
   LooseParts,
@@ -47,7 +48,7 @@ import { LeakEffects } from './LeakEffects.js';
 import { findStart, readTrack } from './ownTrack.js';
 import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
-import { type CarName, createTabs, type Stunt } from './settings.js';
+import { type CarName, createTabs, type Feel, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
 import { TouchPad } from './TouchPad.js';
 import { createSky, createTrack } from './track.js';
@@ -138,6 +139,7 @@ const loose = new LooseParts(world),
 scene.add(loose, leaks);
 
 let preset: CarName = 'gt';
+let feel: Feel = 'real';
 /** What the car wears instead of the built-in body. */
 let model: CarModel | null = null;
 let volume = 1;
@@ -265,8 +267,16 @@ async function choosePreset(name: CarName): Promise<void> {
     if (preset !== name) return;
   }
   model = next;
-  const config = name === 'concept' ? conceptConfig : presets[name];
-  replaceCar([config, DEMO, { audio: { masterVolume: volume } }], 0);
+  replaceCar(chosen(), 0);
+}
+/** Everything that was chosen, on top of each other. */
+function chosen(): readonly CarConfigInput[] {
+  const config = preset === 'concept' ? conceptConfig : presets[preset];
+  return [config, DEMO, feel === 'real' ? {} : feels[feel], { audio: { masterVolume: volume } }];
+}
+function chooseFeel(name: Feel): void {
+  feel = name;
+  replaceCar(chosen(), car.speed);
 }
 /** Paints the car, whatever it wears. */
 function paintCar(paint: HexColor): void {
@@ -432,6 +442,10 @@ const menu = new Menu(
       return preset;
     },
     choosePreset: (name) => void choosePreset(name),
+    get feel() {
+      return feel;
+    },
+    chooseFeel,
     paintCar,
     get volume() {
       return volume;

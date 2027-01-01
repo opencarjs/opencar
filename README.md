@@ -92,6 +92,25 @@ const car = new Car([
 car.configure({ suspension: { front: { springRate: 60_000 } } }); // while driving
 ```
 
+Presets come in two kinds. `presets` say which car it is: `gt`, `hotHatch`, `muscle` or `rally`. `feels` say how it plays:
+
+```ts
+import { Car, feels, presets } from 'opencarjs';
+
+const car = new Car([presets.muscle, feels.drift]);
+```
+
+| Feel         | Plays like                                                                              | For games such as |
+| ------------ | --------------------------------------------------------------------------------------- | ----------------- |
+| none         | A real car with its usual driver aids. Nothing wears out or breaks                      |                   |
+| `arcade`     | Grips a lot, turns at any speed, takes crashes lightly                                  | Need for Speed    |
+| `simcade`    | More grip than real, slides you can catch, damage that only shows                       | Forza Horizon     |
+| `simulation` | Only ABS helps. Everything heats up, wears out and breaks                               | Assetto Corsa     |
+| `crash`      | Soft bodywork that folds up and falls apart. Takes about three times the computing time | BeamNG.drive      |
+| `drift`      | Long slides, for rear- and all-wheel drive                                              | CarX Drift        |
+
+The games are named to give you an idea. opencar has nothing to do with them and does not copy their numbers. Feels are plain config, so put your own changes after them.
+
 | Section                  | What it covers                                            |
 | ------------------------ | --------------------------------------------------------- |
 | `chassis`                | Mass, balance, size, inertia                              |

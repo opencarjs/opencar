@@ -5,6 +5,7 @@ import {
   defaultCarConfig,
   type EngineModelId,
   engineModels,
+  type FeelName,
   type HexColor,
   type PresetName,
   presets,
@@ -31,6 +32,7 @@ const PAINTS = {
 } as const;
 
 export type CarName = PresetName | 'concept';
+export type Feel = FeelName | 'real';
 export type Stunt = 'blowover' | 'rollover' | 'kerb' | 'headOn' | 'sideOn';
 
 export interface Game {
@@ -38,6 +40,8 @@ export interface Game {
   readonly preset: CarName;
   choosePreset(name: CarName): void;
   paintCar(paint: HexColor): void;
+  readonly feel: Feel;
+  chooseFeel(name: Feel): void;
   /** 0 to 1. */
   volume: number;
   readonly rig: CameraRig;
@@ -149,6 +153,20 @@ export function createTabs(game: Game): readonly Tab[] {
       ],
       get: () => game.preset,
       set: (name) => game.choosePreset(name as CarName),
+    },
+    {
+      kind: 'choice',
+      label: 'Feel',
+      options: [
+        { value: 'real', label: 'Real' },
+        { value: 'arcade', label: 'Arcade' },
+        { value: 'simcade', label: 'Simcade' },
+        { value: 'simulation', label: 'Simulation' },
+        { value: 'crash', label: 'Crash' },
+        { value: 'drift', label: 'Drift' },
+      ] satisfies readonly { value: Feel; label: string }[],
+      get: () => game.feel,
+      set: (name) => game.chooseFeel(name as Feel),
     },
     {
       kind: 'choice',

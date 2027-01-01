@@ -12,6 +12,7 @@ export {
   resolveCarConfig,
 } from './config/index.js';
 export type * from './config/index.js';
+export { type FeelName, feels } from './config/feels.js';
 export { presets, type PresetName } from './config/presets.js';
 export { engineModels, type EngineModelId } from './audio/engineModels.js';
 export { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
