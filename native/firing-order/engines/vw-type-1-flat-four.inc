@@ -11,7 +11,7 @@ add("VW Type 1 Flat-four", "1.6 L air-cooled bus engine, putters and clatters", 
     s.exhaust = {{0.50, 0.130, 2600, 0.93}, {0.22, 0.040, 8000, 0.97}};    // straight into the muffler, one tailpipe
     s.steep = 0.9; s.crackle = 0.12; s.runnerLen = 0.28; s.plenum = 0.6; s.ductLen = 0.25;
     s.inLevel = 0.30; s.mechLevel = 0.32; s.gearWhine = 0.3; s.plain = true;
-    s.mass = 1350; s.vmax = 132; s.gears = 4; s.spread = 4.63; s.shiftTime = 0.40;    // tops out near 100 km/h
+    s.mass = 1350; s.vmax = 103; s.gears = 4; s.spread = 4.63; s.shiftTime = 0.40;    // tops out near 100 km/h
     s.block = {{950, 2100, 3900}};
     s.grip = 0.65;
 });

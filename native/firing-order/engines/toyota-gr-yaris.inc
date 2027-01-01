@@ -9,6 +9,6 @@ add("Toyota GR Yaris", "1.6 L turbo three-cylinder, all-wheel drive", [](EngineS
     s.steep = 1.25; s.crackle = 0.3;
     s.blown = Blown::Turbo; s.boostBar = 1.3; s.spool = 0.7; s.bov = Valve::BlowOff; s.whistle = 1.0;
     s.runnerLen = 0.40; s.ductLen = 0.53; s.inLevel = 0.30; s.mechLevel = 0.18;
-    s.mass = 1280; s.vmax = 285; s.gears = 6; s.spread = 4.6; s.shiftTime = 0.20;
+    s.mass = 1280; s.vmax = 240; s.gears = 6; s.spread = 4.6; s.shiftTime = 0.20;
     s.grip = 0.95; s.pedalTime = 0.13;           // all-wheel drive
 });

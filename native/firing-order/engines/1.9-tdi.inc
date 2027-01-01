@@ -9,7 +9,7 @@ add("1.9 TDI", "1.9 L pump-injector diesel, clatter and early boost", [](EngineS
     s.steep = 0.8; s.blown = Blown::Turbo; s.boostBar = 1.2; s.spool = 0.75; s.whistle = 1.4;
     s.inLevel = 0.32; s.mechLevel = 0.50; s.pumpInjector = true;
     s.topVar = 0.5; s.exNoise = 0.6; s.intakeHiss = 0.6;
-    s.mass = 1350; s.vmax = 255; s.gears = 6; s.spread = 5.6; s.shiftTime = 0.25;    // long gears: tops out near 200 km/h
+    s.mass = 1350; s.vmax = 210; s.gears = 6; s.spread = 5.6; s.shiftTime = 0.25;    // long gears: tops out near 200 km/h
     s.block = {{800, 1750, 3300}};
     s.grip = 0.65;                             // front-wheel drive
 });

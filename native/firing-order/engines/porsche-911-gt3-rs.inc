@@ -10,6 +10,6 @@ add("Porsche 911 GT3 RS", "4.0 L flat-six, 9000 rpm, 992 with PDK", [](EngineSpe
     s.crossAfter = 1; s.crossMix = 1; s.steep = 0.35; s.deep = 0.1; s.exNoise = 0.35; s.crackle = 0.25; s.catalyst = 0.3;
     s.runnerLen = 0.33; s.plenum = 6; s.ductLen = 0.53; s.inLevel = 0.65; s.mechLevel = 0.19; s.gearWhine = 0.2;
     s.block = {{1100, 2500, 4500}};
-    s.mass = 1450; s.vmax = 320; s.gears = 7; s.spread = 4.46; s.shiftTime = 0.06;
+    s.mass = 1450; s.vmax = 306; s.gears = 7; s.spread = 4.46; s.shiftTime = 0.06;
     s.grip = 1.25; s.pedalTime = 0.10;
 });
