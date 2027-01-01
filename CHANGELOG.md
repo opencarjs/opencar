@@ -5,6 +5,8 @@
 - State and events: `car.state` is a store in the style of zustand, `car.send()` drives typed state machines, and `car.onAny()` hears every event.
 - Lights: daytime running lights, low and high beams that light the road, front and rear fog lamps, a flashing rain light, tail, brake and reverse lights, indicators and hazard lights. Your own model can have them too.
 - Tire damage, off by default: `tireDamage.flatSpots`, `tireDamage.blowouts`, and a `rate` you can change while driving. Flat spots show on the built-in tires, pulse in `steeringTorque`, and cost some speed and grip. `car.repairTires()` fits new tires on the move, and `car.blowTire(0)` bursts one.
+- Air: drag from every side, downforce that fades when the floor leaves the ground, and draft, which your game sends with `car.emit('draft', { strength })`. Wind and gusts come the same way, with `car.emit('wind', { velocity, gusts })`. Read the forces from `car.air`.
+- Blowovers at high speed over crests, and rollovers when sliding broadside on loose ground. `car.state.attitude` and events follow them, and `car.recover()` puts the car back on its wheels.
 - Temperatures: tires now also trade heat with the road (`simulation.roadTemperature`, and `temperature` per surface). Read them all from `car.temperatures`.
 - ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.

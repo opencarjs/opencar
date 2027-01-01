@@ -120,7 +120,7 @@ export class SkidEffects extends Group {
       for (; owed >= 1; owed--) this.puff(car, i, amount);
       this.owed[i] = owed;
     });
-    this.fly(dt);
+    this.fly(car.simulation.air.wind, dt);
   }
 
   private mark(car: Car, i: number, amount: number): void {
@@ -178,7 +178,7 @@ export class SkidEffects extends Group {
     for (let n = 0; n < 40; n++) this.puff(car, wheel, 1);
   }
 
-  private fly(dt: number): void {
+  private fly(wind: Vector3, dt: number): void {
     const position = this.puffs.getAttribute('position'),
       color = this.puffs.getAttribute('color'),
       size = this.puffs.getAttribute('size');
@@ -186,7 +186,11 @@ export class SkidEffects extends Group {
       if (puff.age >= 1) return;
       const before = puff.age;
       puff.age = Math.min(1, before + dt / 1.1);
-      puff.velocity.multiplyScalar(Math.exp(-dt * 1.8));
+      // Slows down until it drifts with the wind.
+      puff.velocity
+        .sub(wind)
+        .multiplyScalar(Math.exp(-dt * 1.8))
+        .add(wind);
       position.setXYZ(
         n,
         position.getX(n) + puff.velocity.x * dt,

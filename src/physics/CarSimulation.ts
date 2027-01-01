@@ -2,21 +2,24 @@ import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
-import type { CarCommand, CarState } from '../state/carState.js';
+import { attitudeMachine, type CarCommand, type CarState } from '../state/carState.js';
 import type {
   AnyCarEventListener,
   BlowoutCause,
   CarEventListener,
   CarEventName,
   CollisionEvent,
+  GameEventMap,
+  GameEventName,
   WheelIndex,
 } from '../state/events.js';
 import { EventSpine } from '../state/EventSpine.js';
 import type { ReadonlyStore } from '../state/store.js';
-import type { VehicleWorld } from '../world/VehicleWorld.js';
+import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
+import { Air } from './Air.js';
 import { Drivetrain } from './Drivetrain.js';
 import { Lights } from './Lights.js';
-import { clamp, clamp01, DEG, lerp, noise3, sampleCurve } from './math.js';
+import { clamp, clamp01, DEG, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
 import { SoftBody } from './SoftBody.js';
 import { Wheel } from './Wheel.js';
@@ -86,6 +89,8 @@ export class CarSimulation {
   tractionLimit = 1;
   /** Sum of front self-aligning torque in N*m, for force feedback. Pulses with flat spots. */
   steeringTorque = 0;
+  /** Drag, downforce, lift and draft. */
+  readonly air = new Air();
   /** Brake pedal as the brakes see it, 0..1, after the pedals were swapped for reversing. */
   brakePedal = 0;
   /** Left and right headlamp: how much of its light gets out, 0..1, and its height if it is not in the nose. */
@@ -105,6 +110,9 @@ export class CarSimulation {
   private sprungRatio = 1;
   private accumulator = 0;
   private dragThrottle = 0;
+  /** From the start of a blowover or rollover until the car stands on its wheels again. */
+  private tumbling = false;
+  private readonly groundHit = new RayHit();
   private readonly up = new Vector3();
   private readonly forward = new Vector3();
   private readonly left = new Vector3();
@@ -211,6 +219,31 @@ export class CarSimulation {
   onAny(listener: AnyCarEventListener): () => void {
     return this.events.onAny(listener);
   }
+  /**
+   * Tells the car something only your game knows. It stays true until you say otherwise, so send it
+   * when it changes. Returns whether it did.
+   */
+  emit<K extends GameEventName>(name: K, event: GameEventMap[K]): boolean {
+    const { state } = this.events;
+    const valid = (value: number, what: string): number => {
+      if (!Number.isFinite(value)) throw new TypeError(`The ${what} must be a number, got ${value}`);
+      return value;
+    };
+    if (name === 'draft') {
+      const strength = clamp01(valid((event as GameEventMap['draft']).strength, 'strength of a draft'));
+      if (strength === state.draft) return false;
+      this.events.emit('draft', { strength });
+      return true;
+    }
+    const { velocity, gusts = 0 } = event as GameEventMap['wind'];
+    const [x, y, z] = velocity.map((v) => valid(v, 'velocity of the wind')) as [number, number, number],
+      next = { velocity: [x, y, z] as const, gusts: clamp01(valid(gusts, 'gusts')) };
+    const before = state.wind;
+    if (next.gusts === before.gusts && next.velocity.every((v, i) => v === before.velocity[i])) return false;
+    this.events.emit('wind', next);
+    return true;
+  }
+
   /** Works a light switch or a part, such as `'indicators.left'` or `'wing.break'`. Returns whether that changed anything. */
   send(command: CarCommand | `${string}.${string}`): boolean {
     return this.events.send(command);
@@ -255,6 +288,31 @@ export class CarSimulation {
 
   /** Puts the car somewhere, repaired and at rest unless `speed` is given. */
   reset(pose: Pose = {}): void {
+    for (const w of this.wheels) w.reset(this.config);
+    this.place(pose);
+    this.repair();
+    this.emit('draft', { strength: 0 });
+  }
+
+  /** Puts the car back on its wheels where it is, at rest and as damaged as it was. */
+  recover(): void {
+    const { body, tmp: t, world } = this;
+    const nose = t.a.set(0, 0, 1).applyQuaternion(body.quaternion);
+    // Standing on end, the nose points up or down. Then the roof or the belly tells where it was going.
+    if (Math.hypot(nose.x, nose.z) < 0.2) nose.set(0, -Math.sign(nose.y), 0).applyQuaternion(body.quaternion);
+    const quaternion = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(nose.x, nose.z));
+    const position = body.position.clone();
+    // Looks for ground from just above the car first, so that a bridge over it is not taken for the road.
+    for (const above of [0.5, this.config.chassis.length]) {
+      t.ray.copy(body.position).setY(body.position.y + above);
+      if (!world.raycast(t.ray, t.down.set(0, -1, 0), above + 50, this.groundHit.reset())) continue;
+      position.y = t.ray.y - this.groundHit.distance;
+      break;
+    }
+    this.place({ position, quaternion });
+  }
+
+  private place(pose: Pose): void {
     const { body } = this;
     if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
     const ground = pose.position ? pose.position.clone() : this.carOrigin(new Vector3());
@@ -265,7 +323,7 @@ export class CarSimulation {
     body.angularVelocity.set(0, 0, 0);
     body.force.set(0, 0, 0);
     body.torque.set(0, 0, 0);
-    for (const w of this.wheels) w.reset(this.config);
+    for (const w of this.wheels) w.stop();
     this.drivetrain.reset();
     if (pose.speed) {
       body.velocity.set(0, 0, pose.speed).applyQuaternion(body.quaternion);
@@ -275,10 +333,14 @@ export class CarSimulation {
     this.forwardSpeed = pose.speed ?? 0;
     this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
+    this.air.reset();
     this.dragThrottle = 0;
     this.reversing = false;
-    this.repair();
+    this.up.set(0, 1, 0).applyQuaternion(body.quaternion);
+    // Putting it down on its roof is not a rollover.
+    this.tumbling = this.up.y < 0.9;
     this.updateState(0, 0);
+    this.watchAttitude();
     this.previousPosition.copy(ground);
     this.previousQuaternion.copy(body.quaternion);
     this.position.copy(ground);
@@ -378,9 +440,10 @@ export class CarSimulation {
       }
     }
     this.applyWheelForces(substeps, dt);
-    this.applyBodyForces();
+    this.applyBodyForces(dt);
     for (const w of wheels) this.wearTire(w, dt);
     this.updateState(brake, dt);
+    this.watchAttitude();
 
     this.softBody?.step(body, this.centerOfMass, this.world, dt);
     body.integrateVelocity(dt);
@@ -574,6 +637,16 @@ export class CarSimulation {
     }
     w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, flat, w.surface, h);
     w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
+    if (w.surface.digIn > 0) {
+      // Broadside, the tires push up a ridge. Going mostly forwards, they ride over it.
+      const broadside = Math.abs(c.vy) / Math.hypot(c.vx, c.vy, 1);
+      w.tire.forceY -=
+        Math.sign(c.vy) *
+        w.load *
+        w.surface.digIn *
+        smoothstep(0.75, 0.95, broadside) *
+        smoothstep(6, 16, Math.abs(c.vy));
+    }
 
     const strut = w.strut(this.wheels[w.index ^ 1]!, w.hubSpeed - c.mountSpeed);
     const halfTrack = Math.abs(w.restPosition.x);
@@ -650,6 +723,36 @@ export class CarSimulation {
     if (rate > 0 && (tire.wear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth)) this.blowTire(w.index, 'wear');
   }
 
+  /** Notices when the car takes off, rolls over, or comes back onto its wheels. */
+  private watchAttitude(): void {
+    const { body, events, air, up } = this,
+      { attitude } = events.state;
+    // Some room between the limits, so that a car balancing on an edge does not flicker.
+    const way =
+      up.y > (attitude === 'upright' ? 0.3 : 0.6)
+        ? 'wheels'
+        : up.y < (attitude === 'onRoof' ? -0.3 : -0.6)
+          ? 'roof'
+          : 'side';
+    const speed = body.velocity.length(),
+      to = attitudeMachine.next(attitude, way);
+    if (!this.tumbling) {
+      const flying = this.wheels.every((w) => w.axle === 'rear' || !w.grounded);
+      // Once the air carries half of it at that angle, nothing brings the nose down again.
+      if (flying && air.angle > 0.2 && air.lift > 0.5 * body.mass * this.config.simulation.gravity) {
+        this.tumbling = true;
+        events.emit('blowover', { speed });
+      } else if (to !== 'upright') {
+        this.tumbling = true;
+        const spin = this.tmp.a.copy(body.angularVelocity).applyQuaternion(this.tmp.q.copy(body.quaternion).invert());
+        const towards =
+          Math.abs(spin.x) > Math.abs(spin.z) ? (spin.x > 0 ? 'front' : 'rear') : spin.z < 0 ? 'left' : 'right';
+        events.emit('rollover', { towards, speed });
+      }
+    } else if (up.y > 0.9 && this.wheels.every((w) => w.grounded && w.load > 0)) this.tumbling = false;
+    if (to !== attitude) events.emit('attitude', { from: attitude, to });
+  }
+
   /** Lights the right lamps, and catches what changed without an event, such as the gear after a reset. */
   private updateState(brake: number, dt: number): void {
     const { drivetrain, body, events } = this;
@@ -666,23 +769,10 @@ export class CarSimulation {
     );
   }
 
-  private applyBodyForces(): void {
-    const { body, up, tmp: t } = this,
-      { aero, chassis, simulation } = this.config;
-    body.force.y -= body.mass * simulation.gravity;
-    const pressure = 0.5 * aero.airDensity * body.velocity.length();
-    body.force.addScaledVector(body.velocity, -pressure * aero.dragArea);
-    const dynamic = 0.5 * aero.airDensity * this.forwardSpeed ** 2;
-    for (const [area, end] of [
-      [aero.downforceAreaFront, 0.5],
-      [aero.downforceAreaRear, -0.5],
-    ] as const) {
-      t.b
-        .set(0, this.centerOfMass.y, chassis.wheelbase * end)
-        .applyQuaternion(body.quaternion)
-        .add(this.origin);
-      body.addForceAt(t.a.copy(up).multiplyScalar(-dynamic * area), t.b);
-    }
+  private applyBodyForces(dt: number): void {
+    const { body } = this;
+    body.force.y -= body.mass * this.config.simulation.gravity;
+    this.air.apply(body, this.origin, this.wheels, this.config, this.events.state, dt);
   }
 
   private bendSuspension(): void {

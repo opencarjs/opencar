@@ -20,6 +20,7 @@ export {
   type Pose,
 } from './physics/CarSimulation.js';
 export type {
+  Attitude,
   CarCommand,
   CarState,
   LampName,
@@ -27,6 +28,7 @@ export type {
   LightSwitch,
   LightSwitches,
   TireCondition,
+  Wind,
 } from './state/carState.js';
 export type {
   AnyCarEventListener,
@@ -36,6 +38,8 @@ export type {
   CarEventMap,
   CarEventName,
   CollisionEvent,
+  GameEventMap,
+  GameEventName,
   LightsEvent,
   WheelIndex,
 } from './state/events.js';
@@ -43,6 +47,7 @@ export { createMachine, type EventOf, type Machine, type StateOf } from './state
 export { createStore, type Listener, type ReadonlyStore, type Store, type SubscribeOptions } from './state/store.js';
 export type { Drivetrain } from './physics/Drivetrain.js';
 export type { SoftBody } from './physics/SoftBody.js';
+export type { Air } from './physics/Air.js';
 export type { FlatFace, FlatSpots } from './physics/FlatSpots.js';
 export type { Tire } from './physics/Tire.js';
 export type { AxleName, Wheel } from './physics/Wheel.js';

@@ -217,6 +217,7 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
       ? (1 - d.clutchEngagement) * (1 - smoothstep(config.engine.idleRpm * 1.2, config.engine.idleRpm * 2.2, d.rpm))
       : 0,
     speed: simulation.body.velocity.length(),
+    airSpeed: simulation.air.speed,
     squeal: wheels.map((w) => {
       if (!w.grounded || w.load <= 0) return 0;
       // Needs both a sliding tread and real sliding speed, or parking would squeal.

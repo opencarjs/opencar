@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three';
 
-import type { LightSwitch, LightSwitches } from './carState.js';
+import type { Attitude, LightSwitch, LightSwitches, Wind } from './carState.js';
 
 export interface CollisionEvent {
   /** Centre of the impact in world space. Reused between events: copy it to keep it. */
@@ -52,10 +52,27 @@ export interface CarEventMap {
   flatSpot: { readonly wheel: WheelIndex; readonly depth: number };
   /** A part changed its state, by command, by itself or in a crash. */
   part: { readonly part: string; readonly from: string; readonly to: string };
+  /** The car came into or out of another's draft. Your game sends this, see `car.emit`. */
+  draft: { readonly strength: number };
+  /** The wind changed. Your game sends this, see `car.emit`. */
+  wind: Wind;
+  /** Air got under the nose and is throwing the car over. Fired once until it is upright again. */
+  blowover: { readonly speed: number };
+  /** The car is rolling over. Fired once until it is upright again. */
+  rollover: { readonly towards: 'left' | 'right' | 'front' | 'rear'; readonly speed: number };
+  /** The car came to lie another way up. */
+  attitude: { readonly from: Attitude; readonly to: Attitude };
   /** A tire burst. */
   blowout: { readonly wheel: WheelIndex; readonly cause: BlowoutCause };
 }
 
+/** Events that come from your game rather than from the car. */
+export type GameEventName = 'draft' | 'wind';
+export interface GameEventMap {
+  draft: { readonly strength: number };
+  /** Leave out `gusts` for a steady wind. */
+  wind: { readonly velocity: Wind['velocity']; readonly gusts?: number };
+}
 export type CarEventName = keyof CarEventMap;
 export type CarEventListener<K extends CarEventName> = (event: CarEventMap[K]) => void;
 /** Any event, together with its name. Checking `name` also narrows `event`. */

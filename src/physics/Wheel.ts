@@ -94,16 +94,22 @@ export class Wheel {
     );
   }
 
-  reset(config: CarConfig): void {
-    this.tire.reset();
+  /** Stops it and hangs it at ride height. Keeps heat and damage. */
+  stop(): void {
+    this.tire.release();
     this.compression = -this.suspension.rideHeight;
     this.camber = this.suspension.camber * DEG;
     this.hubSpeed = this.spin = this.suspensionForce = this.brakeTorque = this.brakeEnergy = 0;
     this.load = this.staticLoad;
     this.deflection = 0;
     this.grounded = false;
-    this.brakeTemperature = config.simulation.ambientTemperature;
     this.absRelease = 1;
+  }
+
+  reset(config: CarConfig): void {
+    this.stop();
+    this.tire.reset();
+    this.brakeTemperature = config.simulation.ambientTemperature;
     this.updateFade(config);
   }
 
