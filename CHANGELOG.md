@@ -14,7 +14,7 @@
 - Temperatures: tires now also trade heat with the road (`simulation.roadTemperature`, and `temperature` per surface). Read them all from `car.temperatures`.
 - Engine, coolant, gearbox fluid and brake fluid have temperatures too. An overheated engine loses torque, a hot gearbox loses more of it, and boiling brake fluid makes the pedal soft. Cars start warm, so normal driving is unchanged.
 - Mechanical damage, off by default: `mechanicalDamage.leaks`, `mechanicalDamage.engine` and `mechanicalDamage.gears`. Crashes make coolant, engine oil, gearbox fluid and brake fluid leak, engines wear out and seize, and gears break. `car.leak()`, `car.damageEngine()` and `car.breakGear()` do it by command, `car.refill()` seals and fills up, and `car.fluids` tells what is left.
-- Bumpers and mirrors come off and windows break, with `bodyDamage.panels` and `bodyDamage.glass`, both off by default. `LooseParts` lets the pieces fly.
+- Bumpers and mirrors come off and windows break, with `bodyDamage.panels` and `bodyDamage.glass`, both off by default. `LooseParts` lets the pieces fly, bounce off walls, and be knocked about by cars.
 - A damaged engine knocks and misses beats.
 - Kerbs up to 8 cm higher than the ground clearance lift the nose, instead of stopping the car like a wall.
 - `car.save()` and `car.load()` keep everything about a car as plain data, and `Rewind` plays the last seconds backwards.

@@ -304,7 +304,7 @@ loose.update(deltaSeconds);
 
 Hard hits take off bumpers and mirrors. Side and rear windows break out, and the windscreen cracks first. Windows also give way when the body bends around them. `bodyDamage.toughness` says how much it takes.
 
-`LooseParts` lets the pieces fly off and come to rest on the ground. Leave it out, and they just disappear. To break something yourself, call `car.breakBodyPart('frontBumper')`, or `car.breakBodyPart('windscreen', 'crack')`. The event `bodyPart` and `car.state.getState().body` tell what is `intact`, `cracked` or `gone`. `car.repair()` puts everything back.
+`LooseParts` lets the pieces fly. Bumpers and mirrors bounce off your world, tumble and slide, and every car that it watches knocks them about. The cars do not feel them. Leave `LooseParts` out, and pieces just disappear. To break something yourself, call `car.breakBodyPart('frontBumper')`, or `car.breakBodyPart('windscreen', 'crack')`. The event `bodyPart` and `car.state.getState().body` tell what is `intact`, `cracked` or `gone`. `car.repair()` puts everything back.
 
 For your own model, name its pieces in `model.bodyParts`, such as `{ frontBumper: bumper, leftWindow: [front, rear] }`. They may be anywhere inside `body`.
 
