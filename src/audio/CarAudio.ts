@@ -146,6 +146,7 @@ export class CarAudio extends Group {
 
   configure(config: CarConfig): void {
     const { audio: a, chassis: c } = config,
+      { position } = config.engine,
       t = a.transmission,
       road = a.tires;
     const key = engineKey(config);
@@ -174,7 +175,7 @@ export class CarAudio extends Group {
     });
     const places = [
       [0.3, -c.length / 2],
-      [0.4, c.wheelbase * 0.25],
+      [0.4, c.wheelbase * (position === 'front' ? 0.25 : -0.4)],
       [0.2, 0],
     ] as const;
     this.sources.forEach((source, i) => {

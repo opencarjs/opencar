@@ -139,6 +139,9 @@ export class Telemetry {
       this.text('slip', x + 96, y + 8, 14, DIM);
       this.text(`${(w.load / 1000).toFixed(1)} kN`, x + 57, y + 28, 15);
     });
+    if (car.config.drivetrain.layout !== 'awd') return;
+    const front = Math.round(car.simulation.drivetrain.frontShare * 100);
+    this.text(`Drive: ${front} % front, ${100 - front} % rear`, 20, 240, 15);
   }
 
   private suspension(car: Car): void {

@@ -53,7 +53,7 @@ const TYPES: Record<SuspensionType, Record<Axle, Numbers>> = (() => {
   };
 })();
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Puts the numbers that belong to a `suspension.*.type` under those the same layer gives itself. */

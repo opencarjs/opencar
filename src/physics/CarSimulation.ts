@@ -349,12 +349,25 @@ export class CarSimulation {
   /** What a hit does to the engine and to everything that holds a fluid. */
   private breakMechanics({ point, speed }: CollisionEvent): void {
     const { leaks, engine, gearbox, rate, leakSpeed } = this.config.mechanicalDamage,
-      { length, wheelbase } = this.config.chassis;
+      { length, wheelbase } = this.config.chassis,
+      { position } = this.config.engine;
+    // The gearbox sits behind a front engine, or next to it with front-wheel drive, and otherwise at the rear axle.
+    const gearboxZ =
+      position !== 'front'
+        ? -wheelbase / 2
+        : this.config.drivetrain.layout === 'fwd'
+          ? wheelbase / 2
+          : wheelbase * 0.15;
     if (rate === 0 || speed < leakSpeed) return;
     const at = this.toCar(point, this.tmp.a),
       near = (x: number, y: number, z: number, radius: number): boolean =>
         at.distanceTo(this.tmp.c.set(x, y, z)) <= radius;
-    const atEngine = near(0, 0.2, wheelbase / 2, 1),
+    const atEngine = near(
+        0,
+        0.2,
+        { front: wheelbase / 2, middle: -wheelbase * 0.25, rear: -length * 0.42 }[position],
+        1,
+      ),
       hit: Fluid[] = [],
       errors: unknown[] = [];
     if (leaks) {
@@ -363,7 +376,8 @@ export class CarSimulation {
         hit.push('brakeFluid');
       if (speed >= leakSpeed * 1.3 && near(...this.config.fuel.tank, 1.1)) hit.push('fuel');
       if (speed >= leakSpeed * 1.5 && atEngine) hit.push('engineOil');
-      if (speed >= leakSpeed * 1.5 && near(0, 0.2, 0, 1)) hit.push('transmissionFluid');
+      if (speed >= leakSpeed * 1.5 && near(0, 0.2, position === 'front' ? 0 : gearboxZ, 1))
+        hit.push('transmissionFluid');
     }
     callEach(new Set(hit), (fluid) => this.leak(fluid, 'impact'), errors);
     if (engine && atEngine) {
@@ -373,9 +387,8 @@ export class CarSimulation {
       this.engineHit.speed = Math.max(this.engineHit.speed, speed);
       callEach(new Set([harm]), (amount) => this.drivetrain.damageEngine(amount, 'impact'), errors);
     }
-    // It sits behind the engine, or next to it with front-wheel drive. Through a crumpled nose it feels less.
-    const z = this.config.drivetrain.layout === 'fwd' ? wheelbase / 2 : wheelbase * 0.15,
-      share = near(0, 0.2, z, 1.2) ? 1 : near(0, 0.2, z, 2.4) ? 0.4 : 0;
+    // Through a crumpled nose it feels less.
+    const share = near(0, 0.2, gearboxZ, 1.2) ? 1 : near(0, 0.2, gearboxZ, 2.4) ? 0.4 : 0;
     if (gearbox && share > 0) {
       const harm = (rate * share * (speed - Math.max(this.gearboxHit.speed, leakSpeed * 1.5))) / 40;
       this.gearboxHit.age = 0;
@@ -894,6 +907,13 @@ export class CarSimulation {
     if (config.transmission.mode === 'automatic')
       drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
     drivetrain.update(Math.max(gas, this.cancelEngineBraking(dt)), clamp01(this.input.clutch), this.tractionLimit, dt);
+    drivetrain.controlCenter(
+      wheels,
+      Math.max(brake, this.input.handbrake),
+      Math.abs(this.body.angularVelocity.dot(this.up) * this.forwardSpeed) / 9.81,
+      Math.abs(this.forwardSpeed),
+      dt,
+    );
     this.brake(brake, dt);
     const { placed } = this;
     for (const w of wheels) this.findGround(w);
@@ -1073,7 +1093,7 @@ export class CarSimulation {
     for (const w of wheels) {
       w.updateAbs(config.assists.abs, this.forwardSpeed, dt);
       const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
-      w.brakeTorque = (pedal * w.brake.maxTorque * w.absRelease * w.brakeLinePressure * fluid + hand) * w.brakeFade;
+      w.brakeTorque = (pedal * w.maxBrakeTorque * w.absRelease * w.brakeLinePressure * fluid + hand) * w.brakeFade;
     }
     if (config.assists.stabilityControl && this.forwardSpeed > 5 && !(this.input.handbrake > 0.1)) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
@@ -1091,7 +1111,7 @@ export class CarSimulation {
         target.brakeTorque = Math.max(
           target.brakeTorque,
           Math.min(1, (Math.abs(error) - 0.1) * 3) *
-            target.brake.maxTorque *
+            target.maxBrakeTorque *
             0.7 *
             target.absRelease *
             target.brakeLinePressure *
@@ -1497,7 +1517,7 @@ export class CarSimulation {
   }
 }
 
-/** Saves from 0.2.0 know nothing about the health of the gearbox, and those from 0.3.0 nothing about leaf springs. */
+/** Saves from 0.2.0 know nothing about the health of the gearbox, and those from 0.3.0 nothing about leaf springs and center clutches. */
 function upgrade(save: CarSave): CarSave {
   // Not a save at all. Whoever reads it says so better.
   if (typeof save !== 'object' || save === null) return save;
@@ -1506,7 +1526,7 @@ function upgrade(save: CarSave): CarSave {
   return {
     ...save,
     car: fill(save['car'], { gearboxHit: { speed: 0, age: 0 } }),
-    drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0 }),
+    drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0, centerTorque: 0 }),
     state: fill(save['state'], { gearboxCondition: 'healthy' }),
     wheels: Array.isArray(save['wheels'])
       ? save['wheels'].map((wheel: Saved) => fill(wheel, { stuck: 0, twist: 0, twistSpeed: 0 }))

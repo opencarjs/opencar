@@ -52,6 +52,8 @@ export class Wheel {
   tireConfig!: TireConfig;
   suspension!: SuspensionConfig;
   brake!: BrakeConfig;
+  /** Brake torque at full pedal, by `brakes.balance`. */
+  maxBrakeTorque = 0;
 
   /** Hub position at the design ride height, in the car's frame. */
   readonly restPosition = new Vector3();
@@ -133,6 +135,9 @@ export class Wheel {
     this.tireConfig = config.tires[this.axle];
     this.suspension = config.suspension[this.axle];
     this.brake = config.brakes[this.axle];
+    const { balance, front: f, rear: r } = config.brakes;
+    this.maxBrakeTorque =
+      balance === undefined ? this.brake.maxTorque : (f.maxTorque + r.maxTorque) * (front ? balance : 1 - balance);
     this.tire.configure(this.tireConfig);
     const unsprung = unsprungMass(config, 'front') + unsprungMass(config, 'rear');
     this.joined = isJoined(this.suspension.type);

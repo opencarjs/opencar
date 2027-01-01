@@ -1,5 +1,6 @@
 import { engineCycles } from '../audio/engineModels.js';
 import { type CarConfig, type CarConfigInput, carSchema } from './carSchema.js';
+import { withEnginePosition } from './enginePositions.js';
 import { type ConfigIssue, defaultOf, resolveField, toJsonSchema } from './schema.js';
 import { isJoined, withSuspensionTypes } from './suspensionTypes.js';
 
@@ -77,7 +78,10 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
 function resolveUnknown(layers: readonly unknown[], base?: CarConfig): CarConfig {
   const issues: ConfigIssue[] = [];
   let config: unknown = base;
-  for (const layer of layers) config = resolveField(carSchema, config, withSuspensionTypes(layer), '', issues);
+  for (const layer of layers) {
+    const { layout } = ((config ?? defaultCarConfig) as CarConfig).drivetrain;
+    config = resolveField(carSchema, config, withEnginePosition(withSuspensionTypes(layer), layout), '', issues);
+  }
   const result = (config ?? defaultCarConfig) as CarConfig;
   if (issues.length === 0) crossCheck(result, issues);
   if (issues.length > 0) throw new CarConfigError(issues);

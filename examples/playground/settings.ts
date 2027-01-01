@@ -1,10 +1,15 @@
 import {
+  type AwdSystemName,
+  awdSystems,
   type Car,
+  type CarConfig,
   type CarConfigInput,
   type CarPart,
   defaultCarConfig,
+  type DriveLayout,
   type EngineModelId,
   engineModels,
+  type EnginePosition,
   type FeelName,
   type HexColor,
   type PresetName,
@@ -31,6 +36,40 @@ const PAINTS = {
   '#8e959c': 'Silver',
   '#22262c': 'Graphite',
 } as const;
+
+/** What `awd` means without one of the systems. */
+const PLAIN_AWD = {
+  frontTorqueSplit: 0.4,
+  centerDifferential: { type: 'limitedSlip', preload: 50, powerLock: 0.3, coastLock: 0.2 },
+} as const;
+type Drive = AwdSystemName | DriveLayout;
+const DRIVES: readonly { value: Drive; label: string }[] = [
+  { value: 'rwd', label: 'Rear wheels' },
+  { value: 'fwd', label: 'Front wheels' },
+  { value: 'awd', label: 'All wheels' },
+  { value: 'torqueSensing', label: 'AWD, like quattro' },
+  { value: 'balanced', label: 'AWD, like 4MATIC' },
+  { value: 'fullyVariable', label: 'AWD, like 4MATIC+' },
+  { value: 'rearBiased', label: 'AWD, like xDrive' },
+  { value: 'slipDriven', label: 'AWD, like a 1996 GT-R' },
+  { value: 'launchReady', label: 'AWD, like a 2010 GT-R' },
+];
+/** Which of them the car has. */
+function driveOf({ drivetrain: d }: CarConfig): Drive {
+  if (d.layout !== 'awd') return d.layout;
+  const known = (Object.keys(awdSystems) as AwdSystemName[]).find((name) => {
+    const { drivetrain: own }: CarConfigInput = awdSystems[name],
+      { type, powerLock = d.centerDifferential.powerLock } = own.centerDifferential!,
+      most = own.centerClutch?.maxTorque ?? d.centerClutch.maxTorque;
+    return (
+      own.frontTorqueSplit === d.frontTorqueSplit &&
+      type === d.centerDifferential.type &&
+      powerLock === d.centerDifferential.powerLock &&
+      most === d.centerClutch.maxTorque
+    );
+  });
+  return known ?? 'awd';
+}
 
 const SUSPENSIONS: readonly { value: SuspensionType; label: string }[] = [
   { value: 'independent', label: 'Independent' },
@@ -180,6 +219,31 @@ export function createTabs(game: Game): readonly Tab[] {
       get: () => game.feel,
       set: (name) => game.chooseFeel(name as Feel),
     },
+    {
+      kind: 'choice',
+      label: 'Drive',
+      options: DRIVES,
+      get: () => driveOf(game.car.config),
+      set: (name) => {
+        const layout = name === 'rwd' || name === 'fwd' || name === 'awd' ? name : null;
+        game.car.configure(
+          layout ? { drivetrain: { layout, ...(layout === 'awd' && PLAIN_AWD) } } : awdSystems[name as AwdSystemName],
+        );
+        // Front-wheel drive carries more of its weight at the front.
+        game.car.configure({ engine: { position: game.car.config.engine.position } });
+      },
+    },
+    {
+      kind: 'choice',
+      label: 'Engine position',
+      options: [
+        { value: 'front', label: 'Front' },
+        { value: 'middle', label: 'Middle' },
+        { value: 'rear', label: 'Rear' },
+      ] satisfies readonly { value: EnginePosition; label: string }[],
+      get: () => game.car.config.engine.position,
+      set: (position) => game.car.configure({ engine: { position: position as EnginePosition } }),
+    },
     ...(['front', 'rear'] as const).map((axle): Row => ({
       kind: 'choice',
       label: axle === 'front' ? 'Front suspension' : 'Rear suspension',
@@ -277,6 +341,14 @@ export function createTabs(game: Game): readonly Tab[] {
           (c) => c.suspension.front.rideHeight,
           (v) => ({ suspension: { front: { rideHeight: v }, rear: { rideHeight: v } } }),
           (v) => `${v > 0.0005 ? '+' : ''}${(v * 100).toFixed(1)} cm`,
+        ),
+        range(
+          'Brake balance, front',
+          [0.4, 0.85],
+          ({ brakes: { balance, front, rear } }: CarConfig) =>
+            balance ?? front.maxTorque / (front.maxTorque + rear.maxTorque),
+          (balance) => ({ brakes: { balance } }),
+          fixed(0, ' %', 100),
         ),
         range(
           'Brake disc weight',
