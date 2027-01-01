@@ -8,6 +8,7 @@ A complete car for three.js: tire, suspension, drivetrain and soft-body physics,
 
 ```sh
 npm install opencar three
+npm install -D @types/three # for TypeScript
 ```
 
 ```ts

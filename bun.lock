@@ -11,8 +11,12 @@
         "typescript": "^7.1.2",
       },
       "peerDependencies": {
+        "@types/three": ">=0.160.0",
         "three": ">=0.160.0",
       },
+      "optionalPeers": [
+        "@types/three",
+      ],
     },
   },
   "packages": {

@@ -52,6 +52,7 @@
     "check:package": "bun scripts/check-package.ts"
   },
   "peerDependencies": {
+    "@types/three": ">=0.160.0",
     "three": ">=0.160.0"
   },
   "devDependencies": {
@@ -65,5 +66,10 @@
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "bun@1.5.0"
+  "packageManager": "bun@1.5.0",
+  "peerDependenciesMeta": {
+    "@types/three": {
+      "optional": true
+    }
+  }
 }
