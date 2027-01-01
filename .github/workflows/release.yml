@@ -1,5 +1,8 @@
 # Publishes to npm and GitHub when a version tag is pushed:
 #   git tag v0.1.0 && git push origin v0.1.0
+#
+# There is no npm token. npm trusts this file by name (package settings, "Trusted publishing"),
+# so renaming it stops releases until the new name is entered there.
 name: Release
 
 on:
@@ -49,7 +52,7 @@ jobs:
             notes.md
           if-no-files-found: error
 
-  # Separate, so that no build tool or dependency ever runs next to the npm token.
+  # Separate, so that no build tool or dependency ever runs with the right to publish.
   publish:
     name: Publish
     needs: build
@@ -57,7 +60,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # Creates the GitHub release.
-      id-token: write # Signs the npm provenance.
+      id-token: write # Proves to npm that this is the trusted workflow, and signs the provenance.
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -73,10 +76,8 @@ jobs:
           if npm view "opencar@$version" version >/dev/null 2>&1; then
             echo "opencar@$version is on npm already, so only the GitHub release is left to do."
           else
-            npm publish "./opencar-$version.tgz" --access public --provenance --ignore-scripts
+            npm publish "./opencar-$version.tgz" --access public --ignore-scripts
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Create the GitHub release
         run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md ./opencar-*.tgz
         env:

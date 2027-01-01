@@ -206,7 +206,7 @@ bun run build
 bun run build:wasm # only after changing native/; needs Zig (pip install ziglang)
 ```
 
-To release, set the version in `package.json`, add a matching `CHANGELOG.md` entry, merge, and push a tag such as `v0.1.0`. GitHub Actions then checks, publishes to npm and creates the GitHub release.
+To release, set the version in `package.json`, add a matching `CHANGELOG.md` entry, merge, and push a tag such as `v0.1.0`. GitHub Actions then checks, publishes to npm through [trusted publishing](https://docs.npmjs.com/trusted-publishers), without any token, and creates the GitHub release.
 
 ## Licence
 
