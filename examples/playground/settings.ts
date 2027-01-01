@@ -304,6 +304,11 @@ export function createTabs(game: Game): readonly Tab[] {
           (flatSpots) => ({ tireDamage: { flatSpots } }),
         ),
         toggle(
+          'Tread wears off',
+          (c) => c.tireDamage.wear,
+          (wear) => ({ tireDamage: { wear } }),
+        ),
+        toggle(
           'Tires can burst',
           (c) => c.tireDamage.blowouts,
           (blowouts) => ({ tireDamage: { blowouts } }),
@@ -337,6 +342,7 @@ export function createTabs(game: Game): readonly Tab[] {
           (rate) => ({ mechanicalDamage: { rate } }),
           (v) => `${v.toFixed(1)} x`,
         ),
+        { kind: 'action', label: 'Bald tires', run: () => game.car.wearTires(0.8) },
         { kind: 'action', label: 'New tires', run: () => game.car.repairTires() },
         { kind: 'action', label: 'Seal leaks and fill up', run: () => game.car.refill() },
         { kind: 'action', label: 'Repair everything', run: () => game.repair() },

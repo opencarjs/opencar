@@ -32,7 +32,7 @@ export function mapShapes(track: Object3D): Shape[] {
       return [p.x, p.z] as const;
     });
     const surface: unknown = userData['surface'];
-    const color = { gravel: '#a8906a', grass: '#6f8f46', ice: '#cfe6ee' }[String(surface)];
+    const color = { gravel: '#a8906a', grass: '#6f8f46', ice: '#cfe6ee', wet: '#5f7480' }[String(surface)];
     shapes.push({ outline, kind: color ? 'ground' : 'obstacle', color: color ?? '#ffffff' });
   });
   return shapes;

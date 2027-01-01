@@ -105,7 +105,9 @@ const DEMO: CarConfigInput = {
   // By day, the daytime running lights do.
   visuals: { headlights: false },
   // Off in the library, but worth seeing here.
-  tireDamage: { flatSpots: true, blowouts: true },
+  tireDamage: { flatSpots: true, wear: true, blowouts: true },
+  // Six times as fast as usual, or a set of tires would outlast most visits.
+  tires: { front: { wear: { rate: 0.25 } }, rear: { wear: { rate: 0.25 } } },
   mechanicalDamage: { leaks: true, engine: true, gears: true },
 };
 /** What is fitted to the car, chosen in the menu. */
@@ -136,6 +138,11 @@ function listen(): void {
     hud.say(`${WHEEL_NAMES[wheel]} tire burst`);
     skids.burst(current, wheel);
   });
+  current.on('tireLost', ({ wheel }) => {
+    hud.say(`${WHEEL_NAMES[wheel]} tire came off`);
+    skids.lose(current, wheel);
+  });
+  current.on('bald', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire is bald`));
   current.on('part', ({ part, to }) => {
     if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
   });

@@ -2,7 +2,7 @@ import { Color, Vector3 } from 'three';
 
 import type { Car } from '../../../src/index.js';
 
-export const TELEMETRY_PAGES = ['Off', 'Friction', 'Suspension', 'Heat', 'Fluids', 'Body', 'Air'] as const;
+export const TELEMETRY_PAGES = ['Off', 'Friction', 'Suspension', 'Tires', 'Heat', 'Fluids', 'Body', 'Air'] as const;
 
 const WHEELS = ['Front left', 'Front right', 'Rear left', 'Rear right'] as const;
 const PINK = '#ff4f97',
@@ -76,6 +76,7 @@ export class Telemetry {
     const page = TELEMETRY_PAGES[this.current];
     if (page === 'Friction') this.friction(car);
     else if (page === 'Suspension') this.suspension(car);
+    else if (page === 'Tires') this.tires(car);
     else if (page === 'Heat') this.heat(car);
     else if (page === 'Fluids') this.fluids(car);
     else if (page === 'Air') this.air(car);
@@ -92,9 +93,10 @@ export class Telemetry {
 
   /** Which wheel this is, or what is wrong with its tire. Its place already tells which one it is. */
   private wheelName(car: Car, i: number, x: number, y: number): void {
-    const condition = car.state.getState().tires[i];
-    if (condition === 'intact') this.text(WHEELS[i]!, x, y, 14, DIM);
-    else this.text(condition === 'blown' ? 'Burst' : 'Flat spot', x, y, 14, PINK);
+    const { tires, baldTires } = car.state.getState(),
+      trouble = { intact: null, flatSpotted: 'Flat spot', blown: 'Burst', gone: 'Bare rim' }[tires[i]!];
+    const wrong = trouble ?? (baldTires.some((w) => w === i) ? 'Bald' : null);
+    this.text(wrong ?? WHEELS[i]!, x, y, 14, wrong ? PINK : DIM);
   }
 
   private circle(x: number, y: number, radius: number, color: string, width = 1.5): void {
@@ -160,6 +162,33 @@ export class Telemetry {
       this.text((travel * 100).toFixed(1), x + 32, y + 46, 28, atStop ? PINK : '#fff');
       this.text('cm', x + 86, y + 46, 14, DIM);
       this.text(w.grounded ? `${(w.load / 1000).toFixed(1)} kN` : 'in the air', x + 32, y + 68, 15);
+    });
+  }
+
+  /** The tread that is left, from its left edge to its right one, as you would see it from behind. */
+  private tires(car: Car): void {
+    const { c } = this;
+    car.simulation.wheels.forEach((w, i) => {
+      const x = 20 + (i % 2) * 162,
+        y = 14 + (i >> 1) * 116,
+        height = 84,
+        gone = w.tire.bare > 0.5,
+        { baldAt } = w.tireConfig.wear;
+      const { tread } = w.tire,
+        across = w.side > 0 ? [tread[2], tread[1], tread[0]] : tread;
+      across.forEach((worn, k) => {
+        const left = gone ? 0 : Math.max(0, 1 - worn / baldAt);
+        c.fillStyle = 'rgb(255 255 255 / 0.16)';
+        c.fillRect(x + k * 13, y, 11, height);
+        c.fillStyle = heatColor(1 - left, -1, 0, 1);
+        c.fillRect(x + k * 13, y + height * (1 - left), 11, height * left);
+      });
+      const left = gone ? 0 : Math.max(0, 1 - w.tire.wear / baldAt);
+      this.wheelName(car, i, x + 50, y + 12);
+      this.text(`${Math.ceil(left * 100)}`, x + 50, y + 42, 28, left === 0 ? PINK : '#fff');
+      this.text('% tread', x + 92, y + 42, 14, DIM);
+      this.text((w.tire.flatSpots.depth * 1000).toFixed(1), x + 50, y + 72, 28);
+      this.text('mm flat', x + 92, y + 72, 14, DIM);
     });
   }
 
