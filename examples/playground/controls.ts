@@ -230,7 +230,7 @@ export class Controls {
     eased.steer = towards(
       eased.steer,
       touch.steer || key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'),
-      touch.steer ? 9 : 4.5,
+      touch.steer ? 14 : 8,
     );
 
     const pad = this.readPad();

@@ -212,3 +212,23 @@ it('leans like a sporty road car, not like a boat', () => {
     expect((roll * 180) / Math.PI).toBeWithin(1, most);
   }
 });
+
+it('answers to the steering without delay', () => {
+  for (const [speed, most] of [
+    [14, 0.11],
+    [28, 0.09],
+    [45, 0.075],
+  ] as const) {
+    const car = simulate({}, { speed });
+    run(car, 0.3);
+    car.input.steer = 0.4;
+    const turning: number[] = [];
+    run(car, 1.2, () => {
+      car.input.throttle = Math.max(0, Math.min(1, (speed - car.forwardSpeed) * 0.8 + 0.2));
+      turning.push(Math.abs(car.body.angularVelocity.y));
+      return false;
+    });
+    const end = turning.at(-1)!;
+    expect(turning.findIndex((rate) => rate >= end / 2) / 240).toBeLessThan(most);
+  }
+});
