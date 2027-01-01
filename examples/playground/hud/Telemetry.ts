@@ -241,6 +241,12 @@ export class Telemetry {
       ['Lift', kilo(air.lift)],
       ['Draft', `${(air.draft * 100).toFixed(0)} %`],
     ] as const;
+    const wind = air.wind.clone().applyQuaternion(car.quaternion.clone().invert());
+    if (wind.length() > 0.5) {
+      const from =
+        Math.abs(wind.x) > Math.abs(wind.z) ? (wind.x > 0 ? 'the right' : 'the left') : wind.z > 0 ? 'behind' : 'ahead';
+      this.text(`Wind ${(wind.length() * 3.6).toFixed(0)} km/h from ${from}`, 20, 220, 15);
+    }
     rows.forEach(([name, value], i) => {
       this.text(name, 212, 30 + i * 52, 14, DIM);
       this.text(value, 212, 54 + i * 52, 25);

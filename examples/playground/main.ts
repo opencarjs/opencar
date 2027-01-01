@@ -141,7 +141,7 @@ listen();
 /** Puts another car in the place of this one, with its lights switched the same way. */
 function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: number): void {
   const { position, quaternion } = car,
-    { lights } = car.state.getState();
+    { lights, wind, draft } = car.state.getState();
   car.dispose();
   car = buildCar(config);
   car.reset({ position, quaternion, speed });
@@ -151,6 +151,8 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
   car.send(`frontFog.${lights.frontFog}`);
   car.send(`rearFog.${lights.rearFog}`);
   car.send(`rainLight.${lights.rainLight}`);
+  car.emit('wind', wind);
+  car.emit('draft', { strength: draft });
   if (soundWanted) void turnSoundOn();
 }
 function choosePreset(name: PresetName): void {

@@ -103,6 +103,17 @@ export function createTabs(game: Game): readonly Tab[] {
     (v: number): string =>
       `${(v * scale).toFixed(digits)}${unit}`;
 
+  /** 0 degrees is the way the car faces at the start, 90 its right. */
+  const wind = { speed: 0, from: 90, gusts: 0.3 };
+  const blow = (change: Partial<typeof wind>): void => {
+    Object.assign(wind, change);
+    const angle = (wind.from * Math.PI) / 180;
+    game.car.emit('wind', {
+      velocity: [Math.sin(angle) * wind.speed, 0, -Math.cos(angle) * wind.speed],
+      gusts: wind.gusts,
+    });
+  };
+
   const carRows: readonly Row[] = [
     {
       kind: 'choice',
@@ -328,6 +339,33 @@ export function createTabs(game: Game): readonly Tab[] {
           max: 1,
           get: () => game.car.state.getState().draft,
           set: (strength) => game.car.emit('draft', { strength }),
+          format: fixed(0, ' %', 100),
+        },
+        {
+          kind: 'range',
+          label: 'Wind',
+          min: 0,
+          max: 40,
+          get: () => wind.speed,
+          set: (speed) => blow({ speed }),
+          format: fixed(0, ' km/h', 3.6),
+        },
+        {
+          kind: 'range',
+          label: 'Wind from',
+          min: 0,
+          max: 360,
+          get: () => wind.from,
+          set: (from) => blow({ from }),
+          format: fixed(0, '°'),
+        },
+        {
+          kind: 'range',
+          label: 'Gusts',
+          min: 0,
+          max: 1,
+          get: () => wind.gusts,
+          set: (gusts) => blow({ gusts }),
           format: fixed(0, ' %', 100),
         },
         range(
