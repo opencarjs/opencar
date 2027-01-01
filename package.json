@@ -1,0 +1,66 @@
+{
+  "name": "opencar",
+  "version": "0.1.0",
+  "description": "A drop-in, fully configurable car for three.js with tire, suspension, drivetrain and soft-body physics, and simulated engine and gearbox sound.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/opencarjs/opencar.git"
+  },
+  "keywords": [
+    "three",
+    "threejs",
+    "car",
+    "vehicle",
+    "physics",
+    "soft-body",
+    "tire",
+    "engine-sound",
+    "webaudio"
+  ],
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./worklet.js": "./dist/worklet.js",
+    "./schema.json": "./dist/schema.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.md",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "gen": "node scripts/build-worklet.mjs",
+    "dev": "npm run gen && vite examples/playground",
+    "build": "npm run gen && node scripts/clean.mjs && tsc -p tsconfig.build.json && node scripts/postbuild.mjs",
+    "build:wasm": "node scripts/build-wasm.mjs",
+    "build:playground": "npm run gen && vite build examples/playground --base ./",
+    "typecheck": "npm run gen && tsc --noEmit",
+    "test": "npm run gen && vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "peerDependencies": {
+    "three": ">=0.160.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "homepage": "https://github.com/opencarjs/opencar#readme",
+  "bugs": "https://github.com/opencarjs/opencar/issues",
+  "publishConfig": {
+    "access": "public"
+  }
+}

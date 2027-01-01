@@ -1,0 +1,143 @@
+import { Vector3 } from 'three';
+import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
+import { defaultCarConfig } from '../config/index.js';
+import { RayHit } from '../world/VehicleWorld.js';
+import { clamp, DEG, sampleCurve, towardsZero } from './math.js';
+import { Tire } from './Tire.js';
+
+const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
+export type AxleName = 'front' | 'rear';
+
+/** One corner: suspension travel, tire and brake. Read it freely; the simulation owns it. */
+export class Wheel {
+  readonly axle: AxleName;
+  /** +1 on the left of the car, -1 on the right. */
+  readonly side: 1 | -1;
+  readonly tire: Tire;
+  tireConfig!: TireConfig;
+  suspension!: SuspensionConfig;
+  brake!: BrakeConfig;
+
+  /** Hub position at the design ride height, in the car's frame. */
+  readonly restPosition = new Vector3();
+  /** Mount displacement from body damage, in the car's frame. */
+  readonly damage = new Vector3();
+  /** Sprung weight this corner carries at rest. */
+  staticLoad = 0;
+
+  /** Steering angle including toe and damage, in radians. Positive turns left. */
+  steerAngle = 0;
+  /** Camber in radians. Negative leans the top inboard. */
+  camber = 0;
+  /** Suspension travel from the design position in metres. Positive is compressed. */
+  compression = 0;
+  /** Hub speed along the body's up axis, in world space. */
+  hubSpeed = 0;
+  /** Force the suspension puts on the body, in N. */
+  suspensionForce = 0;
+  /** Spin in rad/s, positive when rolling forwards. */
+  spin = 0;
+  /** Accumulated rotation in radians. */
+  rotation = 0;
+  /** Radial tire squash in metres. */
+  deflection = 0;
+  /** Vertical load on the tire in N. */
+  load = 0;
+  grounded = false;
+  surface: SurfaceConfig = defaultCarConfig.surfaces['asphalt']!;
+  surfaceName = 'asphalt';
+  readonly contactPoint = new Vector3();
+  readonly contactNormal = new Vector3(0, 1, 0);
+  readonly hit = new RayHit();
+
+  /** Disc temperature in degC. */
+  brakeTemperature = 0;
+  /** Current share of full brake torque left by heat. */
+  brakeFade = 1;
+  /** Torque asked of the brake this step, after fade and ABS. */
+  brakeTorque = 0;
+  /** 1 lets the driver brake fully, lower values are ABS releasing. */
+  absRelease = 1;
+  /** Energy the brake absorbed this step, in J. */
+  brakeEnergy = 0;
+
+  constructor(
+    readonly index: number,
+    config: CarConfig,
+  ) {
+    this.axle = index < 2 ? 'front' : 'rear';
+    this.side = index % 2 === 0 ? 1 : -1;
+    this.tire = new Tire(config.tires[this.axle]);
+    this.configure(config);
+    this.reset(config);
+  }
+
+  configure(config: CarConfig): void {
+    const { chassis, simulation } = config, front = this.axle === 'front';
+    this.tireConfig = config.tires[this.axle];
+    this.suspension = config.suspension[this.axle];
+    this.brake = config.brakes[this.axle];
+    this.tire.configure(this.tireConfig);
+    const unsprung = 2 * (config.tires.front.mass + config.tires.rear.mass);
+    this.staticLoad = (chassis.mass - unsprung) * simulation.gravity * (front ? chassis.frontWeight : 1 - chassis.frontWeight) * 0.5;
+    const squash = (this.staticLoad + this.tireConfig.mass * simulation.gravity) / this.tireConfig.verticalStiffness;
+    this.restPosition.set(
+      (this.side * (front ? chassis.trackFront : chassis.trackRear)) / 2,
+      this.tireConfig.radius - squash,
+      ((front ? 1 : -1) * chassis.wheelbase) / 2,
+    );
+  }
+
+  reset(config: CarConfig): void {
+    this.tire.reset();
+    this.compression = -this.suspension.rideHeight;
+    this.camber = this.suspension.camber * DEG;
+    this.hubSpeed = this.spin = this.suspensionForce = this.brakeTorque = this.brakeEnergy = 0;
+    this.load = this.staticLoad;
+    this.brakeTemperature = config.simulation.ambientTemperature;
+    this.absRelease = 1;
+  }
+
+  /** Spring, damper, bump stops and anti-roll bar. */
+  strut(opposite: Wheel, shaftSpeed: number): number {
+    const s = this.suspension, travel = this.compression + s.rideHeight;
+    const low = shaftSpeed > 0 ? s.bumpDamping : s.reboundDamping;
+    const speed = Math.abs(shaftSpeed), knee = s.damperKnee;
+    const damping = Math.sign(shaftSpeed) * low * (speed < knee ? speed : knee + (speed - knee) * s.highSpeedDamping);
+    const over = travel > s.bumpTravel ? travel - s.bumpTravel : travel < -s.droopTravel ? travel + s.droopTravel : 0;
+    return Math.max(0, this.staticLoad + s.springRate * travel) + damping + over * s.bumpStopRate + s.antiRollBar * (this.compression - opposite.compression);
+  }
+
+  /** Brake and rolling resistance. Friction can stop the wheel but never reverse it. */
+  applyFriction(rollingTorque: number, dt: number): void {
+    const total = this.brakeTorque + rollingTorque;
+    if (total <= 0) return;
+    const before = this.spin;
+    this.spin = towardsZero(before, (total * dt) / this.tireConfig.inertia);
+    const torque = (Math.abs(before - this.spin) * this.tireConfig.inertia) / dt;
+    this.brakeEnergy += (torque * this.brakeTorque * Math.abs(before + this.spin) * 0.5 * dt) / total;
+  }
+
+  updateBrakeHeat(config: CarConfig, speed: number, dt: number): void {
+    const b = this.brake, ambient = config.simulation.ambientTemperature;
+    const kelvin = this.brakeTemperature + 273.15, room = ambient + 273.15;
+    const radiated = STEFAN_BOLTZMANN * b.radiatingArea * (kelvin ** 4 - room ** 4);
+    const convected = (b.coolingAtRest + b.coolingPerSpeed * speed) * (this.brakeTemperature - ambient);
+    const change = (this.brakeEnergy - (radiated + convected) * dt) / (b.discMass * b.specificHeat);
+    // No amount of cooling takes the disc below the air around it.
+    this.brakeTemperature = Math.max(Math.min(ambient, this.brakeTemperature), this.brakeTemperature + change);
+    this.brakeEnergy = 0;
+    const { fade } = config.brakes;
+    this.brakeFade = fade.enabled ? Math.max(0, sampleCurve(fade.curve, this.brakeTemperature)) : 1;
+  }
+
+  /** Anti-lock control: backs off when slip passes the peak, then feeds back in. */
+  updateAbs(enabled: boolean, speed: number, dt: number): void {
+    if (!enabled || speed < 2 || !this.grounded) {
+      this.absRelease = 1;
+      return;
+    }
+    const error = 1 + this.tire.slipRatio / this.tireConfig.peakSlipRatio;
+    this.absRelease = clamp(this.absRelease + dt * clamp(error * (error < 0 ? 25 : 12), -25, 8), 0.05, 1);
+  }
+}

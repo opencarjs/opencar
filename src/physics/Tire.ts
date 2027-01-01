@@ -1,0 +1,141 @@
+import type { SurfaceConfig, TireConfig } from '../config/index.js';
+import { clamp, clamp01, DEG, sampleCurve, smoothstep } from './math.js';
+
+/** Combined slip, in multiples of peak slip, beyond which the contact patch stops winding up. */
+const MAX_SLIP = 6;
+
+/**
+ * Combined-slip tire. Slip builds through a brush-like deflection of the carcass, so the
+ * same equations hold the car still on a slope and carry it at speed. Force follows a
+ * Pacejka curve fitted to the configured peak slip and sliding grip.
+ */
+export class Tire {
+  private shape = 0;
+  private stiffness = 0;
+  private peakSlope = 0;
+  private tanPeakAngle = 0;
+  private stretchX = 0;
+  private stretchY = 0;
+
+  /** Forward and leftward force on the car, in N. */
+  forceX = 0;
+  forceY = 0;
+  /** Slip ratio, positive when the tire spins faster than the road. */
+  slipRatio = 0;
+  /** Slip angle in radians, positive when the contact patch moves to the left. */
+  slipAngle = 0;
+  /** Combined slip. Grip peaks at 1; above it the tire slides. */
+  slip = 0;
+  /** Power turned into heat by sliding, in W. */
+  slidingPower = 0;
+  /** Self-aligning torque in N*m. */
+  aligningTorque = 0;
+  temperature = 0;
+  /** 0 is new, 1 is worn out. */
+  wear = 0;
+
+  constructor(private config: TireConfig) {
+    this.temperature = config.thermal.initialTemperature;
+    this.configure(config);
+  }
+
+  configure(config: TireConfig): void {
+    this.config = config;
+    // sin(C * atan(...)) tends to sin(C * pi/2), which fixes C; the peak position then fixes B.
+    this.shape = 2 - (2 / Math.PI) * Math.asin(config.slidingGrip);
+    const target = Math.tan(Math.PI / (2 * this.shape)), e = config.curvature;
+    let lo = 0, hi = 1;
+    const reached = (x: number): boolean => x - e * (x - Math.atan(x)) >= target;
+    while (!reached(hi)) hi *= 2;
+    for (let i = 0; i < 50; i++) {
+      const middle = (lo + hi) / 2;
+      if (reached(middle)) hi = middle;
+      else lo = middle;
+    }
+    this.stiffness = hi;
+    this.peakSlope = this.shape * this.stiffness;
+    this.tanPeakAngle = Math.tan(config.peakSlipAngle * DEG);
+  }
+
+  reset(): void {
+    this.release();
+    this.wear = 0;
+    this.temperature = this.config.thermal.initialTemperature;
+  }
+
+  /** The tire left the ground. */
+  release(): void {
+    this.stretchX = this.stretchY = this.forceX = this.forceY = 0;
+    this.slipRatio = this.slipAngle = this.slip = this.slidingPower = this.aligningTorque = 0;
+  }
+
+  /**
+   * @param vx road speed along the tire's heading
+   * @param vy road speed to the tire's left
+   * @param vs tread speed minus road speed, along the heading
+   * @param lean sine of the tire's lean to the right of the road normal
+   */
+  update(load: number, vx: number, vy: number, vs: number, lean: number, surface: SurfaceConfig, dt: number): void {
+    if (load <= 0) return this.release();
+    const c = this.config, rolling = Math.abs(vx);
+    const lengthX = c.longitudinalRelaxation, lengthY = c.lateralRelaxation;
+    this.stretchX = (this.stretchX + dt * vs) / (1 + (dt * rolling) / lengthX);
+    this.stretchY = (this.stretchY + dt * vy) / (1 + (dt * rolling) / lengthY);
+
+    const camberSlip = c.camberThrust * lean;
+    let sx = this.stretchX / (lengthX * c.peakSlipRatio);
+    let sy = this.stretchY / (lengthY * this.tanPeakAngle);
+    const wound = Math.hypot(sx, sy);
+    if (wound > MAX_SLIP) {
+      const k = MAX_SLIP / wound;
+      this.stretchX *= k; this.stretchY *= k; sx *= k; sy *= k;
+    }
+    this.slipRatio = this.stretchX / lengthX;
+    this.slipAngle = Math.atan(this.stretchY / lengthY);
+    sy += camberSlip / this.tanPeakAngle;
+    const s = Math.hypot(sx, sy);
+    this.slip = s;
+
+    const slidingSpeed = Math.hypot(vs, vy) * smoothstep(0.7, 1.5, s);
+    const grip =
+      surface.grip *
+      clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
+      (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *
+      (c.wear.rate > 0 ? sampleCurve(c.wear.grip, this.wear) : 1) /
+      (1 + c.slidingSpeedFalloff * slidingSpeed);
+    const limitX = load * grip * c.longitudinalGrip, limitY = load * grip * c.lateralGrip;
+
+    const x = this.stiffness * s;
+    const normalized = Math.sin(this.shape * Math.atan(x - c.curvature * (x - Math.atan(x))));
+    // As s tends to 0, normalized / s tends to the slope at the origin.
+    const perSlip = s > 1e-6 ? normalized / s : this.peakSlope;
+    let fx = limitX * perSlip * sx, fy = -limitY * perSlip * sy;
+
+    // The carcass spring has no damping of its own at a standstill, so add some there.
+    const slow = clamp01(1 - rolling / 4);
+    if (slow > 0) {
+      const wheelMass = c.inertia / (c.radius * c.radius);
+      fx += slow * vs * 1.2 * Math.sqrt(((limitX * this.peakSlope) / (lengthX * c.peakSlipRatio)) * wheelMass);
+      fy -= slow * vy * 0.5 * Math.sqrt(((limitY * this.peakSlope) / (lengthY * this.tanPeakAngle)) * (load / 9.81));
+      const over = Math.hypot(fx / (limitX || 1), fy / (limitY || 1));
+      if (over > 1) { fx /= over; fy /= over; }
+    }
+    this.forceX = fx;
+    this.forceY = fy;
+    this.slidingPower = Math.abs(fx * vs) + Math.abs(fy * vy);
+    // The pneumatic trail shrinks as the patch starts to slide, which is what makes steering go light.
+    this.aligningTorque = -fy * c.width * 0.16 * clamp(1 - s / 1.4, -0.1, 1);
+  }
+
+  /** Advances temperature and wear using power averaged over the step. */
+  updateCondition(slidingPower: number, load: number, speed: number, ambient: number, dt: number): void {
+    const { thermal: t, wear, rollingResistance } = this.config;
+    if (t.enabled) {
+      const heating = t.slipHeating * slidingPower + 0.5 * rollingResistance * load * speed;
+      const cooling = t.coolingAtRest + t.coolingPerSpeed * speed;
+      // Implicit in temperature, so extreme cooling settings stay stable.
+      this.temperature = (this.temperature + (dt / t.heatCapacity) * (heating + cooling * ambient)) / (1 + (dt * cooling) / t.heatCapacity);
+    }
+    this.wear = clamp01(this.wear + (slidingPower * dt * wear.rate) / 1e6);
+  }
+}

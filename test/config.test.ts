@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { engineModelIds } from '../src/audio/engineModels.js';
+import { CarConfigError, carConfigJsonSchema, defaultCarConfig, extendCarConfig, parseCarConfig, resolveCarConfig } from '../src/config/index.js';
+import { presets } from '../src/config/presets.js';
+
+const issuesOf = (json: unknown): readonly { path: string; message: string }[] => {
+  try {
+    parseCarConfig(json);
+  } catch (error) {
+    if (error instanceof CarConfigError) return error.issues;
+    throw error;
+  }
+  return [];
+};
+
+describe('config', () => {
+  it('fills in defaults and keeps siblings when overriding deeply', () => {
+    const c = resolveCarConfig({ brakes: { front: { maxTorque: 3100 } } });
+    expect(c.brakes.front.maxTorque).toBe(3100);
+    expect(c.brakes.front.discMass).toBe(defaultCarConfig.brakes.front.discMass);
+    expect(c.brakes.rear).toEqual(defaultCarConfig.brakes.rear);
+  });
+
+  it('merges layers left to right and extends without touching the original', () => {
+    const c = resolveCarConfig(presets.muscle, { chassis: { mass: 1500 } });
+    expect(c.chassis.mass).toBe(1500);
+    expect(c.audio.engine.model).toBe('muscle-v8');
+    const d = extendCarConfig(c, { chassis: { mass: 1400 } });
+    expect([c.chassis.mass, d.chassis.mass]).toEqual([1500, 1400]);
+  });
+
+  it('reports every problem at once, with paths and suggestions', () => {
+    const issues = issuesOf({ brakes: { front: { maxTorqe: 1 } }, engine: { idleRpm: 'fast' }, chassis: { mass: -5 }, drivetrain: { layout: 'fwdd' } });
+    expect(issues.map((i) => i.path).sort()).toEqual(['brakes.front.maxTorqe', 'chassis.mass', 'drivetrain.layout', 'engine.idleRpm']);
+    expect(issues.find((i) => i.path.endsWith('maxTorqe'))!.message).toContain('maxTorque');
+  });
+
+  it.each([
+    [{ engine: { torqueCurve: [[0, 1], [0, 2]] } }, 'engine.torqueCurve'],
+    [{ engine: { torqueCurve: [] } }, 'engine.torqueCurve'],
+    [{ engine: { idleRpm: 9000 } }, 'engine.idleRpm'],
+    [{ chassis: { mass: NaN } }, 'chassis.mass'],
+    [{ softBody: { resolution: [2, 2] } }, 'softBody.resolution'],
+    [{ softBody: { resolution: [2.5, 2, 2] } }, 'softBody.resolution.0'],
+    [{ visuals: { paint: 'red' } }, 'visuals.paint'],
+    [{ audio: { engine: { overrides: { exhaust: [{ length: -1 }] } } } }, 'audio.engine.overrides.exhaust.0.length'],
+    [null, '(root)'],
+    ['car', '(root)'],
+  ])('rejects %j', (json, path) => {
+    expect(issuesOf(json)[0]?.path).toBe(path);
+  });
+
+  it('accepts custom surfaces and is safe against odd keys', () => {
+    const c = parseCarConfig(JSON.parse('{"surfaces":{"lava":{"grip":0.3},"__proto__":{"grip":9}}}'));
+    expect(c.surfaces['lava']).toMatchObject({ grip: 0.3, roughness: 0 });
+    expect(c.surfaces['asphalt']!.grip).toBe(1);
+    expect(({} as { grip?: number }).grip).toBeUndefined();
+  });
+
+  it('survives a JSON round trip', () => {
+    for (const preset of Object.values(presets)) {
+      const c = resolveCarConfig(preset);
+      expect(JSON.stringify(parseCarConfig(JSON.parse(JSON.stringify(c))))).toBe(JSON.stringify(c));
+    }
+  });
+
+  it('describes itself as JSON Schema', () => {
+    const schema = carConfigJsonSchema() as { properties: Record<string, { properties: Record<string, { default: unknown; enum?: unknown; properties: Record<string, { enum: unknown }> }> }> };
+    expect(schema.properties['engine']!.properties['idleRpm']).toMatchObject({ type: 'number', default: 850 });
+    expect(schema.properties['audio']!.properties['engine']!.properties['model']!.enum).toEqual(engineModelIds);
+  });
+});

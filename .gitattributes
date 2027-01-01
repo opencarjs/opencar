@@ -1,0 +1,3 @@
+*.wasm binary
+native/firing-order/** linguist-vendored
+src/audio/engineModels.ts linguist-generated

@@ -1,0 +1,147 @@
+import { Group, type AudioListener, type Quaternion, type Vector3 } from 'three';
+import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
+import { extendCarConfig, resolveCarConfig, type CarConfig, type CarConfigInput } from './config/index.js';
+import { CarSimulation, type CarInput, type Pose } from './physics/CarSimulation.js';
+import type { CarEventListener, CarEventName } from './physics/events.js';
+import { CarView, type CarModel } from './view/CarView.js';
+import { FlatWorld, type VehicleWorld } from './world/VehicleWorld.js';
+
+export interface CarOptions {
+  /** What the car drives on. Defaults to an endless flat plane at y = 0. */
+  readonly world?: VehicleWorld;
+  /** Artwork to use instead of the built-in model. */
+  readonly model?: CarModel;
+  readonly position?: Vector3;
+  readonly quaternion?: Quaternion;
+}
+
+/** Changes to these sections need new geometry or materials. */
+const looks = (c: CarConfig): string => JSON.stringify([c.visuals, c.chassis, c.tires.front.radius, c.tires.front.width, c.tires.front.rimRadius, c.tires.rear.radius, c.tires.rear.width, c.tires.rear.rimRadius, c.brakes.front.discRadius, c.brakes.rear.discRadius]);
+
+/**
+ * A complete car. Add it to a scene, write to `input` and call `update` every frame.
+ *
+ * ```ts
+ * const car = new Car({ engine: { limiterRpm: 8200 } });
+ * scene.add(car);
+ * car.input.throttle = 1;
+ * car.update(deltaSeconds);
+ * ```
+ */
+export class Car extends Group {
+  readonly simulation: CarSimulation;
+  view: CarView;
+  audio: CarAudio | null = null;
+  private readonly model: CarModel | undefined;
+  private audioRequest: Promise<CarAudio> | null = null;
+  private disposed = false;
+
+  /** @throws {CarConfigError} if the config is invalid. */
+  constructor(config: CarConfigInput | readonly CarConfigInput[] = {}, options: CarOptions = {}) {
+    super();
+    const layers = (Array.isArray(config) ? config : [config]) as readonly CarConfigInput[];
+    this.simulation = new CarSimulation(resolveCarConfig(...layers), options.world ?? new FlatWorld());
+    this.model = options.model;
+    this.simulation.reset({ ...(options.position && { position: options.position }), ...(options.quaternion && { quaternion: options.quaternion }) });
+    this.view = new CarView(this.simulation, this.model);
+    this.add(this.view);
+    this.syncPose();
+  }
+
+  get config(): CarConfig {
+    return this.simulation.config;
+  }
+  get input(): CarInput {
+    return this.simulation.input;
+  }
+  /** Road speed in m/s. Negative in reverse. */
+  get speed(): number {
+    return this.simulation.forwardSpeed;
+  }
+  get rpm(): number {
+    return this.simulation.drivetrain.rpm;
+  }
+  /** 0 is neutral, -1 reverse. */
+  get gear(): number {
+    return this.simulation.drivetrain.targetGear;
+  }
+
+  /** Subscribes to an event and returns the function that unsubscribes. */
+  on<K extends CarEventName>(name: K, listener: CarEventListener<K>): () => void {
+    return this.simulation.on(name, listener);
+  }
+
+  /** Advances physics, visuals and sound. Call once per frame with the time since the last one, in seconds. */
+  update(dt: number): void {
+    this.simulation.advance(dt);
+    this.syncPose();
+    this.view.update();
+    this.audio?.update(dt);
+  }
+
+  private syncPose(): void {
+    this.position.copy(this.simulation.position);
+    this.quaternion.copy(this.simulation.quaternion);
+  }
+
+  /** Retunes the running car. Only what you pass changes. */
+  configure(...changes: readonly CarConfigInput[]): void {
+    const before = this.config, next = extendCarConfig(before, ...changes);
+    this.simulation.configure(next);
+    if (looks(before) !== looks(next)) {
+      this.view.dispose();
+      this.view.removeFromParent();
+      this.view = new CarView(this.simulation, this.model);
+      this.add(this.view);
+    }
+    this.audio?.configure(next);
+  }
+
+  /**
+   * Turns sound on. Browsers only start audio after a click or key press, so call this from
+   * one, or resume `listener.context` in one later.
+   */
+  enableAudio(listener: AudioListener, options?: CarAudioOptions): Promise<CarAudio> {
+    this.audioRequest ??= CarAudio.create(this.simulation, listener, options).then(
+      (audio) => {
+        if (this.disposed) audio.dispose();
+        else this.add((this.audio = audio));
+        return audio;
+      },
+      (error: unknown) => {
+        this.audioRequest = null;
+        throw error;
+      },
+    );
+    if (listener.context.state === 'suspended') void listener.context.resume();
+    return this.audioRequest;
+  }
+
+  shiftUp(): void {
+    this.simulation.drivetrain.selectGear(this.gear + 1);
+  }
+  shiftDown(): void {
+    this.simulation.drivetrain.selectGear(this.gear - 1);
+  }
+
+  /** Moves the car, repairs it and sets it rolling at `pose.speed`. Without a pose it stops and repairs on the spot. */
+  reset(pose: Pose = {}): void {
+    this.simulation.reset(pose);
+    this.syncPose();
+    this.view.update();
+  }
+
+  /** Fixes body damage without stopping the car. */
+  repair(): void {
+    this.simulation.repair();
+  }
+
+  /** Frees GPU and audio resources and leaves the scene. */
+  override dispose(): void {
+    this.disposed = true;
+    this.view.dispose();
+    this.audio?.dispose();
+    this.audio = null;
+    this.removeFromParent();
+  }
+}

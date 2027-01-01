@@ -1,1 +1,200 @@
 # opencar
+
+A complete car for three.js: tire, suspension, drivetrain and soft-body physics, a model, and simulated engine and gearbox sound. No assets to download, no physics engine to set up, and every property is typed config.
+
+> **v0.1.** It works and is tested, but the API may still change between minor versions.
+
+## Quick start
+
+```sh
+npm install opencar three
+```
+
+```ts
+import { Car } from 'opencar';
+
+const car = new Car();
+scene.add(car);
+
+// Every frame, with the time since the last one in seconds:
+car.input.throttle = 1; // 0..1
+car.input.steer = -0.2; // -1 left .. 1 right
+car.update(dt);
+```
+
+Browsers only allow sound after a click or key press:
+
+```ts
+const listener = new THREE.AudioListener();
+camera.add(listener);
+button.onclick = () => car.enableAudio(listener);
+```
+
+The default car drives on an endless plane. To use your own scene, give it a world:
+
+```ts
+import { Car, MeshWorld } from 'opencar';
+
+const car = new Car({}, { world: new MeshWorld(levelGroup) });
+```
+
+`MeshWorld` reads any static meshes. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` if you move something.
+
+## Configure it
+
+Pass only what you want to change. Keys, ranges and units show up in your editor.
+
+```ts
+import { Car, presets } from 'opencar';
+
+const car = new Car([
+  presets.muscle,
+  {
+    brakes: {
+      front: { maxTorque: 3200, discMass: 7 },
+      fade: { curve: [[0, 0.9], [150, 1], [500, 1], [800, 0.4]] },
+      glow: { startTemperature: 400, intensity: 2 },
+    },
+    tires: { rear: { lateralGrip: 1.05, peakSlipAngle: 9, slidingGrip: 0.9 } },
+    softBody: { crushStrength: 120_000 },
+    audio: { engine: { model: 'lexus-lfa' } },
+  },
+]);
+
+car.configure({ suspension: { front: { springRate: 60_000 } } }); // while driving
+```
+
+| Section | What it covers |
+| --- | --- |
+| `chassis` | Mass, balance, size, inertia |
+| `engine` | Torque curve, limiter, inertia, turbo |
+| `transmission` | Gears, automatic or manual, clutch, shift points |
+| `drivetrain` | RWD, FWD or AWD, and each differential |
+| `steering`, `suspension` | Geometry, springs, dampers, bars, travel |
+| `tires` | Grip, slip curve, stiffness, heat, wear |
+| `brakes` | Torque, disc heat, fade curve, glow |
+| `aero`, `assists` | Drag, downforce, ABS, traction and stability control |
+| `softBody` | Crush strength, yield, lattice resolution, creasing |
+| `surfaces` | Grip and roughness by name. Add your own |
+| `audio` | Engine model and its parts, gearbox, tires, wind, impacts |
+| `visuals`, `simulation` | Colours, physics rate, gravity |
+
+[`src/config/carSchema.ts`](src/config/carSchema.ts) lists every option with its default.
+
+### From JSON
+
+```json
+{ "$schema": "./node_modules/opencar/dist/schema.json", "engine": { "limiterRpm": 8200 } }
+```
+
+```ts
+import { Car, parseCarConfig } from 'opencar';
+import json from './my-car.json';
+
+const car = new Car(parseCarConfig(json));
+```
+
+The schema gives you completion in the JSON file. `parseCarConfig` checks the data and reports every mistake at once:
+
+```
+Invalid car config:
+  brakes.front.maxTorqe: unknown option. Did you mean "maxTorque"?
+  chassis.mass: must be >= 50 kg, got -5
+```
+
+## Engine sound
+
+Engine sound comes from [firing-order](https://github.com/Meenic/firing-order), which simulates cylinders, valves and pressure waves in the pipes. opencar runs it as WebAssembly inside an AudioWorklet. Pick one of 44 engines (`engineModels` lists them) and change its parts:
+
+```ts
+audio: {
+  engine: {
+    model: 'muscle-v8',
+    microphone: 'outside', // 'engineBay' or 'cabin'
+    overrides: { crackle: 0.9, rasp: 1.6, exhaust: [{ length: 1.2, diameter: 0.07 }, { length: 0.5, diameter: 0.15 }] },
+  },
+  transmission: { straightCut: 1, whineVolume: 1 },
+}
+```
+
+- A six-cylinder uses roughly 15% of one desktop core and a V12 more. For traffic, turn sound on for the nearest cars only.
+- Changing the model or its parts rebuilds the engine, which blocks the main thread for 50 to 250 ms. Volumes and everything else change instantly.
+- The engine is loaded only when you call `enableAudio`.
+- If your Content-Security-Policy forbids `blob:` scripts, host `opencar/worklet.js` and pass `{ workletUrl }`. WebAssembly also needs `'wasm-unsafe-eval'`.
+
+## Your own model
+
+```ts
+const car = new Car(config, {
+  model: {
+    body: gltf.scene, // +Z forward, origin on the ground midway between the axles
+    wheels: [fl, fr, rl, rr], // optional; each centred on its own origin, spinning around X
+    brakeDiscs: [dfl, dfr, drl, drr], // optional; these glow
+  },
+});
+```
+
+The body bends in crashes without any preparation. Set `chassis` and `tires` sizes to match your model. Return `false` from `deformable(mesh)` for parts that should stay rigid.
+
+## Your own physics world
+
+Anything that can cast a ray can carry the car:
+
+```ts
+import type { VehicleWorld } from 'opencar';
+
+const world: VehicleWorld = {
+  raycast(origin, direction, maxDistance, hit) {
+    const result = rapierWorld.castRayAndGetNormal(new RAPIER.Ray(origin, direction), maxDistance, true);
+    if (!result) return false;
+    hit.distance = result.timeOfImpact;
+    hit.normal.copy(result.normal);
+    hit.object = result.collider;
+    return true;
+  },
+};
+
+car.on('collision', ({ object, point, normal, impulse }) => {
+  // Push your own bodies with -normal * impulse at point.
+});
+```
+
+Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
+
+## Reference
+
+| | |
+| --- | --- |
+| `car.input` | `throttle`, `brake`, `steer`, `handbrake`, `clutch` |
+| `car.speed`, `rpm`, `gear` | m/s, rpm, and -1 for reverse |
+| `car.simulation.wheels` | Load, slip, temperatures and more per wheel, front left first |
+| `car.simulation.steeringTorque` | For force feedback |
+| `car.on(name, fn)` | `shift`, `collision`, `stall`, `repair`. Returns an unsubscribe function |
+| `car.shiftUp()`, `shiftDown()` | Manual gears |
+| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling |
+| `car.repair()`, `configure()`, `dispose()` | |
+
+Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
+
+`CarSimulation` is the physics alone. It needs no DOM, so it runs in Node or a worker. Given the same inputs and steps, it gives the same result on the same machine.
+
+## Limits
+
+- Cars do not collide with each other, only with the world.
+- Parts bend but never come off, and glass does not break.
+- Wheels touch the ground through rays, so they do not catch on walls sideways. The bodywork does.
+- The model is meant as a good default, not a replica of any real car. Neither are the physics of a preset.
+
+## Development
+
+```sh
+npm install
+npm run dev        # playground
+npm test
+npm run build
+npm run build:wasm # only after changing native/; needs Zig (pip install ziglang)
+```
+
+## Licence
+
+[MIT](LICENSE). Includes firing-order, MIT, © 2026 Meenic: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

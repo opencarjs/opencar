@@ -1,0 +1,52 @@
+/** What the car tells the audio thread every frame. Plain numbers, so it clones cheaply. */
+export interface SoundState {
+  rpm: number;
+  /** Throttle after all electronics, 0..1. */
+  throttle: number;
+  cut: boolean;
+  ignition: boolean;
+  /** Seconds until the next update, roughly. */
+  interval: number;
+  /** Tooth-mesh frequency of the gear in use, in Hz. */
+  gearMesh: number;
+  /** Tooth-mesh frequency of the final drive, in Hz. */
+  finalMesh: number;
+  /** Turns per second of the output shaft. */
+  shaftRate: number;
+  /** Transmitted torque, 0..1 of engine peak. Negative on the overrun. */
+  driveLoad: number;
+  /** 0 is helical, 1 straight-cut. */
+  straightCut: number;
+  /** Loose gears rattling, 0..1. */
+  rattle: number;
+  /** Road speed in m/s. */
+  speed: number;
+  /** Per wheel: how hard it squeals, 0..1. */
+  squeal: readonly number[];
+  /** Per wheel: load relative to rest. */
+  load: readonly number[];
+  /** Share of wheels on the ground, 0..1. */
+  contact: number;
+  /** Average looseness of the ground, 0..1. */
+  looseness: number;
+}
+
+export interface SoundLevels {
+  readonly engine: number;
+  readonly whine: number;
+  readonly shift: number;
+  readonly rattle: number;
+  readonly squeal: number;
+  readonly squealPitch: number;
+  readonly roll: number;
+  readonly wind: number;
+  readonly impact: number;
+}
+
+export type SoundMessage =
+  | { readonly type: 'state'; readonly state: SoundState }
+  | { readonly type: 'levels'; readonly levels: SoundLevels }
+  | { readonly type: 'engine'; readonly wasm: ArrayBuffer; readonly snapshot: ArrayBuffer }
+  | { readonly type: 'shift'; readonly strength: number }
+  | { readonly type: 'impact'; readonly strength: number }
+  | { readonly type: 'stop' };
