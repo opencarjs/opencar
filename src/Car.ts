@@ -1,5 +1,6 @@
 import { type AudioListener, Group, Matrix4, type Quaternion, Vector3 } from 'three';
 
+import { eitherSignal, throwIfAborted } from './abort.js';
 import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
 import { type CarInput, CarSimulation, type Pose } from './physics/CarSimulation.js';
@@ -139,14 +140,14 @@ export class Car extends Group {
    * disposed while loading.
    */
   enableAudio(listener: AudioListener, options?: CarAudioOptions): Promise<CarAudio> {
-    const signal = options?.signal ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
-    this.audioRequest ??= CarAudio.create(this.simulation, listener, { ...options, signal }).then(
+    this.audioRequest ??= CarAudio.create(this.simulation, listener, {
+      ...options,
+      signal: eitherSignal(this.lifetime.signal, options?.signal),
+    }).then(
       (audio) => {
         // Disposed in the moment between building and arriving here.
-        if (this.lifetime.signal.aborted) {
-          audio.dispose();
-          this.lifetime.signal.throwIfAborted();
-        }
+        if (this.lifetime.signal.aborted) audio.dispose();
+        throwIfAborted(this.lifetime.signal);
         this.add((this.audio = audio));
         return audio;
       },

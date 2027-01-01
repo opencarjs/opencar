@@ -1,5 +1,6 @@
 import { type AudioListener, Group, PositionalAudio } from 'three';
 
+import { throwIfAborted } from '../abort.js';
 import type { CarConfig } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp, clamp01, smoothstep } from '../physics/math.js';
@@ -55,12 +56,12 @@ export class CarAudio extends Group {
   ): Promise<CarAudio> {
     // Loaded on demand: games that never turn sound on never download the engine.
     const { workletSource, wasmBase64 } = await import('./worklet.generated.js');
-    options.signal?.throwIfAborted();
+    throwIfAborted(options.signal);
     await loadWorklet(listener.context, workletSource, options.workletUrl);
     const wasm = Uint8Array.from(atob(wasmBase64), (c) => c.charCodeAt(0)).buffer;
     const module = await WebAssembly.compile(wasm);
     // The constructor builds the engine, which is the slow part, so this is the last chance to skip it.
-    options.signal?.throwIfAborted();
+    throwIfAborted(options.signal);
     return new CarAudio(simulation, listener, wasm, module, options.seed ?? 0);
   }
 

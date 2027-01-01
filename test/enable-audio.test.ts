@@ -92,3 +92,27 @@ it('gives up when the caller aborts, and can be asked again', async () => {
   );
   expect(await car.enableAudio(listener())).toBe(car.audio!);
 });
+
+it('works, and can be cancelled, in browsers without the newer AbortSignal methods', async () => {
+  const any = Object.getOwnPropertyDescriptor(AbortSignal, 'any')!,
+    prototype = AbortSignal.prototype as Partial<AbortSignal>,
+    throwing = Object.getOwnPropertyDescriptor(prototype, 'throwIfAborted')!;
+  delete (AbortSignal as Partial<typeof AbortSignal>).any;
+  delete prototype.throwIfAborted;
+  try {
+    const controller = new AbortController();
+    const car = new Car();
+    expect(await car.enableAudio(listener(), { signal: controller.signal })).toBe(car.audio!);
+    const other = new Car(),
+      sound = other.enableAudio(listener(), { signal: controller.signal });
+    controller.abort();
+    const error: unknown = await sound.then(
+      () => null,
+      (reason: unknown) => reason,
+    );
+    expect(error).toMatchObject({ name: 'AbortError' });
+  } finally {
+    Object.defineProperty(AbortSignal, 'any', any);
+    Object.defineProperty(prototype, 'throwIfAborted', throwing);
+  }
+});
