@@ -7,6 +7,7 @@ import type { CarPart, PartCommand, PartStates } from './parts/part.js';
 import type { Air } from './physics/Air.js';
 import {
   type CarFluids,
+  type CarFuel,
   type CarInput,
   CarSimulation,
   type CarTemperatures,
@@ -270,7 +271,7 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     return this.simulation.fluids;
   }
 
-  /** Makes a fluid leak: `coolant`, `engineOil`, `transmissionFluid` or `brakeFluid`. */
+  /** Makes a fluid leak: `coolant`, `engineOil`, `transmissionFluid`, `brakeFluid` or `fuel`. */
   leak(fluid: Fluid): void {
     this.simulation.leak(fluid);
   }
@@ -288,6 +289,16 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
   /** Breaks a gear for good, so that it gives no drive. `-1` is reverse. An automatic gearbox skips broken gears. */
   breakGear(gear: number): void {
     this.simulation.breakGear(gear);
+  }
+
+  /** Litres in the tank, and what the engine burns. */
+  get fuel(): CarFuel {
+    return this.simulation.fuel;
+  }
+
+  /** Fills the tank to this many litres, or drains it. For a full one, `refill('fuel')` also seals leaks. */
+  setFuel(litres: number): void {
+    this.simulation.setFuel(litres);
   }
 
   /** Wears the clutch by a share of its life. 1, the default, burns it through. */

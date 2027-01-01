@@ -4,6 +4,7 @@ import {
   clutchMachine,
   differentialNames,
   engineMachine,
+  fuelMachine,
   initialCarState,
   lightMachines,
   type LightSwitch,
@@ -47,6 +48,8 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       };
     case 'gearBreak':
       return { brokenGears: [...new Set([...state.brokenGears, event.gear])].sort((a, b) => a - b) };
+    case 'fuelLevel':
+      return { fuelLevel: fuelMachine.next(state.fuelLevel, event.to) };
     case 'clutchDamage':
       return {
         clutchCondition: clutchMachine.next(state.clutchCondition, event.condition === 'burnt' ? 'burn' : 'wear'),

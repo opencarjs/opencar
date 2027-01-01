@@ -52,7 +52,15 @@ export type ClutchCondition = StateOf<typeof clutchMachine>;
 export const differentialNames = ['front', 'center', 'rear'] as const;
 export type Differential = (typeof differentialNames)[number];
 
-export const fluidNames = ['coolant', 'engineOil', 'transmissionFluid', 'brakeFluid'] as const;
+export const fluidNames = ['coolant', 'engineOil', 'transmissionFluid', 'brakeFluid', 'fuel'] as const;
+
+export const fuelMachine = createMachine('ok', {
+  ok: { low: 'low', empty: 'empty' },
+  low: { ok: 'ok', empty: 'empty' },
+  empty: { ok: 'ok', low: 'low' },
+});
+export type FuelLevel = StateOf<typeof fuelMachine>;
+
 /** Something that can leak out of the car. */
 export type Fluid = (typeof fluidNames)[number];
 /** A `damaged` engine has lost some of its torque. A `seized` one does not turn until it is repaired. */
@@ -104,6 +112,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly engineCondition: EngineCondition;
   /** What is leaking. For how much is left, read `car.fluids`. */
   readonly leaks: Readonly<Record<Fluid, boolean>>;
+  /** `low` from `fuel.reserve` down. For litres, read `car.fuel`. */
+  readonly fuelLevel: FuelLevel;
   /** Gears that are gone, lowest first. `-1` is reverse. */
   readonly brokenGears: readonly number[];
   readonly clutchCondition: ClutchCondition;
@@ -130,7 +140,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
 export const initialCarState = (): CarState => ({
   engine: 'running',
   engineCondition: engineMachine.initial,
-  leaks: { coolant: false, engineOil: false, transmissionFluid: false, brakeFluid: false },
+  leaks: { coolant: false, engineOil: false, transmissionFluid: false, brakeFluid: false, fuel: false },
+  fuelLevel: fuelMachine.initial,
   brokenGears: [],
   clutchCondition: clutchMachine.initial,
   brokenDifferentials: [],

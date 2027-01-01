@@ -16,6 +16,7 @@ export { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 export {
   CarSimulation,
   type CarFluids,
+  type CarFuel,
   type CarInput,
   type CarTemperatures,
   type Headlamp,
@@ -29,6 +30,7 @@ export type {
   ClutchCondition,
   Differential,
   Fluid,
+  FuelLevel,
   LampName,
   Lamps,
   LightSwitch,
