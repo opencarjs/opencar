@@ -24,6 +24,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import { noise3, smoothstep } from '../../src/physics/math.js';
 import { ACCESS, type Circuit, INFIELD, LAND, ROAD, SHOULDER } from './circuit.js';
+import { mirrors } from './Picture.js';
 
 /** The same landscape on every visit. */
 function createRandom(seed: number): () => number {
@@ -58,21 +59,25 @@ function speckle(
     for (const dx of [0, -size]) for (const dy of [0, -size]) c.fillRect(x + dx, y + dy, width, height);
   }
 }
+/** Stones of all greys in dark binder, round and fine enough that no single one catches the eye. */
 const tarmac = (): CanvasTexture =>
-  paint(512, (c, random) => {
-    c.fillStyle = '#3c3e41';
-    c.fillRect(0, 0, 512, 512);
-    speckle(
-      c,
-      random,
-      30_000,
-      () => {
-        const v = 38 + random() * 56;
-        return `rgba(${v},${v},${v + 3},0.4)`;
-      },
-      1.5,
-      1.5,
-    );
+  paint(1024, (c, random) => {
+    c.fillStyle = '#7a7772';
+    c.fillRect(0, 0, 1024, 1024);
+    for (let i = 0; i < 60_000; i++) {
+      const v = 70 + random() ** 1.5 * 120,
+        x = random() * 1024,
+        y = random() * 1024,
+        r = 0.7 + random() * 1.5;
+      c.fillStyle = `rgba(${v},${v * 0.99},${v * 0.97},0.38)`;
+      for (const dx of [0, -1024])
+        for (const dy of [0, -1024]) {
+          if (dx + x < -4 || dy + y < -4) continue;
+          c.beginPath();
+          c.ellipse(x + dx, y + dy, r, r * (0.6 + 0.4 * random()), random() * 3, 0, 7);
+          c.fill();
+        }
+    }
   });
 const grass = (): CanvasTexture =>
   paint(512, (c, random) => {
@@ -140,7 +145,7 @@ function loft(
 
 /** Colour of the grass. `patch` is about -0.7 to 0.7, from dry to lush. */
 const meadow = (color: Color, patch: number): Color =>
-  color.setHSL(0.225 + 0.03 * patch, 0.3 + 0.08 * patch, 0.47 - 0.06 * patch).multiplyScalar(1.35);
+  color.setHSL(0.205 + 0.03 * patch, 0.27 + 0.08 * patch, 0.42 - 0.05 * patch).multiplyScalar(1.2);
 
 interface Bend {
   readonly from: number;
@@ -187,7 +192,8 @@ export function createScenery(circuit: Circuit): Group {
     return mesh;
   };
   const n = circuit.points.length,
-    grassMap = grass();
+    grassMap = grass(),
+    stones = tarmac();
   const standard = (color: string, roughness = 0.9): MeshStandardMaterial =>
     new MeshStandardMaterial({ color, roughness });
 
@@ -227,12 +233,18 @@ export function createScenery(circuit: Circuit): Group {
 
   // The road, its edge lines, and a strip of grass that hides the step down to the land.
   const road = add(
-    loft(circuit, 0, n, () => [4, 2, 0, -2, -4].map((k) => [(k / 4) * ROAD, 0] as const), 6),
-    new MeshStandardMaterial({ map: tarmac(), color: '#b9bcc0', roughness: 0.88 }),
+    loft(circuit, 0, n, () => [4, 2, 0, -2, -4].map((k) => [(k / 4) * ROAD, 0] as const), 3.5),
+    new MeshStandardMaterial({ map: stones, color: '#9b9a98', roughness: 0.96, envMapIntensity: 0.55 }),
     'asphalt',
     { map: 'road' },
   );
   road.name = 'road';
+  // Patches of older and newer tarmac, and darker where everybody drives.
+  mirrors(
+    road.material as Material,
+    'shine * (0.3 + 0.5 * smoothstep(0.5, 0.8, hills(at.xz * 0.13)))',
+    '(0.86 + 0.2 * hills(at.xz * 0.11) + 0.08 * hills(at.xz * 0.9)) * (1.0 - 0.13 * smoothstep(3.6, 1.2, abs(vMapUv.x * 3.5)))',
+  );
   const white = new MeshStandardMaterial({
     color: '#f1f1ec',
     roughness: 0.75,
@@ -263,7 +275,7 @@ export function createScenery(circuit: Circuit): Group {
     new PlaneGeometry(ACCESS.to - ACCESS.from, ACCESS.half * 2)
       .rotateX(-Math.PI / 2)
       .translate((ACCESS.from + ACCESS.to) / 2, -0.012, ACCESS.z),
-    new MeshStandardMaterial({ map: tarmac(), color: '#a9acb0', roughness: 0.9 }),
+    new MeshStandardMaterial({ map: stones, color: '#9b9a98', roughness: 0.96, envMapIntensity: 0.55 }),
     'asphalt',
     { map: 'access' },
   );

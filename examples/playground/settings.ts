@@ -23,6 +23,7 @@ import type { Units } from './hud/Dial.js';
 import type { Hud } from './hud/Hud.js';
 import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
 import { TELEMETRY_PAGES } from './hud/Telemetry.js';
+import type { Picture, Quality } from './Picture.js';
 import type { RivalMode, Rivals } from './Rivals.js';
 
 const PAINTS = {
@@ -98,6 +99,8 @@ export interface Game {
   readonly rig: CameraRig;
   readonly hud: Hud;
   night: boolean;
+  /** Occlusion, reflections, glow and blur, or none of them. */
+  readonly picture: Picture;
   /** What is fitted to the car. Call `refit` after changing it. */
   readonly extras: { wing: boolean; popUps: boolean };
   refit(): void;
@@ -723,6 +726,25 @@ export function createTabs(game: Game): readonly Tab[] {
           () => game.rig.view,
           (i) => (game.rig.view = i),
         ),
+        {
+          kind: 'choice',
+          label: 'Graphics',
+          options: [
+            { value: 'fine', label: 'Fine' },
+            { value: 'plain', label: 'Fast' },
+          ] satisfies readonly { value: Quality; label: string }[],
+          get: () => game.picture.quality,
+          set: (quality) => (game.picture.quality = quality as Quality),
+        },
+        {
+          kind: 'range',
+          label: 'Blur at speed',
+          min: 0,
+          max: 1,
+          get: () => game.picture.blur,
+          set: (blur) => (game.picture.blur = blur),
+          format: fixed(0, ' %', 100),
+        },
         { kind: 'toggle', label: 'Camera shake', get: () => game.rig.shake, set: (on) => (game.rig.shake = on) },
         pick(
           'Telemetry',
