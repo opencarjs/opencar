@@ -99,15 +99,20 @@ scene.add(skids);
 
 let preset: PresetName = 'gt';
 let volume = 1;
-/** By day, the daytime running lights do. */
-const LIGHTS_OFF: CarConfigInput = { visuals: { headlights: false } };
+/** What the demo changes about every car. */
+const DEMO: CarConfigInput = {
+  // By day, the daytime running lights do.
+  visuals: { headlights: false },
+  // Off in the library, but worth seeing here.
+  tireDamage: { flatSpots: true, blowouts: true },
+};
 /** What is fitted to the car, chosen in the menu. */
 const extras = { wing: true, popUps: true };
 const buildParts = (): CarPart[] => [...(extras.wing ? [activeAero()] : []), ...(extras.popUps ? popUpLights() : [])];
 type AnyCar = Car<readonly CarPart[]>;
 const buildCar = (config: CarConfigInput | readonly CarConfigInput[], options: CarOptions = {}): AnyCar =>
   new Car(config, { ...options, world, parts: buildParts() });
-let car = buildCar([presets[preset], LIGHTS_OFF]);
+let car = buildCar([presets[preset], DEMO]);
 scene.add(car);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track);
@@ -148,7 +153,7 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
 }
 function choosePreset(name: PresetName): void {
   preset = name;
-  replaceCar([presets[name], LIGHTS_OFF, { audio: { masterVolume: volume } }], 0);
+  replaceCar([presets[name], DEMO, { audio: { masterVolume: volume } }], 0);
 }
 /** Fits or removes parts. Keeps the tuning and the speed, but the car comes back repaired. */
 function refit(): void {
