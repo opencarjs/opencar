@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'bun:test';
+
+import type { CarConfigInput } from '../src/config/index.js';
+import { type PresetName, presets } from '../src/config/presets.js';
+import { run, simulate } from './helpers.js';
+
+/**
+ * Keeps the presets close to what magazines measured for comparable cars: a 3.0 turbo coupe, a front-drive hot
+ * hatch, a 6.2 V8 and a homologation special. Wide on purpose: these catch accidents, not fine tuning.
+ */
+const sprint = (preset: PresetName): number => {
+  const car = simulate(presets[preset]);
+  run(car, 0.5);
+  car.input.throttle = 1;
+  return run(car, 12, () => car.forwardSpeed >= 100 / 3.6);
+};
+const stop = (config: CarConfigInput): number => {
+  const car = simulate(config, { speed: 100 / 3.6 });
+  run(car, 0.2);
+  const { z } = car.body.position,
+    v = car.forwardSpeed;
+  car.input.brake = 1;
+  run(car, 8, () => car.forwardSpeed < 0.3);
+  // As if it had been exactly 100.
+  return (car.body.position.z - z) * (100 / 3.6 / v) ** 2;
+};
+/** Drives a circle at 80 km/h with more and more lock. Returns grip in g, and how much the car runs wide, in deg/g. */
+const circle = (preset: PresetName): { grip: number; understeer: number } => {
+  const speed = 80 / 3.6,
+    car = simulate({ ...presets[preset], assists: { stabilityControl: false } }, { speed }),
+    { wheelbase } = car.config.chassis;
+  const samples: [g: number, extra: number][] = [];
+  let grip = 0,
+    lock = 0;
+  run(car, 16, () => {
+    lock = Math.min(1, lock + 0.07 / 240);
+    Object.assign(car.input, {
+      steer: lock,
+      throttle: Math.max(0, Math.min(1, (speed - car.forwardSpeed) * 0.8 + 0.15)),
+    });
+    const yaw = Math.abs(car.body.angularVelocity.y),
+      g = (yaw * car.body.velocity.length()) / 9.81;
+    grip = Math.max(grip, g);
+    const turned = (-(car.wheels[0].steerAngle + car.wheels[1].steerAngle) / 2) * (180 / Math.PI),
+      needed = ((wheelbase * yaw) / Math.max(1, car.forwardSpeed)) * (180 / Math.PI);
+    if (g > 0.1 && g < 0.4) samples.push([g, turned - needed]);
+  });
+  const n = samples.length,
+    mx = samples.reduce((s, [g]) => s + g, 0) / n,
+    my = samples.reduce((s, [, e]) => s + e, 0) / n;
+  const slope =
+    samples.reduce((s, [g, e]) => s + (g - mx) * (e - my), 0) / samples.reduce((s, [g]) => s + (g - mx) ** 2, 0);
+  return { grip, understeer: slope };
+};
+
+describe('the presets perform like real cars', () => {
+  it('from 0 to 100 km/h', () => {
+    expect(sprint('gt')).toBeWithin(4.4, 5.8);
+    expect(sprint('hotHatch')).toBeWithin(5, 6.5);
+    expect(sprint('muscle')).toBeWithin(4, 5.5);
+    expect(sprint('rally')).toBeWithin(3.3, 5);
+  });
+
+  it('from 100 km/h to a stop, in a shorter distance with ABS than without', () => {
+    for (const preset of ['gt', 'hotHatch', 'muscle'] as const) {
+      const metres = stop(presets[preset]);
+      expect(metres).toBeWithin(33, 40);
+      expect(metres).toBeLessThan(stop({ ...presets[preset], assists: { abs: false } }) - 3);
+    }
+  });
+
+  it('on a skidpad, and push gently before they let go', () => {
+    for (const preset of Object.keys(presets) as PresetName[]) {
+      const { grip, understeer } = circle(preset);
+      expect(grip).toBeWithin(0.9, 1.1);
+      expect(understeer).toBeWithin(0.8, 4);
+    }
+  });
+});
+
+it('gives enough lock to catch a slide at speed', () => {
+  const car = simulate({}, { speed: 30 });
+  run(car, 0.1);
+  const straight = (() => {
+    car.input.steer = -1;
+    run(car, 0.4);
+    return car.steerAngle;
+  })();
+  const sliding = simulate({}, { speed: 30 });
+  run(sliding, 0.1);
+  // The car moves 25 degrees further to the left than it points.
+  sliding.body.velocity.set(30 * Math.sin(0.44), 0, 30 * Math.cos(0.44));
+  sliding.input.steer = -1;
+  run(sliding, 0.15);
+  expect(sliding.steerAngle).toBeGreaterThan(straight * 1.3);
+});
+
+it('keeps the nose up under braking with sloped links', () => {
+  const dive = (antiPitch: number): number => {
+    const car = simulate({ suspension: { front: { antiPitch }, rear: { antiPitch } } }, { speed: 30 });
+    run(car, 0.3);
+    car.input.brake = 0.6;
+    run(car, 0.8);
+    return car.wheels[0].compression - car.wheels[2].compression;
+  };
+  expect(dive(0.2)).toBeLessThan(dive(0) - 0.004);
+});

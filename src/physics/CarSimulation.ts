@@ -111,6 +111,7 @@ const SAVED = [
   'forwardSpeed',
   'steerAngle',
   'tractionLimit',
+  'tractionSlip',
   'steeringTorque',
   'brakePedal',
   'reversing',
@@ -161,6 +162,8 @@ export class CarSimulation {
   steerAngle = 0;
   /** 1 lets the throttle through, lower is traction control cutting in. */
   tractionLimit = 1;
+  /** Driven slip that traction control saw last. */
+  private tractionSlip = 0;
   /** Sum of front self-aligning torque in N*m, for force feedback. Pulses with flat spots. */
   steeringTorque = 0;
   /** Drag, downforce, lift and draft. */
@@ -704,6 +707,7 @@ export class CarSimulation {
     this.forwardSpeed = pose.speed ?? 0;
     this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
+    this.tractionSlip = 0;
     this.air.reset();
     this.dragThrottle = 0;
     this.reversing = false;
@@ -923,7 +927,12 @@ export class CarSimulation {
 
   private steer(dt: number): void {
     const { steering: s, chassis: c } = this.config;
-    const limit = s.maxAngle * DEG * clamp01(sampleCurve(s.speedLimit, Math.abs(this.forwardSpeed)));
+    let limit = s.maxAngle * DEG * clamp01(sampleCurve(s.speedLimit, Math.abs(this.forwardSpeed)));
+    // In a slide, steering into it may always reach the way the car really goes, and a bit further.
+    if (this.forwardSpeed > 3) {
+      const slide = Math.atan2(this.body.velocity.dot(this.left), this.forwardSpeed);
+      if (slide * this.input.steer < 0) limit = clamp(Math.abs(slide) + 0.12, limit, s.maxAngle * DEG);
+    }
     const target = -clamp(this.input.steer, -1, 1) * limit,
       rate = s.rate * DEG * dt;
     this.steerAngle += clamp(target - this.steerAngle, -rate, rate);
@@ -975,9 +984,12 @@ export class CarSimulation {
         (Math.abs(w.spin) * w.rollingRadius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio),
       );
     }
-    // Integrate towards peak slip, cutting faster than it gives back.
-    const error = this.config.assists.tractionControl ? 0.9 - slip : 1;
-    this.tractionLimit = clamp(this.tractionLimit + dt * clamp(error * (error < 0 ? 2 : 4), -3, 4), 0.4, 1);
+    slip = Math.min(slip, 4);
+    // Steers towards peak slip, and holds against slip that is building up before it gets there.
+    const error = this.config.assists.tractionControl ? 0.9 - slip : 1,
+      rise = this.config.assists.tractionControl && slip > 0.3 ? slip - this.tractionSlip : 0;
+    this.tractionSlip = slip;
+    this.tractionLimit = clamp(this.tractionLimit + dt * clamp(error * 4, -3, 4) - 0.4 * rise, 0.2, 1);
   }
 
   private brake(pedal: number, dt: number): void {
@@ -1192,7 +1204,9 @@ export class CarSimulation {
     const strut = w.strut(this.wheels[w.index ^ 1]!, w.hubSpeed - c.mountSpeed);
     const halfTrack = Math.abs(w.restPosition.x);
     const jacking = (-w.tire.forceY * w.side * w.suspension.rollCenterHeight) / halfTrack;
-    w.suspensionForce = strut + jacking;
+    // Links that slope in side view turn braking and drive into a vertical force, which holds the nose up.
+    const pitching = (w.axle === 'front' ? -1 : 1) * w.tire.forceX * w.suspension.antiPitch;
+    w.suspensionForce = strut + jacking + pitching;
     w.hubSpeed += ((w.load * c.tilt - w.suspensionForce) / tire.mass - this.config.simulation.gravity * this.up.y) * h;
     w.compression = clamp(w.compression + (w.hubSpeed - c.mountSpeed) * h, -1, 1);
     c.lift += w.suspensionForce;
@@ -1236,7 +1250,9 @@ export class CarSimulation {
       // A flat spot jolts its wheel, which tugs at the steering from its side.
       if (w.axle === 'front' && w.grounded)
         this.steeringTorque +=
-          w.tire.aligningTorque + w.side * w.tire.flatSpots.beat(w.rotation) * w.tireStiffness * SCRUB_RADIUS;
+          w.tire.aligningTorque +
+          w.side * w.tire.flatSpots.beat(w.rotation) * w.tireStiffness * SCRUB_RADIUS -
+          w.tire.forceY * this.config.steering.casterTrail;
     }
   }
 

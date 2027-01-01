@@ -30,6 +30,7 @@ const suspension = (d: {
   camber: number;
   toe: number;
   rollCenter: number;
+  antiPitch: number;
 }) =>
   object({
     /** Wheel rate. Ride height is held constant when you change it. */
@@ -60,9 +61,11 @@ const suspension = (d: {
     toe: degrees(d.toe, 10),
     /** Height at which lateral force enters the body. Higher means less roll, more jacking. */
     rollCenterHeight: num(d.rollCenter, { min: -0.3, max: 0.6, unit: 'm' }),
+    /** Slope of the links in side view. More means less dive under braking and less squat under power. */
+    antiPitch: num(d.antiPitch, { min: -0.5, max: 0.5 }),
   });
 
-const tire = (d: { width: number; radius: number; grip: number }) =>
+const tire = (d: { width: number; radius: number; grip: number; peak: number }) =>
   object({
     /** Unloaded outer radius. */
     radius: num(d.radius, { min: 0.1, max: 2, unit: 'm' }),
@@ -79,17 +82,17 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
     /** Slip ratio at which longitudinal grip peaks. Lower is snappier. */
     peakSlipRatio: num(0.095, { min: 0.01, max: 1 }),
     /** Slip angle at which lateral grip peaks. Lower is snappier. */
-    peakSlipAngle: num(7.5, { min: 0.5, max: 45, unit: 'deg' }),
+    peakSlipAngle: num(d.peak, { min: 0.5, max: 45, unit: 'deg' }),
     /** Grip left when fully sliding, as a fraction of peak. Lower makes breakaway sharper. */
     slidingGrip: num(0.82, { min: 0.05, max: 0.999 }),
     /** Pacejka curvature factor E. Lower gives a flatter top. */
-    curvature: num(0, { min: -10, max: 0.99 }),
+    curvature: num(-1, { min: -10, max: 0.99 }),
     /** Additional friction lost per m/s of sliding speed. */
     slidingSpeedFalloff: num(0.006, { min: 0, max: 0.2, unit: '1/(m/s)' }),
     /** Load at which the grip coefficients apply. */
     nominalLoad: positive(3600, 'N'),
     /** Friction lost when load doubles from nominal. */
-    loadSensitivity: unit(0.1),
+    loadSensitivity: unit(0.15),
     /** Distance rolled before longitudinal force builds. */
     longitudinalRelaxation: num(0.25, { min: 0.05, max: 3, unit: 'm' }),
     /** Distance rolled before lateral force builds. */
@@ -290,7 +293,7 @@ export const carSchema = object({
       /** Torque added at full boost, as a fraction of the torque curve. */
       torqueGain: num(0.55, { min: 0, max: 5 }),
       /** Time constant for building boost. */
-      spoolTime: num(0.55, { min: 0.01, max: 10, unit: 's' }),
+      spoolTime: num(0.35, { min: 0.01, max: 10, unit: 's' }),
       /** Rpm at which full boost becomes available. */
       fullBoostRpm: num(3200, { min: 100, max: 30_000, unit: 'rpm' }),
     }),
@@ -365,9 +368,9 @@ export const carSchema = object({
     finalDrive: num(3.73, { min: 0.1, max: 50 }),
     efficiency: num(0.92, { min: 0.1, max: 1 }),
     /** Time with no drive while changing gear. */
-    shiftTime: num(0.16, { min: 0, max: 3, unit: 's' }),
+    shiftTime: num(0.1, { min: 0, max: 3, unit: 's' }),
     /** Time to feed the clutch back in afterwards. */
-    clutchEngageTime: num(0.12, { min: 0, max: 3, unit: 's' }),
+    clutchEngageTime: num(0.08, { min: 0, max: 3, unit: 's' }),
     clutchTorque: positive(620, 'N*m'),
     /** Heat and wear of the clutch. Both come from slipping. */
     clutch: object({
@@ -398,7 +401,7 @@ export const carSchema = object({
     /** Operates the clutch for launches, stops and shifts. */
     autoClutch: bool(true),
     /** Revs at which the automatic clutch is fully engaged from standstill. */
-    launchRpm: num(3200, { min: 200, max: 30_000, unit: 'rpm' }),
+    launchRpm: num(3800, { min: 200, max: 30_000, unit: 'rpm' }),
     /** Blips the throttle on downshifts. */
     revMatch: bool(true),
     /** Automatic upshift point at light throttle. */
@@ -447,6 +450,11 @@ export const carSchema = object({
 
   steering: object({
     maxAngle: num(35, { min: 1, max: 80, unit: 'deg' }),
+    /**
+     * How far the contact patch trails behind the steering axis. Keeps weight in `steeringTorque` once the front
+     * tires let go. Only matters for force feedback.
+     */
+    casterTrail: num(0.02, { min: -0.2, max: 0.5, unit: 'm' }),
     /** How fast the road wheels turn. */
     rate: positive(150, 'deg/s'),
     /** 1 is perfect Ackermann geometry, 0 is parallel steer. */
@@ -470,6 +478,7 @@ export const carSchema = object({
       camber: -1.4,
       toe: 0.05,
       rollCenter: 0.06,
+      antiPitch: 0.08,
     }),
     rear: suspension({
       spring: 38_000,
@@ -479,12 +488,13 @@ export const carSchema = object({
       camber: -1.6,
       toe: 0.15,
       rollCenter: 0.1,
+      antiPitch: 0.1,
     }),
   }),
 
   tires: object({
-    front: tire({ width: 0.235, radius: 0.33, grip: 1.12 }),
-    rear: tire({ width: 0.265, radius: 0.335, grip: 1.16 }),
+    front: tire({ width: 0.235, radius: 0.33, grip: 1.12, peak: 8.5 }),
+    rear: tire({ width: 0.265, radius: 0.335, grip: 1.16, peak: 7.5 }),
   }),
 
   brakes: object({

@@ -61,7 +61,7 @@ it.each([
 });
 
 it('leaves skid marks where a tire slides, not where it rolls', () => {
-  const car = new Car({}, { world: new FlatWorld(0, 'ice') });
+  const car = new Car({ assists: { tractionControl: false } }, { world: new FlatWorld(0, 'ice') });
   const after = (frames: number): number[] => {
     for (let i = 0; i < frames; i++) car.update(1 / 60);
     return skidAmounts(car);

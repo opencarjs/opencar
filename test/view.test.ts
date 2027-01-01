@@ -45,7 +45,7 @@ describe('Spokes', () => {
     return { front: range(0), rear: range(2) };
   };
   const onIce = (kmh: number): Car => {
-    const car = new Car({}, { world: new FlatWorld(0, 'ice') });
+    const car = new Car({ assists: { tractionControl: false } }, { world: new FlatWorld(0, 'ice') });
     car.simulation.body.velocity.z = kmh / 3.6;
     for (const w of car.simulation.wheels) w.spin = kmh / 3.6 / w.tireConfig.radius;
     return car;
