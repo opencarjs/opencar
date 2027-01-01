@@ -1,6 +1,6 @@
 {
   "name": "opencarjs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A drop-in, fully configurable car for three.js with tire, suspension, drivetrain and soft-body physics, and simulated engine and gearbox sound.",
   "license": "MIT",
   "type": "module",
