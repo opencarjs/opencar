@@ -35,15 +35,15 @@ camera.add(listener);
 button.onclick = () => car.enableAudio(listener);
 ```
 
-The default car drives on an endless plane. To use your own scene, give it a world:
+The car faces +Z, with +Y up and +X to its left. The default car drives on an endless plane that you cannot see, so add a ground and a light of your own. To drive on your own scene, give it a world:
 
 ```ts
 import { Car, MeshWorld } from 'opencarjs';
 
-const car = new Car({}, { world: new MeshWorld(levelGroup) });
+const car = new Car({}, { world: new MeshWorld(levelGroup), position: new THREE.Vector3(0, 0, 10) });
 ```
 
-`MeshWorld` reads any static meshes, and leaves cars in the same scene out. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` if you move something.
+`MeshWorld` reads any static meshes, and leaves cars in the same scene out. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` when you move or add something, for example once a model has loaded.
 
 ### Examples
 
@@ -60,7 +60,7 @@ To move the car, call `car.reset({ position, quaternion })`. Setting `car.positi
 
 ## Configure it
 
-Pass only what you want to change. Keys, ranges and units show up in your editor.
+Pass only what you want to change. Your editor completes the keys. Values out of range throw an error that names the option, its limits and its unit.
 
 ```ts
 import { Car, presets } from 'opencarjs';
@@ -83,6 +83,7 @@ const car = new Car([
     tires: { rear: { lateralGrip: 1.05, peakSlipAngle: 9, slidingGrip: 0.9 } },
     softBody: { crushStrength: 120_000 },
     audio: { engine: { model: 'lexus-lfa' } },
+    visuals: { paint: '#1f6fd6' },
   },
 ]);
 
@@ -301,7 +302,7 @@ loose.update(deltaSeconds);
 
 Hard hits take off bumpers and mirrors. Side and rear windows break out, and the windscreen cracks first. Windows also give way when the body bends around them. `bodyDamage.toughness` says how much it takes.
 
-`LooseParts` lets the pieces fly off and come to rest on the ground. Leave it out, and they just disappear. To break something yourself, call `car.breakBodyPart('frontBumper')`, or `car.breakBodyPart('windscreen', 'crack')`. The event `bodyPart` and `car.state.body` tell what is `intact`, `cracked` or `gone`. `car.repair()` puts everything back.
+`LooseParts` lets the pieces fly off and come to rest on the ground. Leave it out, and they just disappear. To break something yourself, call `car.breakBodyPart('frontBumper')`, or `car.breakBodyPart('windscreen', 'crack')`. The event `bodyPart` and `car.state.getState().body` tell what is `intact`, `cracked` or `gone`. `car.repair()` puts everything back.
 
 For your own model, name its pieces in `model.bodyParts`, such as `{ frontBumper: bumper, leftWindow: [front, rear] }`. They may be anywhere inside `body`.
 
@@ -435,10 +436,12 @@ const group = new CarGroup([player, rival], { draft: true });
 // In your loop:
 group.update(deltaSeconds);
 
-player.on('collision', ({ object, speed }) => {
-  if (object === rival) console.log(`Hit at ${speed} m/s`);
+player.on('collision', ({ object, speed, first }) => {
+  if (first && object === rival) console.log(`Hit at ${speed} m/s`);
 });
 ```
+
+The event comes in every physics step for as long as they touch. `first` marks the start of each contact.
 
 Both cars crumple, and the heavier one pushes the lighter one along. `draft: true` works out who drives in whose draft; leave it off to send it yourself. Add and remove cars at any time, and take a car out before you dispose it. For traffic, set `lights.beams.enabled: false`, which saves three lights per car.
 
@@ -453,7 +456,7 @@ localStorage.setItem('car', JSON.stringify(save));
 car.load(JSON.parse(localStorage.getItem('car')!));
 ```
 
-A save holds everything about the car: where it is and how fast, dents, wear, heat, fluids, switches and broken parts. With the same config, world and pedals, a loaded car drives on exactly as it would have. It takes about 7 KB as JSON, or 60 KB once the body is bent.
+A save holds everything about the car: where it is and how fast, dents, wear, heat, fluids, switches and broken parts. With the same config, world and pedals, a loaded car drives on exactly as it would have. It takes about 7 KB as JSON, or about 80 KB once the body is bent.
 
 It does not hold the config. Keep `car.config` along with it if players can tune their car. `load` throws and changes nothing if a save does not fit. Saves may stop working with a new minor version of this library until 1.0.
 
@@ -472,7 +475,7 @@ else {
 }
 ```
 
-It needs about 3 MB per car for 20 seconds. Parts with a memory of their own can take part with `save` and `load`, next to `step`.
+For a group, give it all the cars, record after `group.update()`, and call `render` on each car after `back`. It needs about 3 MB per car for 20 seconds. Parts with a memory of their own can take part with `save` and `load`, next to `step`.
 
 ## Your own physics world
 
@@ -480,6 +483,9 @@ Anything that can cast a ray can carry the car:
 
 ```ts
 import type { VehicleWorld } from 'opencarjs';
+
+// Rapier finds nothing before its first step, and the car would fall.
+rapierWorld.step();
 
 const world: VehicleWorld = {
   raycast(origin, direction, maxDistance, hit) {
@@ -520,7 +526,7 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 | `car.damageEngine(amount)`, `breakGear(gear)`, `wearClutch(amount)`, `breakDifferential(name)` | Until `car.repair()`                                                                                                                                                                                                                                                                                                                           |
 | `car.wearTires(wear, ...wheels)`                                                               | Used tires, 0 (new) to 1 (worn through)                                                                                                                                                                                                                                                                                                        |
 | `car.blowTire(wheel)`                                                                          | 0 to 3, front left first                                                                                                                                                                                                                                                                                                                       |
-| `car.shiftUp()`, `shiftDown()`                                                                 | Manual gears                                                                                                                                                                                                                                                                                                                                   |
+| `car.shiftUp()`, `shiftDown()`                                                                 | Only with `transmission.mode: 'manual'`. The car then starts in neutral                                                                                                                                                                                                                                                                        |
 | `car.reset({ position, quaternion, speed })`                                                   | Move, repair, and optionally start rolling                                                                                                                                                                                                                                                                                                     |
 | `car.save()`, `load(save)`                                                                     | Everything about the car as plain data                                                                                                                                                                                                                                                                                                         |
 | `car.repair()`, `configure()`, `dispose()`                                                     |                                                                                                                                                                                                                                                                                                                                                |
@@ -528,6 +534,15 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 
 `CarSimulation` is the physics alone. It needs no DOM, so it runs in Node or a worker. Given the same inputs and steps, it gives the same result on the same machine.
+
+```ts
+import { CarSimulation, FlatWorld, resolveCarConfig } from 'opencarjs';
+
+const simulation = new CarSimulation(resolveCarConfig({ chassis: { mass: 1200 } }), new FlatWorld());
+simulation.input.throttle = 1;
+for (let i = 0; i < 240; i++) simulation.step(1 / 240);
+console.log(simulation.forwardSpeed); // after one second
+```
 
 ## Limits
 
