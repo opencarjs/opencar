@@ -47,8 +47,10 @@ describe('the circuit', () => {
   it('lies on its land, and the infield can be reached', () => {
     for (let i = 0; i < circuit.points.length; i += 7)
       for (const across of [0, ROAD, SHOULDER - 4, -ROAD, 4 - SHOULDER]) {
+        // Past the centre of a tight bend, another part of the road is nearer.
+        if (circuit.points[i]!.curvature * across > 0.7) continue;
         const p = circuit.place(i, across);
-        expect(circuit.ground(p.x, p.z)).toBeWithin(p.y - 0.75, p.y + 0.02);
+        expect(circuit.ground(p.x, p.z)).toBeWithin(p.y - 0.2, p.y - 0.02);
       }
     expect(circuit.ground(0, 30)).toBeCloseTo(-0.1, 6);
     for (let x = ACCESS.from + 2; x < INFIELD.x0; x += 4) expect(circuit.ground(x, ACCESS.z)).toBeWithin(-0.2, 0.01);
