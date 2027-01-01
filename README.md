@@ -4,7 +4,7 @@
 
 A complete car for three.js: tire, suspension, drivetrain and soft-body physics, a model, and simulated engine and gearbox sound. No assets to download, no physics engine to set up, and every property is typed config. On npm it is called `opencarjs`.
 
-> **v0.2.** It works and is tested, but the API may still change between minor versions.
+> **v0.3.** It works and is tested, but the API may still change between minor versions.
 
 **[Drive it in your browser](https://opencarjs.vercel.app)**, with a keyboard, an Xbox controller or a phone. You can drop a `.glb` track of your own on the page and drive on that.
 
