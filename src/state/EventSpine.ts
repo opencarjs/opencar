@@ -1,6 +1,8 @@
 import {
   type CarCommand,
   type CarState,
+  clutchMachine,
+  differentialNames,
   engineMachine,
   initialCarState,
   lightMachines,
@@ -45,6 +47,16 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       };
     case 'gearBreak':
       return { brokenGears: [...new Set([...state.brokenGears, event.gear])].sort((a, b) => a - b) };
+    case 'clutchDamage':
+      return {
+        clutchCondition: clutchMachine.next(state.clutchCondition, event.condition === 'burnt' ? 'burn' : 'wear'),
+      };
+    case 'differentialBreak':
+      return {
+        brokenDifferentials: differentialNames.filter(
+          (d) => d === event.differential || state.brokenDifferentials.includes(d),
+        ),
+      };
     case 'lights':
       return { lights: { ...state.lights, [event.switch]: event.to } };
     case 'bald':
@@ -67,6 +79,10 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
         }),
         ...(Object.values(state.leaks).includes(true) && { leaks: initialCarState().leaks }),
         ...(state.brokenGears.length > 0 && { brokenGears: [] }),
+        ...(state.clutchCondition !== 'healthy' && {
+          clutchCondition: clutchMachine.next(state.clutchCondition, 'repair'),
+        }),
+        ...(state.brokenDifferentials.length > 0 && { brokenDifferentials: [] }),
         ...(state.baldTires.length > 0 && { baldTires: [] }),
       };
     case 'part':

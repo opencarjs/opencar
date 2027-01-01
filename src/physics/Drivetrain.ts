@@ -1,5 +1,6 @@
 import type { CarConfig, DifferentialConfig } from '../config/index.js';
-import type { EngineDamageCause, GearBreakCause } from '../state/events.js';
+import { type Differential, differentialNames } from '../state/carState.js';
+import type { ClutchDamageCause, DifferentialBreakCause, EngineDamageCause, GearBreakCause } from '../state/events.js';
 import type { EventSpine } from '../state/EventSpine.js';
 import type { Fluids } from './Fluids.js';
 import { clamp, clamp01, ease, lerp, RPM, sampleCurve, smoothstep } from './math.js';
@@ -8,6 +9,12 @@ import type { Wheel } from './Wheel.js';
 
 /** Health below which the engine counts as damaged. */
 const DAMAGED = 0.7;
+/** Wear from which the clutch counts as worn. */
+const WORN = 0.6;
+/** Share of its torque that a burnt clutch still passes on. */
+const BURNT = 0.02;
+/** Share of the torque through any differential that rubs its gears when the wheels turn at different speeds. */
+const SCUFF = 0.06;
 /** Friction of a seized engine in N*m. */
 const SEIZED_FRICTION = 600;
 
@@ -44,15 +51,25 @@ export class Drivetrain {
   health = 1;
   /** Harm done to each gear, from 0 to 1, where it breaks. */
   private readonly gearHarm = new Map<number, number>();
+  /** 0 is a new clutch. At 1 it burns through. */
+  clutchWear = 0;
+  /** Harm done to each differential, from 0 to 1, where it breaks. */
+  private readonly differentialHarm: Record<Differential, number> = { front: 0, center: 0, rear: 0 };
   /** Heat made since the last update, in J. */
   private engineEnergy = 0;
   private gearEnergy = 0;
+  private clutchEnergy = 0;
+  /** What the clutch lost in the last step, in J. */
+  private slipped = 0;
+  private readonly differentialEnergy: Record<Differential, number> = { front: 0, center: 0, rear: 0 };
   private shift: Shift | null = null;
   private sinceShift = 10;
   private shiftThrottle = 0;
   private limiterTime = 0;
   private starter = 0;
-  /** Share of axle torque reaching each wheel. Sums to 1. */
+  /** False once broken differentials leave no way to any wheel. */
+  private connected = true;
+  /** Share of axle torque reaching each wheel. Sums to 1, or to 0 once nothing connects them any more. */
   private readonly share = [0, 0, 0, 0];
 
   constructor(
@@ -102,23 +119,60 @@ export class Drivetrain {
     if (!this.isBroken(gear)) this.events.emit('gearBreak', { gear, cause });
   }
 
-  /** Mends engine and gears. What the state says about them is up to the event that goes with it. */
+  /** Wears the clutch by a share of its life. */
+  wearClutch(amount: number, cause: ClutchDamageCause): void {
+    const { clutchCondition } = this.events.state;
+    if (clutchCondition === 'burnt' || amount <= 0) return;
+    this.clutchWear = Math.min(1, this.clutchWear + amount);
+    if (this.clutchWear === 1) this.events.emit('clutchDamage', { condition: 'burnt', cause });
+    else if (this.clutchWear > WORN && clutchCondition === 'healthy')
+      this.events.emit('clutchDamage', { condition: 'worn', cause });
+  }
+
+  breakDifferential(differential: Differential, cause: DifferentialBreakCause): void {
+    if (!this.fitted(differential)) throw new Error(`This car has no ${differential} differential to break`);
+    if (!this.events.state.brokenDifferentials.includes(differential))
+      this.events.emit('differentialBreak', { differential, cause });
+  }
+
+  private fitted(differential: Differential): boolean {
+    const { layout } = this.config.drivetrain;
+    return layout === 'awd' || differential === (layout === 'fwd' ? 'front' : 'rear');
+  }
+
+  /** Mends everything from the engine to the differentials. What the state says about them is up to the event that goes with it. */
   repair(): void {
     this.health = 1;
     this.gearHarm.clear();
+    this.clutchWear = 0;
+    Object.assign(this.differentialHarm, { front: 0, center: 0, rear: 0 });
     this.heat.cool();
   }
 
   configure(config: CarConfig): void {
     this.config = config;
     this.heat.configure(config);
-    const { layout, frontTorqueSplit } = config.drivetrain;
-    const front = layout === 'fwd' ? 1 : layout === 'rwd' ? 0 : frontTorqueSplit;
-    this.share[0] = this.share[1] = front / 2;
-    this.share[2] = this.share[3] = (1 - front) / 2;
+    this.shareTorque();
     const top = config.transmission.gears.length;
     if (this.gear > top) this.gear = top;
     if (this.shift && this.shift.to > top) this.shift = null;
+  }
+
+  /** Works out where torque goes. A broken differential leaves it to the other axle, if there is one. */
+  private shareTorque(): void {
+    const { layout, frontTorqueSplit } = this.config.drivetrain,
+      { brokenDifferentials: broken } = this.events.state;
+    let front = layout === 'fwd' ? 1 : layout === 'rwd' ? 0 : frontTorqueSplit,
+      rear = 1 - front;
+    if (broken.length > 0) {
+      // Without the one in the middle, the gearbox only reaches the rear.
+      if (broken.includes('center')) [front, rear] = [0, 1];
+      if (broken.includes('front')) [front, rear] = [0, rear && 1];
+      if (broken.includes('rear')) [front, rear] = [front && 1, 0];
+    }
+    this.share[0] = this.share[1] = front / 2;
+    this.share[2] = this.share[3] = rear / 2;
+    this.connected = front + rear > 0;
   }
 
   /** Stops and lets the engine idle, unless it has seized. Harm and heat stay. */
@@ -140,11 +194,14 @@ export class Drivetrain {
       this.clutchEngagement =
       this.engineEnergy =
       this.gearEnergy =
+      this.clutchEnergy =
         0;
+    Object.assign(this.differentialEnergy, { front: 0, center: 0, rear: 0 });
   }
 
   /** Picks a gear for the speed the wheels already have, and brings the revs up to it. */
   matchSpeed(wheels: readonly Wheel[]): void {
+    this.shareTorque();
     const { engine: e, transmission: t } = this.config;
     const enough = ((t.upshiftRpmLight + t.upshiftRpmFull) / 2) * RPM;
     if (wheels.reduce((sum, w) => sum + w.spin, 0) < 0) this.gear = -1;
@@ -159,9 +216,9 @@ export class Drivetrain {
     return this.share[wheel.index]! > 0;
   }
 
-  /** Overall ratio from crank to wheels. Negative in reverse, 0 in neutral or if the gear is broken. */
+  /** Overall ratio from crank to wheels. Negative in reverse, 0 in neutral or if something between them is broken. */
   ratio(gear = this.gear): number {
-    return this.isBroken(gear) ? 0 : this.nominalRatio(gear);
+    return this.isBroken(gear) || !this.connected ? 0 : this.nominalRatio(gear);
   }
 
   private nominalRatio(gear = this.gear): number {
@@ -218,6 +275,7 @@ export class Drivetrain {
 
   /** Runs once per physics step: shifting, boost and the throttle body. */
   update(pedal: number, clutchPedal: number, tractionLimit: number, dt: number): void {
+    this.shareTorque();
     const { engine: e, transmission: t } = this.config;
     this.sinceShift += dt;
     this.starter = Math.max(0, this.starter - dt);
@@ -294,9 +352,12 @@ export class Drivetrain {
     if (ratio !== 0 && this.clutchEngagement > 0) {
       let give = 1 / e.inertia;
       for (const w of wheels) give += (ratio * this.share[w.index]!) ** 2 / w.tireConfig.inertia;
-      const capacity = t.clutchTorque * this.clutchEngagement;
+      const capacity = t.clutchTorque * this.clutchEngagement * this.clutchCondition();
       const torque = clamp((this.engineSpeed - shaft) / (give * dt), -capacity, capacity);
       this.clutchTorque = torque;
+      // Halfway through the step, or a clutch that locks up would seem to slip.
+      const slip = this.engineSpeed - shaft - (torque * give * dt) / 2;
+      this.clutchEnergy += Math.abs(torque * slip) * dt;
       this.engineSpeed = Math.max(0, this.engineSpeed - (torque * dt) / e.inertia);
       const efficiency = torque > 0 ? t.efficiency * this.heat.efficiency : 1;
       axleTorque = torque * ratio * efficiency;
@@ -305,9 +366,11 @@ export class Drivetrain {
     }
     const coasting = this.clutchTorque < 0;
     const [fl, fr, rl, rr] = wheels as readonly [Wheel, Wheel, Wheel, Wheel];
-    if (d.layout !== 'rwd') this.lock(d.frontDifferential, [fl], [fr], axleTorque * 2 * this.share[0]!, coasting, dt);
-    if (d.layout !== 'fwd') this.lock(d.rearDifferential, [rl], [rr], axleTorque * 2 * this.share[2]!, coasting, dt);
-    if (d.layout === 'awd') this.lock(d.centerDifferential, [fl, fr], [rl, rr], axleTorque, coasting, dt);
+    if (d.layout !== 'rwd')
+      this.lock('front', d.frontDifferential, [fl], [fr], axleTorque * 2 * this.share[0]!, coasting, dt);
+    if (d.layout !== 'fwd')
+      this.lock('rear', d.rearDifferential, [rl], [rr], axleTorque * 2 * this.share[2]!, coasting, dt);
+    if (d.layout === 'awd') this.lock('center', d.centerDifferential, [fl, fr], [rl, rr], axleTorque, coasting, dt);
 
     if (this.ignition && this.starter === 0 && !t.autoClutch && this.rpm < e.stallRpm) {
       this.ignition = false;
@@ -315,10 +378,20 @@ export class Drivetrain {
     }
   }
 
+  /** Share of its torque that the clutch can pass on, by heat and wear. */
+  private clutchCondition(): number {
+    if (this.events.state.clutchCondition === 'burnt') return BURNT;
+    const { torque } = this.config.transmission.clutch.damage;
+    return this.heat.clutchFriction * (this.clutchWear > 0 ? lerp(1, torque, this.clutchWear) : 1);
+  }
+
   /** Runs once per physics step: warms engine, coolant and gearbox with what the last step lost. */
   updateHeat(air: number, speed: number, dt: number): void {
+    this.heat.stepCouplings(this.clutchEnergy, this.differentialEnergy, air, speed, dt);
     this.heat.step(this.engineEnergy, this.gearEnergy, air, speed, dt);
-    this.engineEnergy = this.gearEnergy = 0;
+    this.slipped = this.clutchEnergy;
+    this.engineEnergy = this.gearEnergy = this.clutchEnergy = 0;
+    Object.assign(this.differentialEnergy, { front: 0, center: 0, rear: 0 });
   }
 
   /** Runs once per physics step: what heat, missing fluids and too many revs do to engine and gears. */
@@ -333,6 +406,21 @@ export class Drivetrain {
       if (dry > 0) this.damageEngine(time * dry * fast * 0.06, 'oil');
       if (fast > e.damage.overRev) this.damageEngine(time * (fast - e.damage.overRev) * 20, 'overRev');
     }
+    if (m.clutch && this.slipped > 0) {
+      const { damage: c } = t.clutch,
+        hot = this.heat.clutch - c.temperature;
+      // A clutch that grips does not burn, however hot it is.
+      const burning = hot > 0 ? dt * (0.03 + hot / 1500) * clamp01(this.slipped / dt / 10_000) : 0;
+      this.wearClutch(m.rate * (this.slipped / c.life + burning), burning > 0 ? 'heat' : 'wear');
+    }
+    if (m.differentials)
+      for (const name of differentialNames) {
+        if (!this.fitted(name) || this.events.state.brokenDifferentials.includes(name)) continue;
+        const hot = this.heat.differentials[name] - this.config.drivetrain[`${name}Differential`].damageTemperature;
+        if (hot <= 0) continue;
+        this.differentialHarm[name] += time * (0.02 + hot / 600);
+        if (this.differentialHarm[name] >= 1) this.breakDifferential(name, 'heat');
+      }
     if (!m.gears || this.ratio() === 0) return;
     const hot = this.heat.transmission - t.damage.temperature,
       dry = 1 - this.fluids.supply('transmissionFluid');
@@ -345,6 +433,7 @@ export class Drivetrain {
   }
 
   private lock(
+    name: Differential,
     c: DifferentialConfig,
     a: readonly Wheel[],
     b: readonly Wheel[],
@@ -352,13 +441,23 @@ export class Drivetrain {
     coasting: boolean,
     dt: number,
   ): void {
+    const { brokenDifferentials } = this.events.state;
+    if (brokenDifferentials.length > 0 && brokenDifferentials.includes(name)) return;
+    const mean = (side: readonly Wheel[]): number => side.reduce((sum, w) => sum + w.spin, 0) / side.length;
+    const apart = mean(a) - mean(b);
+    this.differentialEnergy[name] += SCUFF * Math.abs(torque * apart) * dt;
     if (c.type === 'open') return;
     const capacity =
-      c.type === 'locked' ? Infinity : c.preload + Math.abs(torque) * (coasting ? c.coastLock : c.powerLock);
-    const mean = (side: readonly Wheel[]): number => side.reduce((sum, w) => sum + w.spin, 0) / side.length;
+      c.type === 'locked'
+        ? Infinity
+        : (c.preload + Math.abs(torque) * (coasting ? c.coastLock : c.powerLock)) * this.heat.locking[name];
     const give = (side: readonly Wheel[]): number =>
       side.reduce((sum, w) => sum + 1 / (side.length ** 2 * w.tireConfig.inertia), 0);
-    const transfer = clamp((mean(a) - mean(b)) / ((give(a) + give(b)) * dt), -capacity, capacity);
+    const yielding = (give(a) + give(b)) * dt,
+      transfer = clamp(apart / yielding, -capacity, capacity);
+    // A locked one has nothing that could rub.
+    if (c.type === 'limitedSlip')
+      this.differentialEnergy[name] += Math.abs(transfer * (apart - (transfer * yielding) / 2)) * dt;
     for (const w of a) w.spin -= (transfer * dt) / (a.length * w.tireConfig.inertia);
     for (const w of b) w.spin += (transfer * dt) / (b.length * w.tireConfig.inertia);
   }

@@ -41,6 +41,17 @@ export const engineMachine = createMachine('healthy', {
   seized: { repair: 'healthy' },
 });
 
+/** A `worn` clutch slips under high torque. A `burnt` one hardly passes any on. */
+export const clutchMachine = createMachine('healthy', {
+  healthy: { wear: 'worn', burn: 'burnt' },
+  worn: { burn: 'burnt', repair: 'healthy' },
+  burnt: { repair: 'healthy' },
+});
+export type ClutchCondition = StateOf<typeof clutchMachine>;
+
+export const differentialNames = ['front', 'center', 'rear'] as const;
+export type Differential = (typeof differentialNames)[number];
+
 export const fluidNames = ['coolant', 'engineOil', 'transmissionFluid', 'brakeFluid'] as const;
 /** Something that can leak out of the car. */
 export type Fluid = (typeof fluidNames)[number];
@@ -95,6 +106,9 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly leaks: Readonly<Record<Fluid, boolean>>;
   /** Gears that are gone, lowest first. `-1` is reverse. */
   readonly brokenGears: readonly number[];
+  readonly clutchCondition: ClutchCondition;
+  /** Differentials that no longer pass on torque, front to rear. */
+  readonly brokenDifferentials: readonly Differential[];
   /** The gear that is engaged. `0` is neutral, `-1` reverse. */
   readonly gear: number;
   /** Where the switches are. */
@@ -118,6 +132,8 @@ export const initialCarState = (): CarState => ({
   engineCondition: engineMachine.initial,
   leaks: { coolant: false, engineOil: false, transmissionFluid: false, brakeFluid: false },
   brokenGears: [],
+  clutchCondition: clutchMachine.initial,
+  brokenDifferentials: [],
   baldTires: [],
   gear: 0,
   lights: {

@@ -12,7 +12,7 @@ import {
   type CarTemperatures,
   type Pose,
 } from './physics/CarSimulation.js';
-import type { CarCommand, CarState, Fluid } from './state/carState.js';
+import type { CarCommand, CarState, Differential, Fluid } from './state/carState.js';
 import type {
   AnyCarEventListener,
   CarEventListener,
@@ -290,7 +290,17 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.simulation.breakGear(gear);
   }
 
-  /** Fixes the body, tires, engine and gearbox, and fills up all fluids, without stopping the car. */
+  /** Wears the clutch by a share of its life. 1, the default, burns it through. */
+  wearClutch(amount?: number): void {
+    this.simulation.wearClutch(amount);
+  }
+
+  /** Breaks the `front`, `center` or `rear` differential. Throws if the car has none there. */
+  breakDifferential(differential: Differential): void {
+    this.simulation.breakDifferential(differential);
+  }
+
+  /** Fixes the body, tires, engine, gearbox, clutch and differentials, and fills up all fluids, without stopping the car. */
   repair(): void {
     this.simulation.repair();
   }

@@ -219,7 +219,8 @@ export class Telemetry {
     const { c } = this,
       { engine, coolant, transmission, brakeLines } = car.temperatures,
       { fluids } = car,
-      { leaks, engineCondition } = car.state.getState(),
+      { leaks, engineCondition, clutchCondition, brokenDifferentials } = car.state.getState(),
+      { clutch, differentials } = car.temperatures,
       { heat } = car.simulation.drivetrain,
       { radiator } = car.config.engine.thermal;
     const rows = [
@@ -253,7 +254,9 @@ export class Telemetry {
       this.text(`${brakeLines[i]!.toFixed(0)}°`, x, 190, 25, w.brakeLinePressure < 1 ? PINK : '#fff');
       this.text(WHEELS[i]!, x, 206, 14, DIM);
     });
-    this.surroundings(car);
+    const hottest = Math.max(differentials.front, differentials.center, differentials.rear);
+    this.text(`Clutch ${clutch.toFixed(0)}°`, 20, 231, 15, clutchCondition === 'healthy' ? '#fff' : PINK);
+    this.text(`Differentials ${hottest.toFixed(0)}°`, 120, 231, 15, brokenDifferentials.length === 0 ? '#fff' : PINK);
   }
 
   private surroundings(car: Car): void {

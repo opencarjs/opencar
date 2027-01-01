@@ -109,7 +109,7 @@ const DEMO: CarConfigInput = {
   tireDamage: { flatSpots: true, wear: true, blowouts: true },
   // Six times as fast as usual, or a set of tires would outlast most visits.
   tires: { front: { wear: { rate: 0.25 } }, rear: { wear: { rate: 0.25 } } },
-  mechanicalDamage: { leaks: true, engine: true, gears: true },
+  mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true },
 };
 /** What is fitted to the car, chosen in the menu. */
 const extras = { wing: true, popUps: true };
@@ -156,6 +156,12 @@ function listen(): void {
     hud.say(condition === 'seized' ? 'Engine seized. Repair the car to go on' : 'Engine damaged'),
   );
   current.on('gearBreak', ({ gear }) => hud.say(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
+  current.on('clutchDamage', ({ condition }) =>
+    hud.say(condition === 'burnt' ? 'Clutch burnt through' : 'Clutch is slipping'),
+  );
+  current.on('differentialBreak', ({ differential }) =>
+    hud.say(`${differential[0]!.toUpperCase()}${differential.slice(1)} differential broken`),
+  );
   current.on('blowover', ({ speed }) => hud.say(`Blown over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('rollover', ({ speed }) => hud.say(`Rolled over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('tireRepair', () => hud.say('New tires fitted'));
