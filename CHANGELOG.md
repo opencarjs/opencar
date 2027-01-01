@@ -6,6 +6,10 @@
 - **Cars answer sooner.** At 100 km/h the default car turns 84 ms after the stick moves, where it took 134. Its tires bite earlier, and cars turn more willingly than a box of their size (`chassis.inertiaScale`).
 - **Traction control knows about cornering.** It leaves each tire only the grip that the corner does not need. Full throttle in a corner used to push the default car 16 degrees sideways, now 4. The default rear differential locks less, too.
 - Road tires have full grip from 50 °C instead of 85. They used to get colder and lose grip in normal driving.
+- **All-wheel drive systems:** `awdSystems` has six to layer over any car, from a mechanical center differential to clutches that a computer opens and closes (`centerDifferential.type: 'clutch'`, `drivetrain.centerClutch`). `drivetrain.frontShare` tells how much torque reaches the front.
+- **Engine position:** `engine.position` is `front`, `middle` or `rear`, and sets weight distribution and inertia.
+- **Brake balance:** `brakes.balance` is the share at the front.
+- A locking center differential no longer works against the car when front and rear tires differ in size.
 - **Suspension types:** `suspension.front.type` and `suspension.rear.type` take `macPherson`, `doubleWishbone`, `multiLink`, `solidAxle` or `leafSpring`. The last two join both wheels with a beam. Cars without a type drive as before. New options: `bumpSteer`, `beamMass`, `springSpacing`, `springFriction` and `windUp`.
 - `steering.curve` bends the input, for thumb sticks. `steering.response` says how fast the wheels turn, against speed.
 - Stability control waits while the handbrake is on.

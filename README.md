@@ -144,7 +144,7 @@ The games are named to give you an idea. opencar has nothing to do with them and
 | `chassis`                | Mass, balance, size, inertia                              |
 | `engine`                 | Torque curve, limiter, inertia, turbo, cooling            |
 | `transmission`           | Gears, automatic or manual, clutch, shift points, heat    |
-| `drivetrain`             | RWD, FWD or AWD, and each differential                    |
+| `drivetrain`             | RWD, FWD or AWD, each differential, the AWD clutch        |
 | `steering`, `suspension` | Geometry, springs, dampers, bars, travel                  |
 | `tires`                  | Grip, slip curve, stiffness, heat, wear                   |
 | `brakes`                 | Torque, disc heat, fade curve, brake fluid, glow          |
@@ -155,6 +155,31 @@ The games are named to give you an idea. opencar has nothing to do with them and
 | `visuals`, `simulation`  | Colours, physics rate, gravity                            |
 
 [`src/config/carSchema.ts`](src/config/carSchema.ts) lists every option with its default.
+
+### Drive, engine position and brake balance
+
+```ts
+import { awdSystems, Car, presets } from 'opencarjs';
+
+const car = new Car([
+  presets.gt,
+  awdSystems.rearBiased, // or { drivetrain: { layout: 'rwd' } }, 'fwd', 'awd'
+  { engine: { position: 'middle' }, brakes: { balance: 0.58 } },
+]);
+```
+
+| `awdSystems`    | How it shares torque                                                                    | Think of              |
+| --------------- | --------------------------------------------------------------------------------------- | --------------------- |
+| `torqueSensing` | 40:60 through a mechanical differential that shifts torque away from a spinning axle    | Audi quattro          |
+| `balanced`      | A fixed 45:55 with hardly any locking                                                   | Older Mercedes 4MATIC |
+| `rearBiased`    | Rear first. A clutch adds the front within 0.1 s, and is closed when setting off        | BMW xDrive            |
+| `fullyVariable` | No fixed split: the rear always, and the front from nothing to half, whatever is needed | AMG 4MATIC+           |
+| `slipDriven`    | Nearly all to the rear until it spins, and less to the front in hard corners            | 1996 GT-R             |
+| `launchReady`   | Half to the front for the launch, then mostly rear, with a quicker clutch               | 2010 GT-R             |
+
+The cars are named to give you an idea. opencar has nothing to do with their makers, and the numbers are estimates around what is published. Build your own with `centerDifferential: { type: 'clutch' }` and `drivetrain.centerClutch`. `car.simulation.drivetrain.frontShare` tells how much reaches the front right now.
+
+`engine.position` is `front`, `middle` or `rear`. It sets `chassis.frontWeight` and `chassis.inertiaScale` unless you give them next to it, and decides which crashes reach the engine. Cars with the weight at the rear want wider rear tires, as in reality. `brakes.balance` is the share of the brakes at the front, and can be changed while driving.
 
 ### Suspension types
 

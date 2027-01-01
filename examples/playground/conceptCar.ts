@@ -11,6 +11,7 @@ export const conceptConfig = defineCarConfig({
   chassis: {
     mass: 1390,
     frontWeight: 0.43,
+    inertiaScale: [1, 0.85, 1],
     centerOfMassHeight: 0.4,
     wheelbase: 2.8,
     trackFront: 1.955,
@@ -21,6 +22,7 @@ export const conceptConfig = defineCarConfig({
     groundClearance: 0.125,
   },
   engine: {
+    position: 'middle',
     torqueCurve: [
       [0, 180],
       [1000, 310],

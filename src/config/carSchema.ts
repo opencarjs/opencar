@@ -224,9 +224,20 @@ const brake = (d: { torque: number; radius: number; mass: number; cooling: numbe
     radiatingArea: nonNegative(0.11, 'm^2'),
   });
 
-const differential = (kind: 'open' | 'limitedSlip' | 'locked', preload: number, power: number, coast: number) =>
+const driveLayouts = ['rwd', 'fwd', 'awd'] as const;
+export type DriveLayout = (typeof driveLayouts)[number];
+const enginePositions = ['front', 'middle', 'rear'] as const;
+export type EnginePosition = (typeof enginePositions)[number];
+
+const differential = <const T extends string>(
+  types: readonly T[],
+  type: NoInfer<T>,
+  preload: number,
+  power: number,
+  coast: number,
+) =>
   object({
-    type: oneOf(['open', 'limitedSlip', 'locked'], kind),
+    type: oneOf(types, type),
     /** Locking torque that is always present. */
     preload: nonNegative(preload, 'N*m'),
     /** Extra locking per unit of drive torque. */
@@ -292,6 +303,11 @@ export const carSchema = object({
   }),
 
   engine: object({
+    /**
+     * Where the engine sits. Sets `chassis.frontWeight` and `chassis.inertiaScale` to what is usual for it and for
+     * `drivetrain.layout`, unless given next to it, and decides which crashes reach engine and gearbox.
+     */
+    position: oneOf(enginePositions, 'front'),
     /** Full-throttle crank torque without boost. */
     torqueCurve: curve('rpm', 'N*m', [
       [0, 90],
@@ -474,12 +490,29 @@ export const carSchema = object({
   }),
 
   drivetrain: object({
-    layout: oneOf(['rwd', 'fwd', 'awd'], 'rwd'),
-    /** Share of torque sent forward when `layout` is `awd`. */
+    layout: oneOf(driveLayouts, 'rwd'),
+    /**
+     * Share of torque sent forward when `layout` is `awd`, before the center differential locks. With a `clutch`
+     * there, give 0 for a car that drives its rear wheels first, or 1 for one that drives the front.
+     */
     frontTorqueSplit: unit(0.4),
-    frontDifferential: differential('open', 30, 0.2, 0.1),
-    rearDifferential: differential('limitedSlip', 30, 0.18, 0.12),
-    centerDifferential: differential('limitedSlip', 50, 0.3, 0.2),
+    frontDifferential: differential(['open', 'limitedSlip', 'locked'], 'open', 30, 0.2, 0.1),
+    rearDifferential: differential(['open', 'limitedSlip', 'locked'], 'limitedSlip', 30, 0.18, 0.12),
+    /** Only for `awd`. `clutch` is one that a computer opens and closes, as `centerClutch` says. */
+    centerDifferential: differential(['open', 'limitedSlip', 'locked', 'clutch'], 'limitedSlip', 50, 0.3, 0.2),
+    /** The computer of a center differential of type `clutch`. It opens under braking, so that ABS can work. */
+    centerClutch: object({
+      /** Most torque it can move to the other axle, measured at the wheels. */
+      maxTorque: nonNegative(4000, 'N*m'),
+      /** Share of the drive torque it lets through before anything slips, against speed. */
+      feed: curve('m/s', 'fraction', [[0, 0.4]]),
+      /** Torque added for every m/s that the first axle spins faster than the other, beyond what normal driving needs. */
+      slipGain: nonNegative(2500, 'N*m per m/s'),
+      /** Share of it that is let go at 1 g of cornering, which keeps the car willing to turn. */
+      corneringRelease: unit(0.2),
+      /** Time it needs to follow. */
+      response: nonNegative(0.1, 's'),
+    }),
   }),
 
   steering: object({
@@ -548,6 +581,11 @@ export const carSchema = object({
   }),
 
   brakes: object({
+    /**
+     * Share of the brake torque at the front. Moves torque between the axles and keeps the sum of both `maxTorque`.
+     * Without it, both count as they are. More at the front is stable, more at the rear helps the car turn in.
+     */
+    balance: optional(unit(0.64)),
     front: brake({ torque: 2700, radius: 0.18, mass: 9, cooling: 9 }),
     rear: brake({ torque: 1500, radius: 0.17, mass: 7.5, cooling: 8 }),
     /** Handbrake torque per rear wheel. */
@@ -887,7 +925,7 @@ export type CarConfigInput = DeepInput<CarConfig>;
 export type TireConfig = CarConfig['tires']['front'];
 export type SuspensionConfig = CarConfig['suspension']['front'];
 export type BrakeConfig = CarConfig['brakes']['front'];
-export type DifferentialConfig = CarConfig['drivetrain']['rearDifferential'];
+export type DifferentialConfig = CarConfig['drivetrain']['rearDifferential' | 'centerDifferential'];
 export type SurfaceConfig = CarConfig['surfaces'][string];
 export type AudioConfig = CarConfig['audio'];
 export type EngineSoundOverrides = AudioConfig['engine']['overrides'];

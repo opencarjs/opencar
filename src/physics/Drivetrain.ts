@@ -46,6 +46,7 @@ const SAVED = [
   'starter',
   'shaftSpeed',
   'burnt',
+  'centerTorque',
 ] as const;
 
 interface Shift {
@@ -107,6 +108,10 @@ export class Drivetrain {
   private starter = 0;
   /** False once broken differentials leave no way to any wheel. */
   private connected = true;
+  /** What the clutch between the axles can hold now, in N*m at the wheels. */
+  private centerTorque = 0;
+  /** Torque the center differential moved to the front in the last step. */
+  private moved = 0;
   /** Share of axle torque reaching each wheel. Sums to 1, or to 0 once nothing connects them any more. */
   private readonly share = [0, 0, 0, 0];
 
@@ -236,7 +241,8 @@ export class Drivetrain {
       rear = 1 - front;
     if (broken.length > 0) {
       // Without the one in the middle, the gearbox only reaches the rear.
-      if (layout === 'awd' && broken.includes('center')) [front, rear] = [0, 1];
+      if (layout === 'awd' && broken.includes('center'))
+        [front, rear] = this.hasClutch && frontTorqueSplit > 0.5 ? [1, 0] : [0, 1];
       if (broken.includes('front')) [front, rear] = [0, rear && 1];
       if (broken.includes('rear')) [front, rear] = [front && 1, 0];
     }
@@ -313,7 +319,53 @@ export class Drivetrain {
   }
 
   isDriven(wheel: Wheel): boolean {
-    return this.share[wheel.index]! > 0;
+    return this.share[wheel.index]! > 0 || (this.hasClutch && this.coupled);
+  }
+
+  /** Whether a computer decides how much reaches the second axle. */
+  private get hasClutch(): boolean {
+    const { layout, centerDifferential } = this.config.drivetrain;
+    return layout === 'awd' && centerDifferential.type === 'clutch';
+  }
+
+  /** Whether anything between the two axles can still pass torque. */
+  private get coupled(): boolean {
+    if (this.config.drivetrain.layout !== 'awd') return false;
+    // With one axle cut off, there is nothing left to hold together.
+    return this.hasClutch
+      ? this.events.state.brokenDifferentials.length === 0
+      : this.share[0]! > 0 && this.share[2]! > 0;
+  }
+
+  /** Share of the drive torque that reaches the front wheels now, 0 to 1. */
+  get frontShare(): number {
+    const split = this.share[0]! + this.share[1]!,
+      torque = Math.abs(this.clutchTorque * this.ratio());
+    return torque < 50 ? split : clamp01(split + (this.moved * Math.sign(this.clutchTorque * this.ratio())) / torque);
+  }
+
+  /**
+   * Runs once per physics step: how firmly the clutch between the axles closes.
+   * @param cornering in g
+   */
+  controlCenter(wheels: readonly Wheel[], braking: number, cornering: number, speed: number, dt: number): void {
+    if (!this.hasClutch) {
+      this.centerTorque = 0;
+      return;
+    }
+    const { centerClutch: c, frontTorqueSplit } = this.config.drivetrain,
+      axle = (a: number): number =>
+        (wheels[a]!.spin * wheels[a]!.rollingRadius + wheels[a + 1]!.spin * wheels[a + 1]!.rollingRadius) / 2;
+    // A tire that drives always turns a little faster than the road goes by. Only more than that counts as slipping.
+    const usual = 0.3 * wheels[frontTorqueSplit > 0.5 ? 0 : 2]!.tireConfig.peakSlipRatio * speed;
+    const ahead = (axle(2) - axle(0)) * (frontTorqueSplit > 0.5 ? -1 : 1) * (this.gear < 0 ? -1 : 1) - usual,
+      drive = Math.max(0, this.clutchTorque) * Math.abs(this.ratio());
+    const wanted =
+      braking > 0.1
+        ? 0
+        : (sampleCurve(c.feed, speed) * drive + c.slipGain * Math.max(0, ahead)) *
+          (1 - c.corneringRelease * clamp01(cornering));
+    this.centerTorque += (clamp(wanted, 0, c.maxTorque) - this.centerTorque) * ease(dt, c.response / 3);
   }
 
   /** Overall ratio from crank to wheels. Negative in reverse, 0 in neutral or if something between them is broken. */
@@ -507,9 +559,9 @@ export class Drivetrain {
       this.lock('front', d.frontDifferential, [fl], [fr], axleTorque * 2 * this.share[0]!, coasting, dt);
     if (d.layout !== 'fwd')
       this.lock('rear', d.rearDifferential, [rl], [rr], axleTorque * 2 * this.share[2]!, coasting, dt);
-    // With one axle cut off, there is nothing left to hold together.
-    if (d.layout === 'awd' && this.share[0]! > 0 && this.share[2]! > 0)
-      this.lock('center', d.centerDifferential, [fl, fr], [rl, rr], axleTorque, coasting, dt);
+    this.moved = this.coupled
+      ? -this.lock('center', d.centerDifferential, [fl, fr], [rl, rr], axleTorque, coasting, dt)
+      : 0;
 
     if (this.ignition && this.starter === 0 && !t.autoClutch && this.rpm < e.stallRpm) {
       this.ignition = false;
@@ -594,25 +646,30 @@ export class Drivetrain {
     torque: number,
     coasting: boolean,
     dt: number,
-  ): void {
+  ): number {
     const { brokenDifferentials } = this.events.state;
-    if (brokenDifferentials.length > 0 && brokenDifferentials.includes(name)) return;
+    if (brokenDifferentials.length > 0 && brokenDifferentials.includes(name)) return 0;
     const mean = (side: readonly Wheel[]): number => side.reduce((sum, w) => sum + w.spin, 0) / side.length;
-    const apart = mean(a) - mean(b);
+    // Axles on tires of different sizes are geared to match, or they would work against each other all the time.
+    const gearing = name === 'center' ? b[0]!.tireConfig.radius / a[0]!.tireConfig.radius : 1;
+    const apart = mean(a) - gearing * mean(b);
     this.differentialEnergy[name] += SCUFF * Math.abs(torque * apart) * dt;
-    if (c.type === 'open') return;
+    if (c.type === 'open') return 0;
     const capacity =
       c.type === 'locked'
         ? Infinity
-        : (c.preload + Math.abs(torque) * (coasting ? c.coastLock : c.powerLock)) * this.heat.locking[name];
+        : (c.preload +
+            (c.type === 'clutch' ? this.centerTorque : Math.abs(torque) * (coasting ? c.coastLock : c.powerLock))) *
+          this.heat.locking[name];
     const give = (side: readonly Wheel[]): number =>
       side.reduce((sum, w) => sum + 1 / (side.length ** 2 * w.tireConfig.inertia), 0);
-    const yielding = (give(a) + give(b)) * dt,
+    const yielding = (give(a) + gearing * gearing * give(b)) * dt,
       transfer = clamp(apart / yielding, -capacity, capacity);
     // A locked one has nothing that could rub.
-    if (c.type === 'limitedSlip')
+    if (c.type !== 'locked')
       this.differentialEnergy[name] += Math.abs(transfer * (apart - (transfer * yielding) / 2)) * dt;
     for (const w of a) w.spin -= (transfer * dt) / (a.length * w.tireConfig.inertia);
-    for (const w of b) w.spin += (transfer * dt) / (b.length * w.tireConfig.inertia);
+    for (const w of b) w.spin += (gearing * transfer * dt) / (b.length * w.tireConfig.inertia);
+    return transfer;
   }
 }
