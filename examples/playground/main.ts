@@ -3,7 +3,7 @@ import {
   AudioListener,
   Box3,
   type BufferGeometry,
-  type Color,
+  Color,
   DirectionalLight,
   Fog,
   Group,
@@ -51,9 +51,10 @@ import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
 import { type CarName, createTabs, type Feel, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
-import { Sky } from './Sky.js';
+import { Sky, type TimeOfDay } from './Sky.js';
 import { TouchPad } from './TouchPad.js';
 import { createTrack } from './track.js';
+import { breeze } from './trees.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.shadowMap.enabled = true;
@@ -62,32 +63,44 @@ renderer.toneMapping = ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.94;
 document.body.prepend(renderer.domElement);
 
-const DAY = {
-  horizon: '#b3cadd',
-  zenith: '#2f6fb4',
-  between: '#5b97cf',
-  cloud: '#ffffff',
-  sky: 0.5,
-  sun: 3.1,
-  sunColor: '#fff1dc',
-  shine: 0.85,
-};
-const NIGHT = {
-  horizon: '#1d2b44',
-  zenith: '#050a18',
-  between: '#0e1a31',
-  cloud: '#1b2841',
-  sky: 0.24,
-  sun: 0.5,
-  sunColor: '#a9c4ff',
-  shine: 0.12,
-};
+/** How each time of day looks. `sun` is where it stands, from the car. At night that is the moon. */
+const TIMES = {
+  day: {
+    horizon: '#b3cadd',
+    sky: 0.5,
+    light: 3.1,
+    color: '#fff1dc',
+    shine: 0.85,
+    road: 0,
+    hills: '#ffffff',
+    sun: new Vector3(-22, 38, 19),
+  },
+  evening: {
+    horizon: '#e6c39c',
+    sky: 0.8,
+    light: 4.6,
+    color: '#ffc08a',
+    shine: 1.15,
+    road: 0.12,
+    hills: '#d6ab90',
+    sun: new Vector3(-31, 10.5, 33),
+  },
+  night: {
+    horizon: '#1d2b44',
+    sky: 0.24,
+    light: 0.5,
+    color: '#a9c4ff',
+    shine: 0.12,
+    road: 0.6,
+    hills: '#0d0d0d',
+    sun: new Vector3(-22, 38, 19),
+  },
+} as const satisfies Record<TimeOfDay, object>;
 const scene = new Scene();
-const mist = new Fog(DAY.horizon, 160, 1150);
+const mist = new Fog(TIMES.day.horizon, 160, 1150);
 scene.fog = mist;
 const sky = new HemisphereLight('#dfeaf2', '#6b6458');
 scene.add(sky);
-const SUN_OFFSET = new Vector3(-22, 38, 19);
 const sun = new DirectionalLight('#fff1dc', 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -95,24 +108,26 @@ sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 110 });
 scene.add(sun, sun.target);
-const heaven = new Sky(SUN_OFFSET);
+const heaven = new Sky();
 scene.add(heaven);
 /** Mountains take no light, so they are dimmed by hand. */
 const hazy: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
-let night = false;
-function setNight(on: boolean): void {
-  night = on;
-  const time = on ? NIGHT : DAY;
-  mist.color.set(time.horizon);
-  heaven.set(on, mist.color);
-  shine.value = on ? 0.6 : 0;
-  scene.environmentIntensity = time.shine;
-  sky.intensity = time.sky;
-  sun.intensity = time.sun;
-  sun.color.set(time.sunColor);
-  for (const mesh of hazy) mesh.material.color.set(mesh.userData['day'] as Color).multiplyScalar(on ? 0.05 : 1);
+let time: TimeOfDay = 'day';
+function setTime(name: TimeOfDay): void {
+  time = name;
+  const { horizon, sky: glow, light, color, shine: mirror, road, hills, sun: stand } = TIMES[name];
+  mist.color.set(horizon);
+  heaven.set(name, mist.color, stand);
+  // The picture of another time may still be on its way.
+  void heaven.load(renderer).then(() => (scene.environment = heaven.environment));
+  shine.value = road;
+  scene.environmentIntensity = mirror;
+  sky.intensity = glow;
+  sun.intensity = light;
+  sun.color.set(color);
+  for (const mesh of hazy) mesh.material.color.copy(mesh.userData['day'] as Color).multiply(new Color(hills));
 }
-setNight(false);
+setTime('day');
 const picture = new Picture(renderer);
 // Phones have many pixels and little power.
 if (matchMedia('(pointer: coarse)').matches) picture.quality = 'plain';
@@ -446,11 +461,12 @@ const actions: Readonly<Record<Action, () => void>> = {
   telemetry: () => (telemetry.page = telemetry.page === 0 ? 1 : 0),
   telemetryNext: () => (telemetry.page += 1),
   telemetryPrevious: () => (telemetry.page -= 1),
-  night: () => switchNight(!night),
+  night: () => switchTime(time === 'day' ? 'evening' : time === 'evening' ? 'night' : 'day'),
   menu: () => openMenu(),
 };
-function switchNight(on: boolean): void {
-  setNight(on);
+function switchTime(name: TimeOfDay): void {
+  const on = name === 'night';
+  setTime(name);
   skids.brightness = on ? 0.06 : 1;
   leaks.brightness = on ? 0.12 : 1;
   // Nobody wants to start the night in the dark.
@@ -515,11 +531,11 @@ const menu = new Menu(
       car.configure({ audio: { masterVolume: value } });
     },
     picture,
-    get night() {
-      return night;
+    get time() {
+      return time;
     },
-    set night(on: boolean) {
-      switchNight(on);
+    set time(name: TimeOfDay) {
+      switchTime(name);
     },
     extras,
     rivals,
@@ -650,13 +666,14 @@ function frame(dt: number): void {
   rig.update(car, showroom ? SHOWROOM : controls.look, dt, world);
   makeRoom(dt);
   sun.target.position.copy(car.position);
-  sun.position.copy(car.position).add(SUN_OFFSET);
+  sun.position.copy(car.position).add(TIMES[time].sun);
   skids.update(car, passed);
   if (passed > 0) {
     loose.update(passed);
     leaks.update([car, ...rivals.cars], passed);
   }
   grass.visible = picture.quality === 'fine';
+  breeze.value += passed;
   grass.update(camera.position, [car, ...rivals.cars], passed);
   hud.update(car, passed, rivals.cars, passed > 0 ? back : 0);
   draw(passed);
@@ -664,8 +681,8 @@ function frame(dt: number): void {
 function draw(dt = 0): void {
   picture.draw(scene, camera, [car, ...rivals.cars], dt);
 }
-function loop(time: number): void {
-  timer.update(time);
+function loop(now: number): void {
+  timer.update(now);
   if (hooks.paused) return;
   // The first frame's timestamp can lie before the timer was made.
   const dt = Math.max(0, Math.min(0.1, timer.getDelta()));
@@ -696,7 +713,7 @@ Object.assign(window, {
     },
     rivals,
     choosePreset,
-    setNight: switchNight,
+    setTime: switchTime,
     menu,
     openMenu,
     hud,

@@ -25,6 +25,7 @@ import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
 import { TELEMETRY_PAGES } from './hud/Telemetry.js';
 import type { Picture, Quality } from './Picture.js';
 import type { RivalMode, Rivals } from './Rivals.js';
+import type { TimeOfDay } from './Sky.js';
 
 const PAINTS = {
   '#c8281e': 'Signal red',
@@ -98,7 +99,7 @@ export interface Game {
   volume: number;
   readonly rig: CameraRig;
   readonly hud: Hud;
-  night: boolean;
+  time: TimeOfDay;
   /** Occlusion, reflections, glow and blur, or none of them. */
   readonly picture: Picture;
   /** What is fitted to the car. Call `refit` after changing it. */
@@ -391,7 +392,17 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       name: 'Lights',
       rows: [
-        { kind: 'toggle', label: 'Night', get: () => game.night, set: (on) => (game.night = on) },
+        {
+          kind: 'choice',
+          label: 'Time of day',
+          options: [
+            { value: 'day', label: 'Day' },
+            { value: 'evening', label: 'Evening' },
+            { value: 'night', label: 'Night' },
+          ] satisfies readonly { value: TimeOfDay; label: string }[],
+          get: () => game.time,
+          set: (time) => (game.time = time as TimeOfDay),
+        },
         {
           kind: 'choice',
           label: 'Headlights',
