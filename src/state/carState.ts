@@ -1,4 +1,5 @@
 import type { Vec3 } from '../config/index.js';
+import type { WheelIndex } from './events.js';
 import { createMachine, type EventOf, type StateOf } from './machine.js';
 
 const toggle = createMachine('off', {
@@ -29,7 +30,9 @@ export const lightMachines = {
 export const tireMachine = createMachine('intact', {
   intact: { flatSpot: 'flatSpotted', blowout: 'blown' },
   flatSpotted: { blowout: 'blown', repair: 'intact' },
-  blown: { repair: 'intact' },
+  blown: { lose: 'gone', repair: 'intact' },
+  /** It came off, and the wheel runs on its rim. */
+  gone: { repair: 'intact' },
 });
 
 export const engineMachine = createMachine('healthy', {
@@ -104,6 +107,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly draft: number;
   /** Set by your game with `car.emit('wind', { velocity })`. */
   readonly wind: Wind;
+  /** Wheels whose tires have no tread left, at least on one edge, lowest first. */
+  readonly baldTires: readonly WheelIndex[];
   /** What state each added part is in, by name. */
   readonly parts: P;
 }
@@ -113,6 +118,7 @@ export const initialCarState = (): CarState => ({
   engineCondition: engineMachine.initial,
   leaks: { coolant: false, engineOil: false, transmissionFluid: false, brakeFluid: false },
   brokenGears: [],
+  baldTires: [],
   gear: 0,
   lights: {
     headlights: lightMachines.headlights.initial,

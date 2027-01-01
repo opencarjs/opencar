@@ -346,7 +346,12 @@ export class CarSimulation {
   }
   /** Bursts a tire. Does nothing if it has burst already. */
   blowTire(wheel: WheelIndex, cause: BlowoutCause = 'command'): void {
-    if (this.events.state.tires[wheel] !== 'blown') this.events.emit('blowout', { wheel, cause });
+    if (!this.hasBurst(wheel)) this.events.emit('blowout', { wheel, cause });
+  }
+
+  private hasBurst(wheel: WheelIndex): boolean {
+    const condition = this.events.state.tires[wheel];
+    return condition === 'blown' || condition === 'gone';
   }
 
   /** Applies a new configuration without disturbing the car's motion. */
@@ -459,6 +464,13 @@ export class CarSimulation {
     if (errors.length > 0) throw errors[0];
   }
 
+  /** Wears tires down to this much, from 0 (new) to 1 (worn through), on the given wheels or on all. Never makes them newer. */
+  wearTires(wear: number, ...wheels: readonly WheelIndex[]): void {
+    for (const { index, tire } of this.wheels)
+      if (wheels.length === 0 || wheels.includes(index))
+        tire.tread.forEach((worn, i) => (tire.tread[i] = Math.max(worn, clamp01(wear))));
+  }
+
   /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
   get temperatures(): CarTemperatures {
     const each = (read: (w: Wheel) => number): readonly number[] => this.wheels.map(read);
@@ -543,9 +555,9 @@ export class CarSimulation {
           ? (w.tireConfig.rollingResistance +
               w.surface.rollingResistance +
               w.tire.flatSpots.depth * w.tireConfig.flatSpots.rollingResistance +
-              (1 - w.tire.pressure) * w.tireConfig.blowout.rollingResistance) *
+              this.brokenTireResistance(w)) *
             w.load *
-            w.tireConfig.radius
+            w.rollingRadius
           : 0;
         w.applyFriction(resistance, h);
       }
@@ -647,7 +659,7 @@ export class CarSimulation {
       if (!this.drivetrain.isDriven(w) || !w.grounded) continue;
       slip = Math.max(
         slip,
-        (Math.abs(w.spin) * w.tireConfig.radius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio),
+        (Math.abs(w.spin) * w.rollingRadius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio),
       );
     }
     // Integrate towards peak slip, cutting faster than it gives back.
@@ -780,13 +792,13 @@ export class CarSimulation {
   private hitSideways(w: Wheel, dt: number): void {
     const { body, up, tmp: t } = this,
       c = this.corners[w.index]!,
-      { radius, width } = w.tireConfig;
+      { width } = w.tireConfig;
     c.sinceKerb += dt;
     const sin = Math.sin(w.steerAngle),
       cos = Math.cos(w.steerAngle);
     const side = t.a.copy(this.left).multiplyScalar(cos).addScaledVector(this.forward, -sin);
     // Just above the bottom of the tire, in its middle.
-    const from = t.ray.copy(c.mount).addScaledVector(up, w.compression - radius + w.deflection + KERB_HEIGHT);
+    const from = t.ray.copy(c.mount).addScaledVector(up, w.compression - w.rollingRadius + w.deflection + KERB_HEIGHT);
     const across = body.velocityAt(from, t.v).dot(side);
     if (Math.abs(across) < 0.2) return;
     side.multiplyScalar(Math.sign(across));
@@ -822,21 +834,33 @@ export class CarSimulation {
     if (w.tire.damage >= 1) this.blowTire(w.index, 'impact');
   }
 
+  /** Added rolling resistance of a flat tire or a bare rim. */
+  private brokenTireResistance({ tire, tireConfig: { blowout }, surface }: Wheel): number {
+    if (tire.pressure === 1 && tire.bare === 0) return 0;
+    return lerp(
+      (1 - tire.pressure) * blowout.rollingResistance,
+      // A narrow rim also cuts into soft ground.
+      blowout.rimRollingResistance + 2 * surface.rollingResistance,
+      tire.bare,
+    );
+  }
+
   private stepCorner(w: Wheel, h: number): void {
     const c = this.corners[w.index]!,
-      tire = w.tireConfig;
+      tire = w.tireConfig,
+      radius = w.rollingRadius;
     c.reach += (c.mountSpeed - c.groundSpeed) * h;
     w.rotation += w.spin * h;
-    const flat = w.tire.flatSpots.at(w.rotation);
-    w.deflection = w.grounded ? Math.max(0, tire.radius - flat - c.reach - w.compression) : 0;
+    const flat = w.tire.bare > 0 ? 0 : w.tire.flatSpots.at(w.rotation);
+    w.deflection = w.grounded ? Math.max(0, radius - flat - c.reach - w.compression) : 0;
     w.load = 0;
     if (w.deflection > 0) {
-      const sidewall = (tire.radius - tire.rimRadius) * 0.75;
+      const sidewall = (tire.radius - tire.rimRadius) * 0.75 * (1 - w.tire.bare);
       const rim = Math.max(0, w.deflection - sidewall) * tire.verticalStiffness * 5;
       w.load = Math.max(0, w.tireStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed));
     }
-    w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, flat, w.surface, h);
-    w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
+    w.tire.update(w.load, c.vx, c.vy, w.spin * radius - c.vx, c.lean, flat, w.surface, h);
+    w.spin -= (w.tire.forceX * radius * h) / tire.inertia;
     if (w.surface.digIn > 0) {
       // Broadside, the tires push up a ridge. Going mostly forwards, they ride over it.
       const broadside = Math.abs(c.vy) / Math.hypot(c.vx, c.vy, 1);
@@ -864,8 +888,7 @@ export class CarSimulation {
   private applyWheelForces(substeps: number, dt: number): void {
     const { body, up, tmp: t } = this,
       speed = body.velocity.length(),
-      { ambientTemperature: air, roadTemperature } = this.config.simulation,
-      { rate } = this.config.tireDamage;
+      { ambientTemperature: air, roadTemperature } = this.config.simulation;
     this.steeringTorque = 0;
     this.drivetrain.updateHeat(air, speed, dt);
     for (const w of this.wheels) {
@@ -882,7 +905,7 @@ export class CarSimulation {
         if (c.pushed !== 0) body.addForceAt(t.a.copy(c.heading).multiplyScalar(-c.pushed / substeps), w.contactPoint);
       }
       w.roadTemperature = w.surface.temperature ?? roadTemperature;
-      w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, rate, dt);
+      w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, dt);
       w.updateBrakeHeat(this.config, speed, dt);
       // A flat spot jolts its wheel, which tugs at the steering from its side.
       if (w.axle === 'front' && w.grounded)
@@ -891,19 +914,38 @@ export class CarSimulation {
     }
   }
 
-  /** Air pressure, flat spots, and everything that bursts a tire. */
+  /** Air pressure, tread, flat spots, and everything that bursts a tire. */
   private wearTire(w: Wheel, dt: number): void {
     const { tire, tireConfig: c } = w,
       { flatSpots: spots, blowout } = c,
-      { flatSpots, blowouts, rate } = this.config.tireDamage,
-      corner = this.corners[w.index]!;
-    if (this.events.state.tires[w.index] === 'blown') {
+      { flatSpots, wear, blowouts, rate } = this.config.tireDamage,
+      corner = this.corners[w.index]!,
+      { state } = this.events;
+    if (tire.deepestWear >= c.wear.baldAt && !state.baldTires.includes(w.index))
+      this.events.emit('bald', { wheel: w.index });
+    if (this.hasBurst(w.index)) {
       tire.pressure *= Math.exp(-dt / 0.12);
+      const { staysOnFor } = blowout;
+      if (state.tires[w.index] === 'gone') tire.bare = Math.min(1, tire.bare + dt / 0.15);
+      else if (staysOnFor > 0 && w.grounded) {
+        const speed = Math.max(Math.abs(corner.vx), Math.abs(w.spin) * c.radius);
+        tire.shredded = Math.min(1, tire.shredded + (rate * speed * dt) / staysOnFor);
+        if (tire.shredded >= 1 && speed > 1) this.events.emit('tireLost', { wheel: w.index });
+      }
       return;
     }
+    // A new tire takes a moment to fill and to lift the car, or the car would jump.
+    tire.bare = Math.max(0, tire.bare - dt / 0.6);
     tire.pressure = Math.min(1, tire.pressure + dt / 0.6);
     const sliding = Math.hypot(corner.vx, corner.vy);
-    if (flatSpots && w.grounded && sliding > 1 && Math.abs(w.spin) * c.radius < sliding * 0.04) {
+    const locked = flatSpots && w.grounded && sliding > 1 && Math.abs(w.spin) * c.radius < sliding * 0.04;
+    // A locked wheel loses its tread in one place, which is the flat spot.
+    if (wear && !locked && corner.power > 0) {
+      // Leaning presses one edge down, and so does cornering, which rolls the tire over its outer one.
+      const outward = -w.side * (corner.lean * 6 + (0.35 * tire.forceY) / Math.max(w.load, 1));
+      tire.scrub((rate * corner.power * dt) / this.config.simulation.tireSubsteps, clamp(outward, -0.9, 0.9));
+    }
+    if (locked) {
       tire.flatSpots.grind(w.rotation, (rate * spots.rate * tire.slidingPower * dt) / 1e6, blowout.flatSpotDepth);
       const { depth } = tire.flatSpots;
       if (depth >= spots.minDepth && this.events.state.tires[w.index] === 'intact')
@@ -923,7 +965,8 @@ export class CarSimulation {
       tire.damage += rate * (hit - (before < 1 ? 0 : before));
       if (tire.damage >= 1) this.blowTire(w.index, 'impact');
     }
-    if (rate > 0 && (tire.wear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth)) this.blowTire(w.index, 'wear');
+    if (rate > 0 && (tire.deepestWear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth))
+      this.blowTire(w.index, 'wear');
   }
 
   /** Notices when the car takes off, rolls over, or comes back onto its wheels. */

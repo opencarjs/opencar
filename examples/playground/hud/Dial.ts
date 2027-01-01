@@ -83,7 +83,7 @@ export class Dial {
 
   /** Says in words what the symbols show. Uses the switches, because the lamps blink. */
   private describe(car: Car): void {
-    const { lights, tires, leaks, engineCondition, brokenGears } = car.state.getState();
+    const { lights, tires, baldTires, leaks, engineCondition, brokenGears } = car.state.getState();
     const notes = [
       lights.headlights !== 'off' && `${lights.headlights} beam on`,
       lights.indicators !== 'off' &&
@@ -91,7 +91,12 @@ export class Dial {
       lights.frontFog === 'on' && 'front fog lamps switched on',
       lights.rearFog === 'on' && 'rear fog lamp switched on',
       lights.rainLight === 'on' && 'rain light on',
-      tires.includes('blown') ? 'a tire has burst' : tires.includes('flatSpotted') && 'a tire has a flat spot',
+      tires.includes('gone')
+        ? 'a tire has come off'
+        : tires.includes('blown')
+          ? 'a tire has burst'
+          : tires.includes('flatSpotted') && 'a tire has a flat spot',
+      baldTires.length > 0 && 'a tire is bald',
       engineCondition !== 'healthy' && `engine ${engineCondition}`,
       Object.values(leaks).includes(true) && 'a fluid is leaking',
       brokenGears.includes(car.gear) && 'this gear is broken',
@@ -134,7 +139,7 @@ export class Dial {
     this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
     this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
     const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
-    const { lamps, tires, leaks, engineCondition } = car.state.getState();
+    const { lamps, tires, baldTires, leaks, engineCondition } = car.state.getState();
     const shown: Readonly<Record<SignName, boolean>> = {
       left: lamps.left,
       right: lamps.right,
@@ -143,11 +148,11 @@ export class Dial {
       frontFog: lamps.frontFog,
       rearFog: lamps.rearFog,
       rain: lamps.rainLight,
-      tire: tires.some((t) => t !== 'intact'),
+      tire: tires.some((t) => t !== 'intact') || baldTires.length > 0,
       engine: engineCondition !== 'healthy' || Object.values(leaks).includes(true),
     };
     for (const [name, sign] of this.signs) sign.classList.toggle('on', shown[name]);
-    this.element.classList.toggle('burst', tires.includes('blown'));
+    this.element.classList.toggle('burst', tires.includes('blown') || tires.includes('gone'));
     this.describe(car);
     this.lights.forEach((light, i) => light.classList.toggle('on', working[i]));
   }

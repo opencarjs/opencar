@@ -47,11 +47,18 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       return { brokenGears: [...new Set([...state.brokenGears, event.gear])].sort((a, b) => a - b) };
     case 'lights':
       return { lights: { ...state.lights, [event.switch]: event.to } };
+    case 'bald':
+      return { baldTires: [...new Set([...state.baldTires, event.wheel])].sort((a, b) => a - b) };
     case 'flatSpot':
     case 'blowout':
       return tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, name) : t));
+    case 'tireLost':
+      return tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, 'lose') : t));
     case 'tireRepair':
-      return tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, 'repair') : t));
+      return {
+        ...tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, 'repair') : t)),
+        ...(state.baldTires.includes(event.wheel) && { baldTires: state.baldTires.filter((w) => w !== event.wheel) }),
+      };
     case 'repair':
       return {
         ...tires((t) => tireMachine.next(t, 'repair')),
@@ -60,6 +67,7 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
         }),
         ...(Object.values(state.leaks).includes(true) && { leaks: initialCarState().leaks }),
         ...(state.brokenGears.length > 0 && { brokenGears: [] }),
+        ...(state.baldTires.length > 0 && { baldTires: [] }),
       };
     case 'part':
       return { parts: { ...state.parts, [event.part]: event.to } };

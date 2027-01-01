@@ -56,6 +56,10 @@ export interface CarEventMap {
   tireRepair: { readonly wheel: WheelIndex };
   /** A locked wheel ground a flat spot into its tire. Fired once per tire until it is repaired. */
   flatSpot: { readonly wheel: WheelIndex; readonly depth: number };
+  /** What was left of a burst tire came off the wheel, which now runs on its rim. */
+  tireLost: { readonly wheel: WheelIndex };
+  /** A tire has lost its tread, at least on one edge. Fired once per tire until it is repaired. */
+  bald: { readonly wheel: WheelIndex };
   /** A part changed its state, by command, by itself or in a crash. */
   part: { readonly part: string; readonly from: string; readonly to: string };
   /** A fluid started to leak. */

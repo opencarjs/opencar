@@ -63,7 +63,11 @@ describe('brakes', () => {
 
 describe('tires', () => {
   it('heat up and wear when sliding', () => {
-    const car = simulate({ assists: { tractionControl: false }, tires: { rear: { wear: { rate: 0.2 } } } });
+    const car = simulate({
+      assists: { tractionControl: false },
+      tires: { rear: { wear: { rate: 0.2 } }, front: { wear: { rate: 0 } } },
+      tireDamage: { wear: true },
+    });
     Object.assign(car.input, { throttle: 1, brake: 0.3 });
     run(car, 5);
     expect(car.wheels[2]!.tire.temperature).toBeGreaterThan(car.wheels[0]!.tire.temperature + 5);

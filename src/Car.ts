@@ -251,6 +251,14 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     return this.simulation.temperatures;
   }
 
+  /**
+   * Puts used tires on: 0 is new, 0.8 bald and 1 worn through. On all wheels, or on those you name.
+   * Never makes them newer, which `repairTires` does.
+   */
+  wearTires(wear: number, ...wheels: readonly WheelIndex[]): void {
+    this.simulation.wearTires(wear, ...wheels);
+  }
+
   /** What is left of each fluid, from 1 down to 0. */
   get fluids(): CarFluids {
     return this.simulation.fluids;

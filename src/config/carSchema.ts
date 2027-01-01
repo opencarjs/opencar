@@ -121,10 +121,13 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
         [220, 0.65],
       ]),
     }),
+    /** How the tread wears off. It only does with `tireDamage.wear` on. */
     wear: object({
-      /** Tread fraction lost per megajoule of sliding. 0 disables wear. */
-      rate: nonNegative(0, '1/MJ'),
-      /** Grip multiplier against wear, from 0 (new) to 1 (gone). */
+      /** Tread fraction lost per megajoule of sliding. At the default, tires last many minutes of donuts. */
+      rate: nonNegative(0.04, '1/MJ'),
+      /** Wear at which the tread is gone. From there on the cords show, until at 1 the tire is worn through. */
+      baldAt: num(0.8, { min: 0.05, max: 0.99 }),
+      /** Grip multiplier against wear, from 0 (new) to 1 (worn through). See also `baldLoss` in `surfaces`. */
       grip: curve('wear', 'multiplier', [
         [0, 1],
         [0.7, 0.95],
@@ -158,6 +161,12 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
       stiffness: num(0.08, { min: 0.01, max: 1 }),
       /** Added rolling resistance. */
       rollingResistance: nonNegative(0.12),
+      /** How far a burst tire stays on the wheel before it comes off, in metres. Spinning counts too. 0 keeps it on. */
+      staysOnFor: nonNegative(250, 'm'),
+      /** Grip that is left on the bare rim, as a fraction. */
+      rimGrip: unit(0.25),
+      /** Added rolling resistance on the bare rim. */
+      rimRollingResistance: nonNegative(0.05),
     }),
   });
 
@@ -207,6 +216,8 @@ const surface = object({
   looseness: unit(0),
   /** Extra sideways grip of tires that plough into the ground while the car slides broadside. Enough of it rolls the car. */
   digIn: nonNegative(0),
+  /** Share of the grip that a bald tire loses here. Tread clears water away and bites into loose ground. */
+  baldLoss: unit(0),
   /** Set this where the ground does not follow `simulation.roadTemperature`. */
   temperature: optional(num(0, { min: -100, max: 300, unit: 'degC' })),
 });
@@ -526,6 +537,8 @@ export const carSchema = object({
   tireDamage: object({
     /** Wheels that slide while locked grind flat spots into their tires, which then shake and thump. */
     flatSpots: bool(false),
+    /** Tread wears off where tires slide, until they are bald. */
+    wear: bool(false),
     /** Tires burst from heat, hard hits and when worn through. */
     blowouts: bool(false),
     /** How fast tires suffer. 1 is realistic, 0 stops all damage and wear. */
@@ -552,12 +565,20 @@ export const carSchema = object({
   surfaces: record(surface, {
     asphalt: { grip: 1, roughness: 0.0015 },
     concrete: { grip: 0.96, roughness: 0.001 },
-    wet: { grip: 0.68, roughness: 0.0015 },
-    dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7, digIn: 1.3 },
-    gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1, digIn: 1.4 },
-    grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55, digIn: 1.3 },
-    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5, digIn: 0.7, temperature: -3 },
-    ice: { grip: 0.12, looseness: 0.05, temperature: -5 },
+    wet: { grip: 0.68, roughness: 0.0015, baldLoss: 0.5 },
+    dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7, digIn: 1.3, baldLoss: 0.2 },
+    gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1, digIn: 1.4, baldLoss: 0.2 },
+    grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55, digIn: 1.3, baldLoss: 0.35 },
+    snow: {
+      grip: 0.32,
+      rollingResistance: 0.04,
+      roughness: 0.008,
+      looseness: 0.5,
+      digIn: 0.7,
+      baldLoss: 0.45,
+      temperature: -3,
+    },
+    ice: { grip: 0.12, looseness: 0.05, baldLoss: 0.15, temperature: -5 },
   }),
 
   audio: object({

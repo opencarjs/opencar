@@ -80,7 +80,9 @@ export class Drivetrain {
     return this.events.state.engineCondition === 'seized';
   }
   isBroken(gear: number): boolean {
-    return this.events.state.brokenGears.includes(gear);
+    const { brokenGears } = this.events.state;
+    // Asked for many times a step, and nearly always there are none.
+    return brokenGears.length > 0 && brokenGears.includes(gear);
   }
 
   /** Harms the engine by a share of its health. */
