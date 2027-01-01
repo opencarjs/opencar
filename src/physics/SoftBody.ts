@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import type { CollisionEvent } from '../state/events.js';
-import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
+import { type PushableBody, RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import { clamp, clamp01, smoothstep } from './math.js';
 import type { RigidBody } from './RigidBody.js';
 
@@ -11,6 +11,14 @@ const RINGING = 2 * Math.PI * 13;
 const BEAM_ITERATIONS = 3;
 /** Rays start this far out from the centre of the body, as a fraction of its size. */
 const CORE = 0.35;
+
+/** The mass that matters when two things meet. Against something that stands firm, it is the car's own. */
+export function combinedMass(body: RigidBody, other: PushableBody | null, point: Vector3, direction: Vector3): number {
+  const own = body.effectiveMass(point, direction);
+  if (!other) return own;
+  const its = other.effectiveMass(point, direction);
+  return (own * its) / (own + its);
+}
 
 interface Contact {
   node: number;
@@ -28,6 +36,7 @@ interface Contact {
   readonly velocity: Vector3;
   surface: string;
   object: unknown;
+  body: PushableBody | null;
 }
 
 /**
@@ -62,6 +71,8 @@ export class SoftBody {
   private readonly patch: Float64Array;
   private readonly strength: Float64Array;
   private readonly surfaceNodes: readonly number[];
+  /** Triangles of the outside, as node numbers, facing outwards. */
+  readonly hull: Uint32Array;
   private readonly beams: Uint32Array;
   private readonly beamLength: Float64Array;
   /** Contact plane per node in the car's frame: normal and offset. */
@@ -130,6 +141,7 @@ export class SoftBody {
     this.nodes = this.rest.slice();
     this.anchors = this.rest.slice();
     this.surfaceNodes = surface;
+    this.hull = this.buildHull();
     this.beams = Uint32Array.from(beams);
     this.beamLength = new Float64Array(beams.length / 2);
     this.measureBeams();
@@ -137,6 +149,29 @@ export class SoftBody {
 
   index(i: number, j: number, k: number): number {
     return i + this.nx * (j + this.ny * k);
+  }
+
+  private buildHull(): Uint32Array {
+    const triangles: number[] = [],
+      sizes = [this.nx, this.ny, this.nz] as const;
+    for (const axis of [0, 1, 2] as const) {
+      const u = ((axis + 1) % 3) as 0 | 1 | 2,
+        v = ((axis + 2) % 3) as 0 | 1 | 2;
+      for (const far of [false, true])
+        for (let a = 0; a + 1 < sizes[u]; a++)
+          for (let b = 0; b + 1 < sizes[v]; b++) {
+            const node = (da: number, db: number): number => {
+              const at: [number, number, number] = [0, 0, 0];
+              at[axis] = far ? sizes[axis] - 1 : 0;
+              at[u] = a + da;
+              at[v] = b + db;
+              return this.index(...at);
+            };
+            const [p, q, r, t] = [node(0, 0), node(1, 0), node(0, 1), node(1, 1)];
+            triangles.push(...(far ? [p, q, r, q, t, r] : [p, r, q, q, r, t]));
+          }
+    }
+    return Uint32Array.from(triangles);
   }
 
   /** Accepts new tuning. Returns false if the lattice itself must be rebuilt. */
@@ -274,6 +309,7 @@ export class SoftBody {
         velocity: new Vector3(),
         surface: '',
         object: null,
+        body: null,
       });
       contact.normal.copy(t.hit.normal);
       if (contact.normal.dot(t.direction) > 0) contact.normal.negate();
@@ -284,6 +320,7 @@ export class SoftBody {
       contact.velocity.copy(t.hit.velocity);
       contact.surface = t.hit.surface;
       contact.object = t.hit.object;
+      contact.body = t.hit.body;
       this.contacts++;
     }
 
@@ -307,7 +344,10 @@ export class SoftBody {
       const area =
         Math.abs(local.x) * patch[p]! + Math.abs(local.y) * patch[p + 1]! + Math.abs(local.z) * patch[p + 2]!;
       const yieldForce = s.crushStrength * this.strength[n]! * area * hardening;
-      const mass = body.effectiveMass(point, normal) / this.contacts;
+      const other = contact.body,
+        // Two cars feel each other twice, once from each side, and share the crushing between them.
+        share = contact.surface === 'car' ? 0.5 : 1;
+      const mass = combinedMass(body, other, point, normal) / this.contacts;
       body.velocityAt(point, t.velocity).sub(contact.velocity);
       const vn = t.velocity.dot(normal);
       // The explicit step is only stable up to a stiffness set by the mass being stopped.
@@ -317,6 +357,7 @@ export class SoftBody {
         depth > s.elasticLimit ? Math.max(elastic, Math.min(yieldForce, (mass * Math.max(0, -vn)) / dt)) : elastic;
       // Only the elastic part springs back; crushed metal does not.
       if (vn > 0) push *= depth > 1.5 * s.elasticLimit ? 0 : s.restitution;
+      push *= share;
 
       const tangent = t.velocity.addScaledVector(normal, -vn),
         slide = tangent.length();
@@ -324,9 +365,11 @@ export class SoftBody {
       t.force.copy(normal).multiplyScalar(push);
       if (slide > 1e-6) t.force.addScaledVector(tangent, -drag / slide);
       body.addForceAt(t.force, point);
+      other?.applyImpulseAt(t.force.multiplyScalar(-dt), point);
 
       if (depth > s.elasticLimit) {
-        contact.excess = this.yieldAnchor(p, local.x, local.y, local.z, depth - s.elasticLimit, s.maxDeformation);
+        const bend = (depth - s.elasticLimit) * share;
+        contact.excess = this.yieldAnchor(p, local.x, local.y, local.z, bend, s.maxDeformation);
         if (contact.excess > 1e-4) this.hard.push(contact);
       }
       contact.speed = Math.max(0, -vn);
@@ -442,10 +485,11 @@ export class SoftBody {
       { friction } = this.config.softBody;
     for (let iteration = 0; iteration < 12; iteration++) {
       for (const contact of this.hard) {
-        const { point, normal, velocity } = contact;
+        const { point, normal, velocity, body: other } = contact;
+        other?.velocityAt(point, velocity);
         const vn = body.velocityAt(point, t.velocity).sub(velocity).dot(normal);
         // Clamp the running total, not each push: later contacts may take back what earlier ones overdid.
-        const total = Math.max(0, contact.stopImpulse - vn * body.effectiveMass(point, normal));
+        const total = Math.max(0, contact.stopImpulse - vn * combinedMass(body, other, point, normal));
         const j = total - contact.stopImpulse;
         contact.stopImpulse = total;
         const tangent = t.velocity.addScaledVector(normal, -vn),
@@ -453,9 +497,10 @@ export class SoftBody {
         t.force.copy(normal).multiplyScalar(j);
         if (slide > 1e-6 && j > 0) {
           tangent.divideScalar(slide);
-          t.force.addScaledVector(tangent, -Math.min(friction * j, slide * body.effectiveMass(point, tangent)));
+          t.force.addScaledVector(tangent, -Math.min(friction * j, slide * combinedMass(body, other, point, tangent)));
         }
         body.applyImpulseAt(t.force, point);
+        other?.applyImpulseAt(t.force.negate(), point);
       }
     }
     let deepest = this.hard[0]!;

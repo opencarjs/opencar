@@ -15,6 +15,7 @@ import type { Units } from './hud/Dial.js';
 import type { Hud } from './hud/Hud.js';
 import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
 import { TELEMETRY_PAGES } from './hud/Telemetry.js';
+import type { Rivals } from './Rivals.js';
 
 const PAINTS = {
   '#c8281e': 'Signal red',
@@ -28,7 +29,7 @@ const PAINTS = {
   '#22262c': 'Graphite',
 } as const;
 
-export type Stunt = 'blowover' | 'rollover' | 'kerb';
+export type Stunt = 'blowover' | 'rollover' | 'kerb' | 'headOn' | 'sideOn';
 
 export interface Game {
   readonly car: Car<readonly CarPart[]>;
@@ -42,6 +43,7 @@ export interface Game {
   /** What is fitted to the car. Call `refit` after changing it. */
   readonly extras: { wing: boolean; popUps: boolean };
   refit(): void;
+  readonly rivals: Rivals;
   reset(): void;
   recover(): void;
   /** Throws the car into an accident and closes the menu to watch it. */
@@ -379,6 +381,27 @@ export function createTabs(game: Game): readonly Tab[] {
             if (part in game.car.state.getState().parts) game.car.send(`${part}.break`);
           },
         })),
+      ],
+    },
+    {
+      name: 'Rivals',
+      rows: [
+        {
+          kind: 'choice',
+          label: 'Other cars',
+          options: ['0', '1', '2', '3', '4'].map((value) => ({ value, label: value })),
+          get: () => String(game.rivals.amount),
+          set: (amount) => (game.rivals.amount = Number(amount)),
+        },
+        {
+          kind: 'toggle',
+          label: 'They chase you',
+          get: () => game.rivals.chasing,
+          set: (on) => (game.rivals.chasing = on),
+        },
+        { kind: 'action', label: 'Repair and park them', run: () => game.rivals.reset() },
+        { kind: 'action', label: 'Show a head-on crash', run: () => game.stunt('headOn') },
+        { kind: 'action', label: 'Show a crash from the side', run: () => game.stunt('sideOn') },
       ],
     },
     {

@@ -23,7 +23,8 @@ import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
 import { clamp, clamp01, DEG, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
-import { SoftBody } from './SoftBody.js';
+import { combinedMass, SoftBody } from './SoftBody.js';
+import { Surroundings } from './Surroundings.js';
 import { Wheel } from './Wheel.js';
 
 /** Driver controls. Write to these at any time. */
@@ -117,6 +118,10 @@ export class CarSimulation {
   readonly headlamps: readonly [Headlamp, Headlamp] = [{ level: 1 }, { level: 1 }];
   /** What was added to the car, with this car's own instance of each. */
   readonly parts: readonly { readonly definition: CarPart; readonly instance: PartInstance }[];
+  /** What the car can touch: its world, and other cars in the same {@link CarGroup}. */
+  readonly surroundings: Surroundings;
+  /** What collision events call this car. Set by `Car`. */
+  owner: unknown = null;
   /** True while the pedals are swapped because the car is reversing. */
   reversing = false;
 
@@ -139,7 +144,8 @@ export class CarSimulation {
   private readonly up = new Vector3();
   private readonly forward = new Vector3();
   private readonly left = new Vector3();
-  private readonly origin = new Vector3();
+  /** Ground-level point midway between the axles, in the last physics step. */
+  readonly origin = new Vector3();
   private readonly tmp = {
     a: new Vector3(),
     b: new Vector3(),
@@ -176,9 +182,10 @@ export class CarSimulation {
 
   constructor(
     public config: CarConfig,
-    public world: VehicleWorld,
+    world: VehicleWorld,
     parts: readonly CarPart[] = [],
   ) {
+    this.surroundings = new Surroundings(world);
     this.wheels = ([0, 1, 2, 3] as const).map((i) => new Wheel(i, config));
     this.drivetrain = new Drivetrain(config, this.events, this.fluidSystems);
     if (config.visuals.headlights) this.send('headlights.low');
@@ -354,6 +361,14 @@ export class CarSimulation {
     return condition === 'blown' || condition === 'gone';
   }
 
+  /** What the car drives on. May be swapped at any time. */
+  get world(): VehicleWorld {
+    return this.surroundings.world;
+  }
+  set world(world: VehicleWorld) {
+    this.surroundings.world = world;
+  }
+
   /** Applies a new configuration without disturbing the car's motion. */
   configure(config: CarConfig): void {
     // Keep the chassis where it is even if its centre of mass moves.
@@ -516,22 +531,45 @@ export class CarSimulation {
     this.accumulator += clamp(dt, 0, this.config.simulation.maxFrameTime);
     while (this.accumulator >= step) {
       this.accumulator -= step;
-      this.carOrigin(this.previousPosition);
-      this.previousQuaternion.copy(this.body.quaternion);
+      this.remember();
       this.step(step);
     }
-    const alpha = this.accumulator / step;
+    this.interpolate(this.accumulator / step);
+  }
+
+  /** Remembers the pose before a step, for {@link interpolate}. */
+  remember(): void {
+    this.carOrigin(this.previousPosition);
+    this.previousQuaternion.copy(this.body.quaternion);
+  }
+
+  /** Places the car between its last two steps, for rendering. */
+  interpolate(alpha: number): void {
     this.carOrigin(this.position).lerpVectors(this.previousPosition, this.position.clone(), alpha);
     this.quaternion.slerpQuaternions(this.previousQuaternion, this.body.quaternion, alpha);
   }
 
   /** One fixed physics step. Prefer {@link advance}. */
   step(dt: number): void {
-    const { body, config, wheels, drivetrain } = this;
+    this.push(dt);
+    this.body.integrateVelocity(dt);
+    this.stop(dt);
+    this.move(dt);
+  }
+
+  /** Works out where the car is and which way it points. */
+  locate(): void {
+    const { body } = this;
     this.up.set(0, 1, 0).applyQuaternion(body.quaternion);
     this.forward.set(0, 0, 1).applyQuaternion(body.quaternion);
     this.left.set(1, 0, 0).applyQuaternion(body.quaternion);
     this.carOrigin(this.origin);
+  }
+
+  /** First part of a step: all forces on the car. A {@link CarGroup} runs each part for all its cars in turn. */
+  push(dt: number): void {
+    const { body, config, wheels, drivetrain } = this;
+    this.locate();
     this.forwardSpeed = body.velocity.dot(this.forward);
 
     const { gas, brake } = this.pedals();
@@ -571,23 +609,34 @@ export class CarSimulation {
     this.updateState(brake, dt);
     this.watchAttitude();
 
-    this.softBody?.step(body, this.centerOfMass, this.world, dt);
-    body.integrateVelocity(dt);
-    this.softBody?.resolveHardContacts(body);
-    for (const w of wheels) this.hitSideways(w, dt);
-    body.integratePosition(dt);
-    const event = this.softBody?.describeImpact();
-    if (event) {
-      this.bendSuspension();
-      // Even if a listener throws.
+    this.softBody?.step(body, this.centerOfMass, this.surroundings, dt);
+  }
+
+  /** Second part: what bodywork could not stop is stopped hard. */
+  stop(dt: number): void {
+    this.softBody?.resolveHardContacts(this.body);
+    for (const w of this.wheels) this.hitSideways(w, dt);
+  }
+
+  /** Last part: moves the car and tells what it hit. Returns that, unless it was nothing. */
+  move(dt: number): CollisionEvent | null {
+    this.body.integratePosition(dt);
+    const event = this.softBody?.describeImpact() ?? null;
+    if (event) this.takeHit(event);
+    return event;
+  }
+
+  /** Everything a collision does besides denting the body. */
+  takeHit(event: CollisionEvent): void {
+    this.bendSuspension();
+    // Even if a listener throws.
+    try {
+      this.events.emit('collision', event);
+    } finally {
       try {
-        this.events.emit('collision', event);
+        this.breakMechanics(event);
       } finally {
-        try {
-          this.breakMechanics(event);
-        } finally {
-          this.breakParts(event);
-        }
+        this.breakParts(event);
       }
     }
   }
@@ -722,7 +771,7 @@ export class CarSimulation {
     /** Looks for ground at some distance ahead of the hub. Returns how far below the mount it is. */
     const probe = (offset: number): number => {
       t.ray.copy(c.mount).addScaledVector(up, lift).addScaledVector(heading, offset);
-      if (!this.world.raycast(t.ray, t.down, range, w.hit.reset())) return Infinity;
+      if (!this.surroundings.raycast(t.ray, t.down, range, w.hit.reset())) return Infinity;
       const normal = w.hit.normal.dot(t.down) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
       const tilt = normal.dot(up);
       if (tilt < MIN_GROUND_COSINE) return Infinity;
@@ -737,6 +786,7 @@ export class CarSimulation {
         w.contactPoint.copy(t.ray).addScaledVector(t.down, w.hit.distance);
         w.contactNormal.copy(normal);
         w.surfaceName = w.hit.surface;
+        w.groundBody = w.hit.body;
         t.c.copy(w.hit.velocity);
         edge = offset;
       }
@@ -782,7 +832,7 @@ export class CarSimulation {
     body.velocityAt(w.contactPoint, t.v).sub(t.c);
     c.vx = t.v.dot(c.heading);
     c.vy = t.v.dot(c.leftward);
-    if (step > 0.03 && edge * c.vx > 0) this.reportKerb(w, Math.abs(c.vx), 'front');
+    if (step > 0.03 && edge * c.vx > 0 && !w.groundBody) this.reportKerb(w, Math.abs(c.vx), 'front');
     // Lean of the wheel to its own right, measured from the road.
     const lean = -w.side * w.camber;
     c.lean = left.dot(w.contactNormal) * Math.cos(lean) + c.tilt * Math.sin(lean);
@@ -804,20 +854,23 @@ export class CarSimulation {
     side.multiplyScalar(Math.sign(across));
     // Lying on its side, the car has its bodywork to land on.
     if (Math.abs(side.y) > 0.7) return;
-    if (!this.world.raycast(from, side, width / 2 + Math.abs(across) * dt, w.hit.reset())) return;
+    if (!this.surroundings.raycast(from, side, width / 2 + Math.abs(across) * dt, w.hit.reset())) return;
     const normal = w.hit.normal.dot(side) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
     if (normal.dot(side) > -0.6) return;
     const point = t.c.copy(from).addScaledVector(side, w.hit.distance),
       closing = body.velocityAt(point, t.v).sub(w.hit.velocity).dot(normal);
     if (closing >= 0) return;
-    const mass = body.effectiveMass(point, normal);
+    const other = w.hit.body,
+      mass = combinedMass(body, other, point, normal);
     const along = t.v.addScaledVector(normal, -closing);
     const push = Math.min(-closing * mass * 0.7, RIM_STRENGTH * dt),
       scrape = Math.min(along.length() * mass * 0.5, push * 0.5);
     const impulse = normal.multiplyScalar(push);
     if (scrape > 1e-6) impulse.addScaledVector(along.normalize(), -scrape);
     body.applyImpulseAt(impulse, point);
-    if (closing < -1) this.reportKerb(w, -closing, 'side');
+    other?.applyImpulseAt(impulse.negate(), point);
+    // Another car is no kerb.
+    if (closing < -1 && !other) this.reportKerb(w, -closing, 'side');
   }
 
   private reportKerb(w: Wheel, speed: number, from: 'front' | 'side'): void {
@@ -902,7 +955,16 @@ export class CarSimulation {
           .multiplyScalar(c.fx * k)
           .addScaledVector(c.leftward, c.fy * k);
         body.addForceAt(t.a, w.contactPoint);
-        if (c.pushed !== 0) body.addForceAt(t.a.copy(c.heading).multiplyScalar(-c.pushed / substeps), w.contactPoint);
+        // Standing on another car or on something else that gives way, the wheel presses on it.
+        if (w.groundBody)
+          w.groundBody.applyImpulseAt(
+            t.b.copy(t.a).addScaledVector(w.contactNormal, w.load).multiplyScalar(-dt),
+            w.contactPoint,
+          );
+        if (c.pushed !== 0) {
+          body.addForceAt(t.a.copy(c.heading).multiplyScalar(-c.pushed / substeps), w.contactPoint);
+          w.groundBody?.applyImpulseAt(t.a.multiplyScalar(-dt), w.contactPoint);
+        }
       }
       w.roadTemperature = w.surface.temperature ?? roadTemperature;
       w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, dt);

@@ -348,6 +348,27 @@ const car = new Car(config, {
 
 The body bends in crashes without any preparation. Set `chassis` and `tires` sizes to match your model. Return `false` from `deformable(mesh)` for parts that should stay rigid.
 
+## Several cars
+
+Cars in a `CarGroup` can hit each other. Update the group instead of its cars:
+
+```ts
+import { Car, CarGroup } from 'opencarjs';
+
+const group = new CarGroup([player, rival], { draft: true });
+
+// In your loop:
+group.update(deltaSeconds);
+
+player.on('collision', ({ object, speed }) => {
+  if (object === rival) console.log(`Hit at ${speed} m/s`);
+});
+```
+
+Both cars crumple, and the heavier one pushes the lighter one along. `draft: true` works out who drives in whose draft; leave it off to send it yourself. Add and remove cars at any time, and take a car out before you dispose it. For traffic, set `lights.beams.enabled: false`, which saves three lights per car.
+
+`SimulationGroup` does the same for `CarSimulation`s.
+
 ## Your own physics world
 
 Anything that can cast a ray can carry the car:
@@ -365,11 +386,9 @@ const world: VehicleWorld = {
     return true;
   },
 };
-
-car.on('collision', ({ object, point, normal, impulse }) => {
-  // Push your own bodies with -normal * impulse at point.
-});
 ```
+
+To let the car push your bodies, give `hit.body` an object with `velocityAt`, `effectiveMass` and `applyImpulseAt`. The car then pushes as hard as it is pushed, and crumples less on light things.
 
 Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
@@ -404,7 +423,7 @@ Hold the brake at a standstill to reverse. Turn that off with `assists.autoRever
 
 ## Limits
 
-- Cars do not collide with each other, only with the world.
+- Cars only hit each other inside a `CarGroup`. Their wheels are not part of the shape others feel.
 - Parts bend but never come off, and glass does not break.
 - A kerb higher than the ground clearance catches the floor of the car and stops it.
 - The model is meant as a good default, not a replica of any real car. Neither are the physics of a preset.

@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
 import { defaultCarConfig } from '../config/index.js';
 import type { WheelIndex } from '../state/events.js';
-import { RayHit } from '../world/VehicleWorld.js';
+import { type PushableBody, RayHit } from '../world/VehicleWorld.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, towardsZero } from './math.js';
 import { exchangeHeat } from './PowertrainHeat.js';
 import { Tire } from './Tire.js';
@@ -56,6 +56,8 @@ export class Wheel {
   readonly contactPoint = new Vector3();
   readonly contactNormal = new Vector3(0, 1, 0);
   readonly hit = new RayHit();
+  /** What the wheel stands on, if that gives way. */
+  groundBody: PushableBody | null = null;
 
   /** Disc temperature in degC. */
   brakeTemperature = 0;

@@ -1,5 +1,15 @@
 import { type Quaternion, Vector3 } from 'three';
 
+/** Something a car can push, such as another car or a crate from your physics engine. */
+export interface PushableBody {
+  /** Velocity of a point on it, in world space and m/s. */
+  velocityAt(point: Vector3, out: Vector3): Vector3;
+  /** The mass felt when pushing at `point` along the unit vector `direction`, in kg. */
+  effectiveMass(point: Vector3, direction: Vector3): number;
+  /** Takes a push in N*s. */
+  applyImpulseAt(impulse: Vector3, point: Vector3): void;
+}
+
 /** Filled in by {@link VehicleWorld.raycast}. Every field except `distance` and `normal` has a usable default. */
 export class RayHit {
   distance = 0;
@@ -11,6 +21,8 @@ export class RayHit {
   readonly velocity = new Vector3();
   /** Anything you want back in collision events. */
   object: unknown = null;
+  /** Set this if the thing gives way. The car then pushes it exactly as hard as it is pushed itself. */
+  body: PushableBody | null = null;
 
   reset(): this {
     this.distance = 0;
@@ -18,6 +30,17 @@ export class RayHit {
     this.surface = 'asphalt';
     this.velocity.set(0, 0, 0);
     this.object = null;
+    this.body = null;
+    return this;
+  }
+
+  copy(from: RayHit): this {
+    this.distance = from.distance;
+    this.normal.copy(from.normal);
+    this.surface = from.surface;
+    this.velocity.copy(from.velocity);
+    this.object = from.object;
+    this.body = from.body;
     return this;
   }
 }
