@@ -335,6 +335,16 @@ export function createTabs(game: Game): readonly Tab[] {
           (c) => c.mechanicalDamage.gears,
           (gears) => ({ mechanicalDamage: { gears } }),
         ),
+        toggle(
+          'Clutch can burn',
+          (c) => c.mechanicalDamage.clutch,
+          (clutch) => ({ mechanicalDamage: { clutch } }),
+        ),
+        toggle(
+          'Differentials can break',
+          (c) => c.mechanicalDamage.differentials,
+          (differentials) => ({ mechanicalDamage: { differentials } }),
+        ),
         range(
           'Leak and wear rate',
           [0, 10],
@@ -359,6 +369,12 @@ export function createTabs(game: Game): readonly Tab[] {
           kind: 'action',
           label: 'Break the current gear',
           run: () => game.car.gear !== 0 && game.car.breakGear(game.car.gear),
+        },
+        { kind: 'action', label: 'Wear out the clutch', run: () => game.car.wearClutch(0.5) },
+        {
+          kind: 'action',
+          label: 'Break a differential',
+          run: () => game.car.breakDifferential(game.car.config.drivetrain.layout === 'fwd' ? 'front' : 'rear'),
         },
         ...(['Front left', 'Front right', 'Rear left', 'Rear right'] as const).map((name, i): Row => ({
           kind: 'action',
