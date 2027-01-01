@@ -1,5 +1,7 @@
 # Third-party notices
 
+The example in `examples/newyork/city` is a changed copy of [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, under the MIT licence in that folder. It is not part of the npm package.
+
 ## firing-order
 
 The engine sound is [firing-order](https://github.com/Meenic/firing-order) by Meenic and contributors, compiled to WebAssembly. It is included in `dist/audio/worklet.generated.js`.

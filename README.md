@@ -79,12 +79,13 @@ const car = new Car({}, { world: new MeshWorld(levelGroup), position: new THREE.
 
 Each is one short file to copy from.
 
-| Example                                                                                        | Shows                                                        |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))            | A complete first scene: ground, light, keys, camera, sound   |
-| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts)) | A `.glb` with its own wheels, lamps, and parts that come off |
-| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))               | Driving on Rapier colliders and pushing its bodies           |
-| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))     | The starter as components                                    |
+| Example                                                                                        | Shows                                                                    |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))            | A complete first scene: ground, light, keys, camera, sound               |
+| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts)) | A `.glb` with its own wheels, lamps, and parts that come off             |
+| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))               | Driving on Rapier colliders and pushing its bodies                       |
+| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))     | The starter as components                                                |
+| [New York](https://opencarjs.vercel.app/newyork/) ([code](examples/newyork/taxi.ts))           | Driving in a world that exists already: Mr.doob's city, with its traffic |
 
 To move the car, call `car.reset({ position, quaternion })`. Setting `car.position` has no effect, because the physics overwrites it.
 
