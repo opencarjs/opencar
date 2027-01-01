@@ -12,6 +12,14 @@ const FROM = -150,
 export const scaleEnd = (limiterRpm: number): number => Math.ceil((limiterRpm + 400) / 1000) * 1000;
 export const dialAngle = (rpm: number, end: number): number => FROM + (TO - FROM) * Math.max(0, Math.min(1, rpm / end));
 
+/** Is ABS easing a brake right now? It has no say over the handbrake, so that part does not count. */
+export function absWorks({ simulation, input, config }: Car): boolean {
+  return simulation.wheels.some((w) => {
+    const hand = w.axle === 'rear' ? Math.min(1, input.handbrake) * config.brakes.handbrakeTorque * w.brakeFade : 0;
+    return w.absRelease < 0.97 && w.brakeTorque - hand > 1;
+  });
+}
+
 /** Rev counter with gear, speed and warning lights. */
 export class Dial {
   readonly element: SVGSVGElement;
@@ -65,7 +73,7 @@ export class Dial {
 
   update(car: Car, units: Units): void {
     const { limiterRpm } = car.config.engine,
-      { drivetrain, wheels, tractionLimit } = car.simulation;
+      { drivetrain, tractionLimit } = car.simulation;
     if (limiterRpm !== this.limiter) this.draw(limiterRpm);
     this.needle.setAttribute('transform', `rotate(${dialAngle(car.rpm, scaleEnd(limiterRpm)).toFixed(2)})`);
     this.boost.setAttribute('d', drivetrain.boost > 0.02 ? arc(-130, -130 + 260 * drivetrain.boost, 21.5) : '');
@@ -73,11 +81,7 @@ export class Dial {
     this.gearbox.dataset['state'] = car.rpm > limiterRpm * 0.95 ? 'red' : car.gear > 0 ? 'drive' : 'idle';
     this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
     this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
-    const working = [
-      wheels.some((w) => w.absRelease < 0.97 && w.brakeTorque > 0),
-      tractionLimit < 0.97,
-      car.input.handbrake > 0.05,
-    ];
+    const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
     this.lights.forEach((light, i) => light.classList.toggle('on', working[i]));
   }
 }

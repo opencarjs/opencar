@@ -157,7 +157,8 @@ const menu = new Menu(
 /** A car at speed freezes behind the menu. A parked one keeps running, so you see and hear what you change. */
 let frozen = false;
 function openMenu(): void {
-  frozen = Math.abs(car.speed) > 1.5;
+  // Any direction counts: a car sliding sideways has no forward speed.
+  frozen = car.simulation.body.velocity.length() > 1.5;
   controls.inMenu = true;
   document.body.classList.add('in-menu');
   menu.show();

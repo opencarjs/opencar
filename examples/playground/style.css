@@ -265,7 +265,8 @@ body[data-device='gamepad'] .keyboard {
 }
 #telemetry canvas {
   display: block;
-  width: clamp(260px, 42vh, 420px);
+  /* The last part is what the panel's own padding and the screen edges leave. */
+  width: min(clamp(260px, 42vh, 420px), 100vw - 2 * var(--edge) - 32px);
   aspect-ratio: 320 / 236;
 }
 

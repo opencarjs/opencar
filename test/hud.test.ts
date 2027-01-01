@@ -2,9 +2,9 @@ import { expect, it } from 'bun:test';
 
 import { BoxGeometry, Group, Mesh, PlaneGeometry } from 'three';
 
-import { dialAngle, scaleEnd } from '../examples/playground/hud/Dial.js';
+import { absWorks, dialAngle, scaleEnd } from '../examples/playground/hud/Dial.js';
 import { mapShapes } from '../examples/playground/hud/RoundMap.js';
-import { presets, resolveCarConfig } from '../src/index.js';
+import { Car, presets, resolveCarConfig } from '../src/index.js';
 
 it('leaves room for some red on every rev counter, and keeps the needle on the scale', () => {
   for (const limiter of [
@@ -36,4 +36,25 @@ it('draws turned and moved things where they stand, and leaves the ground out', 
     zs = shapes[0]!.outline.map(([, z]) => z);
   expect([Math.min(...xs), Math.max(...xs)].map(Math.round)).toEqual([119, 121]);
   expect([Math.min(...zs), Math.max(...zs)].map(Math.round)).toEqual([-10, 0]);
+});
+
+it.each([
+  ['brake', true],
+  ['handbrake', false],
+] as const)('lights the ABS lamp for the %s: %p', (pedal, expected) => {
+  const car = new Car({ assists: { abs: true } });
+  car.input.throttle = 1;
+  for (let i = 0; i < 240; i++) car.update(1 / 60);
+  car.input.throttle = 0;
+  car.input[pedal] = 1;
+  let lit = false,
+    eased = false;
+  for (let i = 0; i < 60; i++) {
+    car.update(1 / 60);
+    lit ||= absWorks(car);
+    eased ||= car.simulation.wheels.some((w) => w.absRelease < 0.97);
+  }
+  // Both lock the wheels far enough for ABS to react. Only one of them is its business.
+  expect(eased).toBe(true);
+  expect(lit).toBe(expected);
 });

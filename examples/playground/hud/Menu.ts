@@ -63,6 +63,7 @@ interface Live {
 export class Menu {
   private readonly tabBar: HTMLElement;
   private readonly panel: HTMLElement;
+  private readonly resume: HTMLElement;
   private readonly tabButtons: readonly HTMLButtonElement[];
   private live: readonly Live[] = [];
   private tab = 0;
@@ -84,7 +85,8 @@ export class Menu {
       return button;
     });
     this.tabBar.append(...this.tabButtons);
-    dialog.querySelector('#resume')!.addEventListener('click', () => this.close());
+    this.resume = dialog.querySelector<HTMLElement>('#resume')!;
+    this.resume.addEventListener('click', () => this.close());
     // The browser's own way to close a dialog, for example a back gesture.
     dialog.addEventListener('cancel', (event) => {
       event.preventDefault();
@@ -132,6 +134,7 @@ export class Menu {
     else if (step === 'previousTab') this.show(this.tab - 1);
     else if (step === 'up') this.focus(this.rows[this.tab]! - 1);
     else if (step === 'down') this.focus(this.rows[this.tab]! + 1);
+    else if (step === 'accept' && document.activeElement === this.resume) this.close();
     else if (step === 'accept') row?.accept();
     else row?.step(step === 'right' ? 1 : -1);
   }
@@ -202,7 +205,9 @@ export class Menu {
           changed(() => row.set(select.value)),
         );
         const step = (direction: 1 | -1): void => {
-          const at = row.options.findIndex((o) => o.value === row.get());
+          const found = row.options.findIndex((o) => o.value === row.get());
+          // A value that is not on the list counts as lying between the last and the first.
+          const at = found < 0 && direction < 0 ? 0 : found;
           changed(() => row.set(row.options[(at + direction + row.options.length) % row.options.length]!.value))();
         };
         const arrow = (direction: 1 | -1, title: string): HTMLButtonElement => {

@@ -56,7 +56,7 @@ export class RoundMap {
     const { element, context: c } = this;
     const size = Math.round(element.clientWidth * Math.min(devicePixelRatio, 2));
     if (size === 0) return;
-    if (element.width !== size) element.width = element.height = size;
+    if (element.width !== size || element.height !== size) element.width = element.height = size;
     const radius = size / 2,
       scale = radius / RANGE,
       forward = new Vector3(0, 0, 1).applyQuaternion(car.quaternion),

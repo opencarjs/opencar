@@ -13,6 +13,7 @@ export const BINDINGS: readonly { readonly name: string; readonly keys: string; 
   { name: 'Back to the start', keys: 'R', pad: 'Y' },
   { name: 'Repair', keys: 'F', pad: 'In the menu' },
   { name: 'Telemetry', keys: 'T', pad: 'In the menu' },
+  { name: 'Telemetry page', keys: 'Page Up, Page Down', pad: 'In the menu' },
   { name: 'Menu', keys: 'Esc', pad: 'Menu' },
 ];
 
