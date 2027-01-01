@@ -1,5 +1,5 @@
 /** Builds the playground and the examples into one website: the playground at /, each example at /its-name/. */
-import { readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, readdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const path = (relative: string): string => fileURLToPath(new URL(relative, import.meta.url)),
@@ -13,4 +13,6 @@ const others = readdirSync(examples, { withFileTypes: true })
 const define = { 'process.env.NODE_ENV': '"production"' };
 await Bun.build({ entrypoints: [`${examples}/playground/index.html`], outdir, minify: true, define });
 await Bun.build({ entrypoints: others, root: examples, outdir, publicPath: '/', minify: true, define });
+// The picture that other sites show next to a link. Its address has to stay the same.
+copyFileSync(`${examples}/playground/card.jpg`, `${outdir}/card.jpg`);
 console.log(`Built the playground and ${others.length} examples`);
