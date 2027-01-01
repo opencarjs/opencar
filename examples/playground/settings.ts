@@ -144,6 +144,20 @@ export function createTabs(game: Game): readonly Tab[] {
       name: 'Tuning',
       rows: [
         range(
+          'Air temperature',
+          [-20, 50],
+          (c) => c.simulation.ambientTemperature,
+          (ambientTemperature) => ({ simulation: { ambientTemperature } }),
+          fixed(0, ' °C'),
+        ),
+        range(
+          'Tarmac temperature',
+          [-20, 70],
+          (c) => c.simulation.roadTemperature,
+          (roadTemperature) => ({ simulation: { roadTemperature } }),
+          fixed(0, ' °C'),
+        ),
+        range(
           'Front grip',
           [0.2, 2],
           (c) => c.tires.front.lateralGrip,
@@ -191,11 +205,6 @@ export function createTabs(game: Game): readonly Tab[] {
           (c) => c.brakes.glow.startTemperature,
           (v) => ({ brakes: { glow: { startTemperature: v } } }),
           fixed(0, ' °C'),
-        ),
-        toggle(
-          'Tires can burst',
-          (c) => c.tires.front.blowout.enabled,
-          (enabled) => ({ tires: { front: { blowout: { enabled } }, rear: { blowout: { enabled } } } }),
         ),
         toggle(
           'Brake fade',
@@ -264,8 +273,26 @@ export function createTabs(game: Game): readonly Tab[] {
       ],
     },
     {
-      name: 'Break',
+      name: 'Damage',
       rows: [
+        toggle(
+          'Flat spots',
+          (c) => c.tireDamage.flatSpots,
+          (flatSpots) => ({ tireDamage: { flatSpots } }),
+        ),
+        toggle(
+          'Tires can burst',
+          (c) => c.tireDamage.blowouts,
+          (blowouts) => ({ tireDamage: { blowouts } }),
+        ),
+        range(
+          'Tire damage rate',
+          [0, 10],
+          (c) => c.tireDamage.rate,
+          (rate) => ({ tireDamage: { rate } }),
+          (v) => `${v.toFixed(1)} x`,
+        ),
+        { kind: 'action', label: 'New tires', run: () => game.car.repairTires() },
         { kind: 'action', label: 'Repair everything', run: () => game.repair() },
         ...(['Front left', 'Front right', 'Rear left', 'Rear right'] as const).map((name, i): Row => ({
           kind: 'action',

@@ -180,6 +180,10 @@ export class Telemetry {
       this.text(`${w.brakeTemperature.toFixed(0)}°`, x + 50, y + 72, 28);
       this.text('disc', x + 98, y + 72, 14, DIM);
     });
+    const { air, road } = car.temperatures,
+      onRoad = road.reduce((sum, t) => sum + t, 0) / road.length;
+    this.text(`Air ${air.toFixed(0)}°`, 20, 231, 15);
+    this.text(`Road ${onRoad.toFixed(0)}°`, 98, 231, 15);
   }
 
   private body(car: Car): void {

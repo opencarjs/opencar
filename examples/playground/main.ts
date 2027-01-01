@@ -126,6 +126,7 @@ function listen(): void {
   current.on('part', ({ part, to }) => {
     if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
   });
+  current.on('tireRepair', () => hud.say('New tires fitted'));
   current.on('flatSpot', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
 }
 listen();

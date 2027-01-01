@@ -357,7 +357,7 @@ body[data-device='gamepad'] .keyboard {
 }
 [role='tab'] {
   flex: none;
-  padding: 6px 10px 8px;
+  padding: 6px 8px 8px;
   border: 0;
   background: none;
   color: var(--quiet);
