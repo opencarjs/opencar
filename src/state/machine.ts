@@ -4,6 +4,7 @@ type KeysOfEach<T> = T extends unknown ? keyof T : never;
 /** A finite state machine: plain data plus a pure function. It keeps no state of its own. */
 export interface Machine<S extends string, E extends string> {
   readonly initial: S;
+  readonly states: readonly S[];
   readonly events: readonly E[];
   /** The state an event leads to. Events that mean nothing in a state leave it as it is. */
   next(state: S, event: E): S;
@@ -28,6 +29,7 @@ export function createMachine<const T extends Table<T>>(
   const rows = table as Readonly<Record<S, Readonly<Partial<Record<E, S>>>>>;
   return {
     initial,
+    states: Object.keys(rows) as S[],
     events: [...new Set(Object.values<object>(rows).flatMap((row) => Object.keys(row)))] as E[],
     next: (state, event) => (Object.hasOwn(rows[state], event) ? rows[state][event]! : state),
   };

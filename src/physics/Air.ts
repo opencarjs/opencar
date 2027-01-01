@@ -4,10 +4,25 @@ import type { CarConfig } from '../config/index.js';
 import type { CarState } from '../state/carState.js';
 import { clamp, clamp01, noise3 } from './math.js';
 import type { RigidBody } from './RigidBody.js';
+import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import type { Wheel } from './Wheel.js';
 
 /** Seconds the air takes to follow when the car drives into or out of a draft. */
 const DRAFT_LAG = 0.25;
+
+const SAVED = [
+  'drag',
+  'downforceFront',
+  'downforceRear',
+  'lift',
+  'speed',
+  'ahead',
+  'angle',
+  'draft',
+  'exposure',
+  'wind',
+  'time',
+] as const;
 
 /** Wind forces on the body. All numbers are from the last physics step. */
 export class Air {
@@ -40,6 +55,14 @@ export class Air {
   reset(): void {
     this.drag = this.downforceFront = this.downforceRear = this.lift = this.angle = this.draft = this.exposure = 0;
     this.speed = this.ahead = 0;
+  }
+
+  save(): SavedFields {
+    return saveFields(this, SAVED);
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    loadFields(this, SAVED, saved, where);
   }
 
   /** Share of rear downforce that is left behind another car. */

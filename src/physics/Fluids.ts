@@ -2,7 +2,9 @@ import type { CarConfig } from '../config/index.js';
 import { type Fluid, fluidNames } from '../state/carState.js';
 import type { EventSpine } from '../state/EventSpine.js';
 import { clamp01, ease, noise3, smoothstep } from './math.js';
+import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 
+const SAVED = ['levels', 'flow', 'feeding', 'time'] as const;
 /** Below this level a pump starts to draw air. */
 const LOW = 0.25;
 
@@ -16,6 +18,14 @@ export class Fluids {
   private time = 0;
 
   constructor(private readonly events: EventSpine) {}
+
+  save(): SavedFields {
+    return saveFields(this, SAVED);
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    loadFields(this, SAVED, saved, where);
+  }
 
   /** How well a fluid still does its job, from 1 down to 0. A little can be missing without harm. */
   supply(fluid: Fluid): number {

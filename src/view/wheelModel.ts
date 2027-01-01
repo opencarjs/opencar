@@ -396,6 +396,12 @@ export class Spokes extends Group {
     return smoothstep(BLUR_FROM, BLUR_FULL, this.turn);
   }
 
+  /** The wheel is about to jump to another angle, which is no fast turn. */
+  jump(): void {
+    this.rotationBefore = null;
+    this.turn = 0;
+  }
+
   /** Call once per picture with the wheel's rotation in radians. */
   pose(rotation: number): void {
     const turned = this.rotationBefore === null ? 0 : Math.abs(rotation - this.rotationBefore);

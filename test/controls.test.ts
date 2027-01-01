@@ -102,7 +102,7 @@ describe('keyboard', () => {
 
   it('fires each action once per press', () => {
     const t = setup();
-    for (const code of ['KeyE', 'KeyQ', 'Tab', 'KeyR', 'KeyF']) {
+    for (const code of ['KeyE', 'KeyQ', 'Tab', 'Backspace', 'KeyF']) {
       t.press(code);
       t.press(code, { repeat: true });
     }
@@ -152,7 +152,7 @@ describe('Xbox controller', () => {
     expect(t.devices).toEqual([]);
   });
 
-  it('shifts, resets and switches the camera once per press', () => {
+  it('shifts and switches the camera once per press', () => {
     const t = setup();
     t.plug(xbox());
     t.run();
@@ -162,7 +162,7 @@ describe('Xbox controller', () => {
       t.plug(xbox());
       t.run(3);
     }
-    expect(t.actions).toEqual(['shiftUp', 'shiftDown', 'camera', 'reset']);
+    expect(t.actions).toEqual(['shiftUp', 'shiftDown', 'camera']);
   });
 
   it('looks where the right stick points', () => {

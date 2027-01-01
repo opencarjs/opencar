@@ -1,3 +1,5 @@
+import { asList, misfit, type Saved } from './snapshot.js';
+
 /** A tire keeps this many flat faces. Another one takes the place of the shallowest. */
 const MOST = 12;
 /** As a share of the radius. Also holds if the tire is made smaller later. */
@@ -57,6 +59,20 @@ export class FlatSpots {
     }
     spot.depth = Math.min(spot.depth + amount, this.radius() * DEEPEST, Math.max(most, spot.depth));
     this.depth = Math.max(this.depth, spot.depth);
+    this.version++;
+  }
+
+  save(): Saved {
+    return this.spots.map(({ angle, depth }) => [angle, depth]);
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    this.spots = asList(saved, where).map((spot) => {
+      const [angle, depth] = asList(spot, where, 2);
+      if (typeof angle !== 'number' || typeof depth !== 'number') throw misfit(where);
+      return { angle, depth };
+    });
+    this.depth = Math.max(0, ...this.spots.map((s) => s.depth));
     this.version++;
   }
 

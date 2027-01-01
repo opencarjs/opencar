@@ -6,10 +6,33 @@ import type { WheelIndex } from '../state/events.js';
 import { type PushableBody, RayHit } from '../world/VehicleWorld.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, towardsZero } from './math.js';
 import { exchangeHeat } from './PowertrainHeat.js';
+import { asFields, loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import { Tire } from './Tire.js';
 
 /** How far the edge of the rim stands out over `rimRadius`, in metres. */
 const FLANGE = 0.006;
+const SAVED = [
+  'damage',
+  'steerAngle',
+  'camber',
+  'compression',
+  'hubSpeed',
+  'suspensionForce',
+  'spin',
+  'rotation',
+  'deflection',
+  'load',
+  'grounded',
+  'surfaceName',
+  'roadTemperature',
+  'contactPoint',
+  'contactNormal',
+  'brakeTemperature',
+  'brakeLineTemperature',
+  'brakeTorque',
+  'brakeEnergy',
+  'absRelease',
+] as const;
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
 export type AxleName = 'front' | 'rear';
 
@@ -151,6 +174,18 @@ export class Wheel {
   get tireStiffness(): number {
     const { verticalStiffness, blowout } = this.tireConfig;
     return verticalStiffness * lerp(blowout.stiffness, 1, this.tire.pressure);
+  }
+
+  save(): SavedFields {
+    return { ...saveFields(this, SAVED), tire: this.tire.save() };
+  }
+
+  restore(saved: Saved | undefined, where: string, config: CarConfig): void {
+    loadFields(this, SAVED, saved, where);
+    this.tire.load(asFields(saved, where)['tire'], `${where}.tire`);
+    this.surface = config.surfaces[this.surfaceName] ?? config.surfaces['asphalt']!;
+    this.groundBody = null;
+    this.updateFade(config);
   }
 
   /** Brake and rolling resistance. Friction can stop the wheel but never reverse it. */

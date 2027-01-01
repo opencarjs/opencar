@@ -9,6 +9,7 @@ import {
   type CarFluids,
   type CarFuel,
   type CarInput,
+  type CarSave,
   CarSimulation,
   type CarTemperatures,
   type Pose,
@@ -289,6 +290,21 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
   /** Breaks a gear for good, so that it gives no drive. `-1` is reverse. An automatic gearbox skips broken gears. */
   breakGear(gear: number): void {
     this.simulation.breakGear(gear);
+  }
+
+  /**
+   * Everything about the car as plain data: where it is, how fast, how dented, worn, hot and full. It survives
+   * `JSON.stringify`. Keep `car.config` along with it if that can change.
+   */
+  save(): CarSave {
+    return this.simulation.save();
+  }
+
+  /** Puts the car back into a saved state. Throws and changes nothing if the save does not fit this car. */
+  load(save: CarSave): void {
+    this.simulation.load(save);
+    this.syncPose();
+    this.view.jump();
   }
 
   /** Litres in the tank, and what the engine burns. */

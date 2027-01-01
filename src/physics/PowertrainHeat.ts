@@ -2,6 +2,7 @@ import type { CarConfig, DifferentialConfig } from '../config/index.js';
 import type { Differential } from '../state/carState.js';
 import type { Fluids } from './Fluids.js';
 import { clamp01, lerp, sampleCurve, smoothstep } from './math.js';
+import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 
 /**
  * Temperature after `dt` of heating while touching other things. Implicit, so that it stays stable with any
@@ -22,6 +23,7 @@ export function exchangeHeat(
   return (temperature + k * (power + inflow)) / (1 + k * conductance);
 }
 
+const SAVED = ['engine', 'coolant', 'transmission', 'clutch', 'differentials'] as const;
 const housingsOf = ({ drivetrain: d }: CarConfig): readonly (readonly [Differential, DifferentialConfig])[] => [
   ['front', d.frontDifferential],
   ['center', d.centerDifferential],
@@ -68,6 +70,15 @@ export class PowertrainHeat {
     this.transmission = this.config.transmission.thermal.initialTemperature;
     this.clutch = this.config.transmission.clutch.thermal.initialTemperature;
     for (const [d, c] of this.housings) this.differentials[d] = c.thermal.initialTemperature;
+    this.updateEffects();
+  }
+
+  save(): SavedFields {
+    return saveFields(this, SAVED);
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    loadFields(this, SAVED, saved, where);
     this.updateEffects();
   }
 

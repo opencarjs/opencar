@@ -5,6 +5,7 @@ import type { EventSpine } from '../state/EventSpine.js';
 import type { Fluids } from './Fluids.js';
 import { clamp, clamp01, ease, lerp, RPM, sampleCurve, smoothstep } from './math.js';
 import { PowertrainHeat } from './PowertrainHeat.js';
+import { asFields, asList, loadFields, misfit, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import type { Wheel } from './Wheel.js';
 
 /** Health below which the engine counts as damaged. */
@@ -17,6 +18,27 @@ const BURNT = 0.02;
 const SCUFF = 0.06;
 /** Friction of a seized engine in N*m. */
 const SEIZED_FRICTION = 600;
+
+const SAVED = [
+  'engineSpeed',
+  'gear',
+  'ignition',
+  'throttle',
+  'boost',
+  'engineTorque',
+  'clutchTorque',
+  'clutchEngagement',
+  'limiting',
+  'health',
+  'clutchWear',
+  'differentialHarm',
+  'sinceShift',
+  'shiftThrottle',
+  'limiterTime',
+  'starter',
+  'shaftSpeed',
+  'burnt',
+] as const;
 
 interface Shift {
   readonly from: number;
@@ -213,6 +235,33 @@ export class Drivetrain {
       while (this.gear < t.gears.length && this.measureShaft(wheels, this.nominalRatio()) > enough) this.gear++;
     }
     this.engineSpeed = clamp(this.measureShaft(wheels, this.nominalRatio()), e.idleRpm * RPM, e.limiterRpm * RPM);
+  }
+
+  save(): SavedFields {
+    return {
+      ...saveFields(this, SAVED),
+      heat: this.heat.save(),
+      shift: this.shift && { ...this.shift },
+      gearHarm: [...this.gearHarm].map(([gear, harm]) => [gear, harm]),
+    };
+  }
+
+  /** Needs the state of the car to be loaded already. */
+  load(saved: Saved | undefined, where: string): void {
+    loadFields(this, SAVED, saved, where);
+    const { heat, shift, gearHarm } = asFields(saved, where);
+    this.heat.load(heat, `${where}.heat`);
+    const going: Shift = { from: 0, to: 0, time: 0, engaged: false };
+    if (shift !== null) loadFields(going, Object.keys(going), shift, `${where}.shift`);
+    this.shift = shift === null ? null : going;
+    this.gearHarm.clear();
+    for (const entry of asList(gearHarm, `${where}.gearHarm`)) {
+      const [gear, harm] = asList(entry, `${where}.gearHarm`, 2);
+      if (typeof gear !== 'number' || typeof harm !== 'number') throw misfit(`${where}.gearHarm`);
+      this.gearHarm.set(gear, harm);
+    }
+    // The save may come from a car with more gears.
+    this.configure(this.config);
   }
 
   isDriven(wheel: Wheel): boolean {

@@ -5,10 +5,12 @@ import type { CollisionEvent } from '../state/events.js';
 import { type PushableBody, RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import { clamp, clamp01, smoothstep } from './math.js';
 import type { RigidBody } from './RigidBody.js';
+import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 
 /** Natural frequency of bodywork vibration, rad/s. */
 const RINGING = 2 * Math.PI * 13;
 const BEAM_ITERATIONS = 3;
+const SAVED = ['nodes', 'anchors', 'velocity', 'beamLength', 'awake', 'calm', 'damage', 'maxDamage'] as const;
 /** Rays start this far out from the centre of the body, as a fraction of its size. */
 const CORE = 0.35;
 
@@ -79,6 +81,7 @@ export class SoftBody {
   private readonly planes: Float64Array;
   private readonly touching: Uint8Array;
   private contacts = 0;
+  private saved: { readonly revision: number; readonly fields: SavedFields } | null = null;
   private awake = false;
   private calm = 0;
   /** Pool of contacts; only the first `contacts` are live. */
@@ -200,6 +203,23 @@ export class SoftBody {
     this.awake = false;
     this.damage = this.maxDamage = 0;
     this.revision++;
+  }
+
+  /** `null` as long as nothing is bent. Returns the same object until the body changes, which saves memory. */
+  save(): SavedFields | null {
+    if (this.maxDamage === 0 && !this.awake) return null;
+    if (this.saved?.revision !== this.revision)
+      this.saved = { revision: this.revision, fields: saveFields(this, SAVED) };
+    return this.saved.fields;
+  }
+
+  load(saved: Saved | undefined, where: string): void {
+    // Nothing to do if it has not changed since.
+    if (saved && saved === this.saved?.fields && this.saved.revision === this.revision) return;
+    if (saved === null && this.maxDamage === 0 && !this.awake) return;
+    this.repair();
+    if (saved !== null) loadFields(this, SAVED, saved, where);
+    this.contacts = 0;
   }
 
   private measureBeams(): void {
