@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Cars can hit each other: put them in a `CarGroup` and update that. Both crumple, and `draft: true` works out their draft. `hit.body` lets the car push bodies of your own physics engine the same way.
 - State and events: `car.state` is a store in the style of zustand, `car.send()` drives typed state machines, and `car.onAny()` hears every event.
 - Lights: daytime running lights, low and high beams that light the road, front and rear fog lamps, a flashing rain light, tail, brake and reverse lights, indicators and hazard lights. Your own model can have them too.
 - Tire damage, off by default: `tireDamage.flatSpots`, `tireDamage.blowouts`, and a `rate` you can change while driving. Flat spots show on the built-in tires, pulse in `steeringTorque`, and cost some speed and grip. `car.repairTires()` fits new tires on the move, and `car.blowTire(0)` bursts one.

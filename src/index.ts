@@ -1,4 +1,5 @@
 export { Car, type CarOptions } from './Car.js';
+export { CarGroup, type CarGroupOptions, SimulationGroup } from './CarGroup.js';
 export {
   CarConfigError,
   carConfigJsonSchema,
@@ -72,5 +73,5 @@ export {
 export { type PopUpLightOptions, popUpLights, type PopUpModel } from './parts/popUpLights.js';
 export type { LampMeshes } from './view/lamps.js';
 export { CarView, type CarModel } from './view/CarView.js';
-export { FlatWorld, RayHit, type VehicleWorld } from './world/VehicleWorld.js';
+export { FlatWorld, type PushableBody, RayHit, type VehicleWorld } from './world/VehicleWorld.js';
 export { MeshWorld, type MeshWorldOptions } from './world/MeshWorld.js';

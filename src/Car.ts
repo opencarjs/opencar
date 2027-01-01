@@ -79,6 +79,7 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     super();
     const layers = (Array.isArray(config) ? config : [config]) as readonly CarConfigInput[];
     this.simulation = new CarSimulation(resolveCarConfig(...layers), options.world ?? new FlatWorld(), options.parts);
+    this.simulation.owner = this;
     this.model = options.model;
     this.simulation.reset({
       ...(options.position && { position: options.position }),
@@ -151,6 +152,11 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
   /** Advances physics, visuals and sound. Call once per frame with the time since the last one, in seconds. */
   update(dt: number): void {
     this.simulation.advance(dt);
+    this.render(dt);
+  }
+
+  /** Shows and sounds what the physics did. `update` and {@link CarGroup} call this for you. */
+  render(dt: number): void {
     this.syncPose();
     this.view.update();
     this.audio?.update(dt);
