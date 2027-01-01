@@ -158,6 +158,13 @@ export function createTabs(game: Game): readonly Tab[] {
           fixed(0, ' °C'),
         ),
         range(
+          'Radiator cooling',
+          [0, 100],
+          (c) => c.engine.thermal.radiator.coolingPerSpeed,
+          (coolingPerSpeed) => ({ engine: { thermal: { radiator: { coolingPerSpeed } } } }),
+          fixed(0),
+        ),
+        range(
           'Front grip',
           [0.2, 2],
           (c) => c.tires.front.lateralGrip,

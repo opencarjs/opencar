@@ -2,7 +2,7 @@ import { Color, Vector3 } from 'three';
 
 import type { Car } from '../../../src/index.js';
 
-export const TELEMETRY_PAGES = ['Off', 'Friction', 'Suspension', 'Heat', 'Body'] as const;
+export const TELEMETRY_PAGES = ['Off', 'Friction', 'Suspension', 'Heat', 'Fluids', 'Body'] as const;
 
 const WHEELS = ['Front left', 'Front right', 'Rear left', 'Rear right'] as const;
 const PINK = '#ff4f97',
@@ -77,6 +77,7 @@ export class Telemetry {
     if (page === 'Friction') this.friction(car);
     else if (page === 'Suspension') this.suspension(car);
     else if (page === 'Heat') this.heat(car);
+    else if (page === 'Fluids') this.fluids(car);
     else this.body(car);
   }
 
@@ -180,6 +181,40 @@ export class Telemetry {
       this.text(`${w.brakeTemperature.toFixed(0)}°`, x + 50, y + 72, 28);
       this.text('disc', x + 98, y + 72, 14, DIM);
     });
+    this.surroundings(car);
+  }
+
+  /** Engine, coolant and gearbox as bars, and the brake fluid at each wheel. Pink has lost some of its effect to heat. */
+  private fluids(car: Car): void {
+    const { c } = this,
+      { engine, coolant, transmission, brakeLines } = car.temperatures,
+      { heat } = car.simulation.drivetrain,
+      { radiator } = car.config.engine.thermal;
+    const rows = [
+      ['Engine', engine, 105, 160, false],
+      ['Coolant', coolant, 90, 125, heat.torque < 1 && coolant > radiator.fullyOpen],
+      ['Gearbox', transmission, 85, 160, heat.efficiency < 1 && transmission > 100],
+    ] as const;
+    rows.forEach(([name, value, good, hot, fading], i) => {
+      const y = 14 + i * 46,
+        width = 176;
+      this.text(name, 20, y + 12, 14, DIM);
+      this.text(`${value.toFixed(0)}°`, 20, y + 38, 28, fading ? PINK : '#fff');
+      c.fillStyle = 'rgb(255 255 255 / 0.16)';
+      c.fillRect(120, y + 18, width, 14);
+      c.fillStyle = heatColor(value, 20, good, hot);
+      c.fillRect(120, y + 18, width * Math.max(0, Math.min(1, value / hot)), 14);
+    });
+    this.text('Brake fluid', 20, 166, 14, DIM);
+    car.simulation.wheels.forEach((w, i) => {
+      const x = 20 + i * 74;
+      this.text(`${brakeLines[i]!.toFixed(0)}°`, x, 190, 25, w.brakeLinePressure < 1 ? PINK : '#fff');
+      this.text(WHEELS[i]!, x, 206, 14, DIM);
+    });
+    this.surroundings(car);
+  }
+
+  private surroundings(car: Car): void {
     const { air, road } = car.temperatures,
       onRoad = road.reduce((sum, t) => sum + t, 0) / road.length;
     this.text(`Air ${air.toFixed(0)}°`, 20, 231, 15);
