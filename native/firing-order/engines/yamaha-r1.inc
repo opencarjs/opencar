@@ -1,7 +1,7 @@
 add("Yamaha R1", "998 cc crossplane four, 13,750 rpm", [](EngineSpec& s) {
     s.reductionStart = true; s.caseLevel = 0.10; s.starterDecay = 20; s.startOpen = 1;
     s.spragStart = true; s.startLoud = 1.1; s.startHiss = 0.25; s.fadeCrank = true;
-    // 2009 YZF-R1, 1-3-2-4: 270, 180, 90, 180 degrees.
+    // 2009 YZF-R1, 1-3-2-4: 270, 180, 90, 180 degrees. Listed in that order: cylinder 1, 3, 2, 4.
     s.cyl = layout({0, 270, 450, 540}, {0}, {0.51, 0.42, 0.46, 0.54});
     s.litres = 0.998; s.boreStroke = 78 / 52.2; s.compression = 12.7; s.rodRatio = 2;
     s.idle = 1200; s.redline = 13750; s.inertia = 0.031;

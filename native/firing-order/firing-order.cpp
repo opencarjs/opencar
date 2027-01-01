@@ -617,7 +617,8 @@ private:
         double distance = 0, tipDelta = 0;
         Biquad chamber;
         OnePole strike, packing;
-        double expansion = 0;
+        double expansion = 0, packed = 1;     // the shell that rings, and whether it is stuffed with packing
+        size_t shell = 0;
     };
 
     std::vector<Cylinder> cyls;
@@ -759,11 +760,19 @@ private:
             }
             const size_t np = bk.pipes.size();
             if (np >= 3) {
-                const Pipe& can = bk.pipes[np - 2];
-                const double throat = std::max(bk.pipes[np - 3].S, bk.pipes.back().S);
-                bk.expansion = smooth01((can.S / throat - 1) / 4);
+                size_t first = np - 2, last = np - 2, widest = np - 2;          // the muffler
+                if (spec.kind == Kind::TwoStroke && np >= 5) {
+                    // Diffuser, belly and baffle cone are one bare steel chamber, ahead of the stinger and silencer.
+                    first = 1; last = np - 3; bk.packed = 0;
+                    for (size_t k = widest = first; k <= last; ++k) if (bk.pipes[k].S > bk.pipes[widest].S) widest = k;
+                }
+                bk.shell = first;
+                double travel = 0;
+                for (size_t k = first; k <= last; ++k) travel += bk.pipes[k].D;
+                const double throat = std::max(bk.pipes[first - 1].S, bk.pipes[last + 1].S);
+                bk.expansion = smooth01((bk.pipes[widest].S / throat - 1) / 4);
                 if (bk.expansion > 0) {
-                    const double quarter = SR / (4 * can.D);
+                    const double quarter = SR / (4 * travel);
                     bk.chamber.bandpass(quarter, 0.9, SR);
                     bk.strike.set(80); bk.packing.set(1.5 * quarter);
                 }
@@ -1463,9 +1472,9 @@ private:
                     p.send(b.fIn, back);
                     rad = b.air.lp(rad);
                     if (b.expansion > 0 && !muteExtras && !plain) {
-                        const double hit = std::max(0.0, b.strike.hp(b.pipes[k - 2].outF));
+                        const double hit = std::max(0.0, b.strike.hp(b.pipes[b.shell - 1].outF));
                         const double body = noiseOnly ? 0 : b.chamber.run(hit);
-                        rad += b.expansion * smooth01((thrLP - 0.45) / 0.5) * (0.21 * body - 0.42 * b.packing.hp(rad));
+                        rad += b.expansion * smooth01((thrLP - 0.45) / 0.5) * (0.21 * body - 0.42 * b.packed * b.packing.hp(rad));
                     }
                     if (!noiseOnly) {     // On lift the pumping note softens, but pops still come through.
                         const double pop = b.popRise * smooth01(5 * b.popTail);
