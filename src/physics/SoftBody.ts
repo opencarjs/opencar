@@ -10,6 +10,10 @@ import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot
 /** Natural frequency of bodywork vibration, rad/s. */
 const RINGING = 2 * Math.PI * 13;
 const BEAM_ITERATIONS = 3;
+/** Steps up to this much higher than the lower edge of the body lift it, in metres. Higher ones are walls. */
+const RIDE_UP = 0.08;
+/** How much of their push still goes backwards. */
+const RIDE_SLOPE = 0.35;
 const SAVED = ['nodes', 'anchors', 'velocity', 'beamLength', 'awake', 'calm', 'damage', 'maxDamage'] as const;
 /** Rays start this far out from the centre of the body, as a fraction of its size. */
 const CORE = 0.35;
@@ -266,6 +270,10 @@ export class SoftBody {
     force: new Vector3(),
     origin: new Vector3(),
     hit: new RayHit(),
+    up: new Vector3(),
+    over: new Vector3(),
+    down: new Vector3(),
+    top: new RayHit(),
   };
 
   /**
@@ -296,6 +304,7 @@ export class SoftBody {
       s = this.config.softBody,
       { anchors, rest, patch, planes, found } = this;
     t.inverse.copy(body.quaternion).invert();
+    const up = t.up.set(0, 1, 0).applyQuaternion(body.quaternion);
     const cx = this.min.x + this.size.x / 2,
       cy = this.min.y + this.size.y / 2,
       cz = this.min.z + this.size.z / 2;
@@ -341,6 +350,7 @@ export class SoftBody {
       contact.surface = t.hit.surface;
       contact.object = t.hit.object;
       contact.body = t.hit.body;
+      if (rest[p + 1]! === this.min.y && !contact.body) this.rideUp(contact, t.anchor, up, world);
       this.contacts++;
     }
 
@@ -396,6 +406,23 @@ export class SoftBody {
       contact.crushImpulse = push * dt;
       contact.stopImpulse = 0;
     }
+  }
+
+  /**
+   * The lower edge of a car is no blade: it slides up a step that is only a little higher. Turns the push of
+   * such a step from backwards into mostly upwards.
+   */
+  private rideUp(contact: Contact, node: Vector3, up: Vector3, world: VehicleWorld): void {
+    const { normal } = contact,
+      { over, down, top } = this.t;
+    if (Math.abs(normal.dot(up)) > 0.5) return;
+    over.copy(node).addScaledVector(normal, -0.005).addScaledVector(up, RIDE_UP);
+    if (!world.raycast(over, down.copy(up).negate(), RIDE_UP, top.reset())) return;
+    const height = RIDE_UP - top.distance;
+    if (height <= 0 || Math.abs(top.normal.dot(up)) < 0.7) return;
+    normal.multiplyScalar(RIDE_SLOPE).add(up).normalize();
+    contact.depth = height * normal.dot(up);
+    contact.point.copy(node);
   }
 
   /** Moves an anchor for good, up to the deformation limit. Returns the distance it could not move. */
