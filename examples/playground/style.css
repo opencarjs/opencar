@@ -821,3 +821,12 @@ body[data-device='touch'] #telemetry {
     width: 156px;
   }
 }
+
+.foot small {
+  margin-left: auto;
+  color: var(--quiet);
+  font-size: 14px;
+}
+.foot small a {
+  color: inherit;
+}

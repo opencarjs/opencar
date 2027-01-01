@@ -114,6 +114,31 @@ describe('models of your own', () => {
     expect(wheels[0].position.toArray()).toEqual([80, 33, 130]);
   });
 
+  it('keep calipers still while the wheels spin', () => {
+    const { body, wheels } = build(),
+      calipers = wheels.map((wheel) => {
+        const caliper = new Mesh(new BoxGeometry(5, 10, 5));
+        caliper.position.set(0, 20, -10);
+        wheel.add(caliper);
+        return caliper;
+      }) as Mesh[] as [Mesh, Mesh, Mesh, Mesh];
+    const car = new Car({}, { model: { body, wheels, calipers } });
+    const offset = (): Vector3 => {
+      car.updateMatrixWorld(true);
+      return calipers[0].getWorldPosition(new Vector3()).sub(wheels[0].getWorldPosition(new Vector3()));
+    };
+    for (const turned of [0, 2]) {
+      car.simulation.wheels[0].rotation = turned;
+      car.render(0);
+      const { x, y, z } = offset();
+      expect(x).toBeCloseTo(0, 2);
+      expect(y).toBeCloseTo(0.2, 2);
+      expect(z).toBeCloseTo(-0.1, 2);
+    }
+    car.dispose();
+    expect(calipers[0].parent).toBe(wheels[0]);
+  });
+
   it('keep their textures', () => {
     const { body, lamp } = build(),
       map = new DataTexture(new Uint8Array(4), 1, 1);
