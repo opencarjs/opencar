@@ -4,7 +4,8 @@ import { BoxGeometry, Group, Mesh, PlaneGeometry } from 'three';
 
 import { absWorks, dialAngle, scaleEnd } from '../examples/playground/hud/Dial.js';
 import { mapShapes } from '../examples/playground/hud/RoundMap.js';
-import { Car, presets, resolveCarConfig } from '../src/index.js';
+import { skidAmounts } from '../examples/playground/SkidEffects.js';
+import { Car, FlatWorld, presets, resolveCarConfig } from '../src/index.js';
 
 it('leaves room for some red on every rev counter, and keeps the needle on the scale', () => {
   for (const limiter of [
@@ -57,4 +58,15 @@ it.each([
   // Both lock the wheels far enough for ABS to react. Only one of them is its business.
   expect(eased).toBe(true);
   expect(lit).toBe(expected);
+});
+
+it('leaves skid marks where a tire slides, not where it rolls', () => {
+  const car = new Car({}, { world: new FlatWorld(0, 'ice') });
+  const after = (frames: number): number[] => {
+    for (let i = 0; i < frames; i++) car.update(1 / 60);
+    return skidAmounts(car);
+  };
+  expect(after(60)).toEqual([0, 0, 0, 0]);
+  car.input.throttle = 1;
+  expect(after(120)).toEqual([0, 0, 1, 1]);
 });

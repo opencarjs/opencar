@@ -87,7 +87,7 @@ export function createTrack(): Group {
   // Loose and slippery strips, laid just above the pavement.
   add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#8d7a5c', roughness: 1 }), 26, 0, 40, 'gravel');
   add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#566b3a', roughness: 1 }), 42, 0, 40, 'grass');
-  add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#cfe3ea', roughness: 0.15 }), 58, 0, 40, 'ice');
+  add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#456a7e', roughness: 0.4 }), 58, 0, 40, 'ice');
   // Crash wall, poles and a jump.
   add(new BoxGeometry(24, 3, 1.5), concrete, 0, 1.5, 90);
   for (let i = 0; i < 5; i++) add(new CylinderGeometry(0.28, 0.28, 3, 20), marker, -14 - i * 7, 1.5, 60);

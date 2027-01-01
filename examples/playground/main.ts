@@ -21,6 +21,7 @@ import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { createTabs } from './settings.js';
+import { SkidEffects } from './SkidEffects.js';
 import { createSky, createTrack } from './track.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
@@ -52,6 +53,8 @@ camera.add(listener);
 const track = createTrack();
 scene.add(track);
 const world = new MeshWorld(track);
+const skids = new SkidEffects();
+scene.add(skids);
 
 let preset: PresetName = 'gt';
 let volume = 1;
@@ -215,6 +218,7 @@ function frame(dt: number): void {
   makeRoom(dt);
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).add(SUN_OFFSET);
+  skids.update(car, passed);
   hud.update(car, passed);
   renderer.render(scene, camera);
 }
