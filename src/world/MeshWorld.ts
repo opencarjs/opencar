@@ -46,7 +46,9 @@ export class MeshWorld implements VehicleWorld {
       const position = mesh.geometry.getAttribute('position');
       if (!position) return;
       const index = mesh.geometry.getIndex();
-      const corners = index ? index.count : position.count;
+      const { drawRange } = mesh.geometry;
+      const first = Math.max(0, drawRange.start);
+      const end = Math.min(index ? index.count : position.count, first + drawRange.count);
       owners.push({ firstTriangle: out.length / 9, mesh, surface: surface(mesh) });
       const copies = mesh instanceof InstancedMesh ? mesh.count : 1;
       for (let c = 0; c < copies; c++) {
@@ -55,7 +57,7 @@ export class MeshWorld implements VehicleWorld {
           mesh.getMatrixAt(c, instance);
           matrix.multiply(instance);
         }
-        for (let i = 0; i < corners - (corners % 3); i++) {
+        for (let i = first; i < end - ((end - first) % 3); i++) {
           p.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(matrix);
           out.push(p.x, p.y, p.z);
         }

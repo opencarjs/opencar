@@ -48,6 +48,24 @@ describe('MeshWorld', () => {
     expect(hits).toBeGreaterThan(100);
   });
 
+  it('only collides with the part of a geometry that is drawn', () => {
+    const hit = new RayHit(),
+      down = new Vector3(0, -1, 0);
+    const indexed = new BoxGeometry(1, 1, 1),
+      plain = indexed.toNonIndexed();
+    for (const geometry of [indexed, plain]) {
+      const reaches = (): boolean =>
+        new MeshWorld(new Mesh(geometry)).raycast(new Vector3(0.1, 5, 0.2), down, 10, hit.reset()) &&
+        hit.distance === 4.5;
+      expect(reaches()).toBe(true);
+      // Box faces come in the order +x, -x, +y, -y, +z, -z, six corners each.
+      geometry.setDrawRange(0, 12);
+      expect(reaches()).toBe(false);
+      geometry.setDrawRange(12, 6);
+      expect(reaches()).toBe(true);
+    }
+  });
+
   it('reads surfaces, instances and empty scenes', () => {
     const root = new Group(),
       ice = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), 2),
