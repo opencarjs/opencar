@@ -70,23 +70,29 @@ async function choosePreset(name: PresetName): Promise<void> {
   scene.add(car);
   choice.engine = car.config.audio.engine.model;
   buildGui();
-  if (soundWanted) await car.enableAudio(listener);
+  if (soundWanted) await turnSoundOn();
 }
 
 const button = document.querySelector<HTMLButtonElement>('#sound')!;
-button.addEventListener('click', () => {
+async function turnSoundOn(): Promise<void> {
+  const current = car;
   button.disabled = true;
-  soundWanted = true;
   button.textContent = 'Starting the engine…';
-  car.enableAudio(listener).then(
-    () => (button.textContent = 'Sound is on'),
-    (error: unknown) => {
-      console.error(error);
-      button.disabled = false;
-      soundWanted = false;
-      button.textContent = 'Sound failed. Try again';
-    },
-  );
+  try {
+    await current.enableAudio(listener);
+    if (current === car) button.textContent = 'Sound is on';
+  } catch (error) {
+    // Another preset replaced this car while it was loading. That one starts its own sound.
+    if (current !== car) return;
+    console.error(error);
+    button.disabled = false;
+    soundWanted = false;
+    button.textContent = 'Sound failed. Try again';
+  }
+}
+button.addEventListener('click', () => {
+  soundWanted = true;
+  void turnSoundOn();
   button.blur();
 });
 

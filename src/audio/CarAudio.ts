@@ -14,6 +14,8 @@ export interface CarAudioOptions {
   readonly workletUrl?: string;
   /** Varies combustion between cars with the same engine. */
   readonly seed?: number;
+  /** Gives up loading when aborted. `Car` does this by itself when it is disposed. */
+  readonly signal?: AbortSignal;
 }
 
 const loading = new WeakMap<BaseAudioContext, Promise<void>>();
@@ -45,7 +47,7 @@ export class CarAudio extends Group {
   private crash = 0;
   private interval = 1 / 60;
 
-  /** Loads the worklet and builds the engine. Sound starts once the audio context is allowed to run. */
+  /** Loads the worklet and builds the engine. Rejects with the signal's reason if aborted. Sound starts once the audio context is allowed to run. */
   static async create(
     simulation: CarSimulation,
     listener: AudioListener,
@@ -53,9 +55,13 @@ export class CarAudio extends Group {
   ): Promise<CarAudio> {
     // Loaded on demand: games that never turn sound on never download the engine.
     const { workletSource, wasmBase64 } = await import('./worklet.generated.js');
+    options.signal?.throwIfAborted();
     await loadWorklet(listener.context, workletSource, options.workletUrl);
     const wasm = Uint8Array.from(atob(wasmBase64), (c) => c.charCodeAt(0)).buffer;
-    return new CarAudio(simulation, listener, wasm, await WebAssembly.compile(wasm), options.seed ?? 0);
+    const module = await WebAssembly.compile(wasm);
+    // The constructor builds the engine, which is the slow part, so this is the last chance to skip it.
+    options.signal?.throwIfAborted();
+    return new CarAudio(simulation, listener, wasm, module, options.seed ?? 0);
   }
 
   private constructor(
@@ -107,6 +113,20 @@ export class CarAudio extends Group {
     this.node.port.postMessage(message, transfer);
   }
 
+  /** Some browsers refuse to send a compiled module here, others lose it on arrival. Both then get the bytes. */
+  private sendEngine(snapshot: ArrayBuffer): void {
+    if (!this.sendBytes) {
+      try {
+        this.send({ type: 'engine', program: this.module, snapshot }, [snapshot]);
+        return;
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'DataCloneError')) throw error;
+        this.sendBytes = true;
+      }
+    }
+    this.send({ type: 'engine', program: this.wasm, snapshot }, [snapshot]);
+  }
+
   configure(config: CarConfig): void {
     const { audio: a, chassis: c } = config,
       t = a.transmission,
@@ -117,7 +137,7 @@ export class CarAudio extends Group {
       const engine = new FiringOrder(this.module);
       engine.build(config, this.seed);
       const snapshot = engine.snapshot();
-      this.send({ type: 'engine', program: this.sendBytes ? this.wasm : this.module, snapshot }, [snapshot]);
+      this.sendEngine(snapshot);
       this.key = key;
     }
     this.send({

@@ -51,7 +51,7 @@ export class Car extends Group {
   audio: CarAudio | null = null;
   private readonly model: CarModel | undefined;
   private audioRequest: Promise<CarAudio> | null = null;
-  private disposed = false;
+  private readonly lifetime = new AbortController();
   private underTransform = false;
 
   /** @throws {CarConfigError} if the config is invalid. */
@@ -135,13 +135,19 @@ export class Car extends Group {
 
   /**
    * Turns sound on. Browsers only start audio after a click or key press, so call this from
-   * one, or resume `listener.context` in one later.
+   * one, or resume `listener.context` in one later. Rejects with an `AbortError` if the car is
+   * disposed while loading.
    */
   enableAudio(listener: AudioListener, options?: CarAudioOptions): Promise<CarAudio> {
-    this.audioRequest ??= CarAudio.create(this.simulation, listener, options).then(
+    const signal = options?.signal ? AbortSignal.any([options.signal, this.lifetime.signal]) : this.lifetime.signal;
+    this.audioRequest ??= CarAudio.create(this.simulation, listener, { ...options, signal }).then(
       (audio) => {
-        if (this.disposed) audio.dispose();
-        else this.add((this.audio = audio));
+        // Disposed in the moment between building and arriving here.
+        if (this.lifetime.signal.aborted) {
+          audio.dispose();
+          this.lifetime.signal.throwIfAborted();
+        }
+        this.add((this.audio = audio));
         return audio;
       },
       (error: unknown) => {
@@ -174,7 +180,7 @@ export class Car extends Group {
 
   /** Frees GPU and audio resources and leaves the scene. */
   override dispose(): void {
-    this.disposed = true;
+    this.lifetime.abort();
     this.view.dispose();
     this.audio?.dispose();
     this.audio = null;

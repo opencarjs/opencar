@@ -1,0 +1,94 @@
+import { afterEach, beforeEach, expect, it } from 'bun:test';
+
+import type { AudioListener } from 'three';
+
+import type { SoundMessage } from '../src/audio/protocol.js';
+import { Car } from '../src/Car.js';
+
+/** Just enough of the Web Audio API to start a car's sound without a browser. */
+class FakeNode {
+  static created: FakeNode[] = [];
+  static refuseModules = false;
+  readonly sent: SoundMessage[] = [];
+  readonly port = {
+    onmessage: null as ((event: { data: unknown }) => void) | null,
+    postMessage: (message: SoundMessage): void => {
+      if (FakeNode.refuseModules && message.type === 'engine' && message.program instanceof WebAssembly.Module)
+        throw new DOMException('A module cannot be cloned', 'DataCloneError');
+      this.sent.push(message);
+    },
+  };
+  readonly gain = { value: 1, setTargetAtTime: (): void => undefined };
+  connect(): void {}
+  disconnect(): void {}
+}
+class FakeWorkletNode extends FakeNode {
+  constructor() {
+    super();
+    FakeNode.created.push(this);
+  }
+}
+const listener = (): AudioListener => {
+  const context = {
+    state: 'running',
+    currentTime: 0,
+    audioWorklet: { addModule: () => Promise.resolve() },
+    createGain: () => new FakeNode(),
+    createPanner: () => Object.assign(new FakeNode(), { refDistance: 1, panningModel: '' }),
+  };
+  return { context, getInput: () => new FakeNode() } as unknown as AudioListener;
+};
+const programs = (): unknown[] =>
+  FakeNode.created[0]!.sent.flatMap((message) => (message.type === 'engine' ? [message.program] : []));
+
+const original = globalThis.AudioWorkletNode;
+beforeEach(() => {
+  FakeNode.created = [];
+  FakeNode.refuseModules = false;
+  globalThis.AudioWorkletNode = FakeWorkletNode as unknown as typeof AudioWorkletNode;
+});
+afterEach(() => {
+  globalThis.AudioWorkletNode = original;
+});
+
+it('sends the engine compiled, and as bytes once the worklet asks for them', async () => {
+  await new Car().enableAudio(listener());
+  expect(programs()).toEqual([expect.any(WebAssembly.Module)]);
+  const { port } = FakeNode.created[0]!;
+  port.onmessage!({ data: 'needs-bytes' });
+  port.onmessage!({ data: 'needs-bytes' });
+  expect(programs().slice(1)).toEqual([expect.any(ArrayBuffer)]);
+});
+
+it('falls back to bytes where a module cannot be sent at all', async () => {
+  FakeNode.refuseModules = true;
+  const car = new Car();
+  await car.enableAudio(listener());
+  car.configure({ audio: { engine: { model: 'muscle-v8' } } });
+  expect(programs()).toEqual([expect.any(ArrayBuffer), expect.any(ArrayBuffer)]);
+});
+
+it('builds no engine for a car that is disposed while loading', async () => {
+  const car = new Car(),
+    sound = car.enableAudio(listener());
+  car.dispose();
+  const error: unknown = await sound.then(
+    () => null,
+    (reason: unknown) => reason,
+  );
+  expect(error).toMatchObject({ name: 'AbortError' });
+  expect(FakeNode.created).toEqual([]);
+  expect(car.audio).toBeNull();
+});
+
+it('gives up when the caller aborts, and can be asked again', async () => {
+  const car = new Car(),
+    controller = new AbortController();
+  const sound = car.enableAudio(listener(), { signal: controller.signal });
+  controller.abort();
+  await sound.then(
+    () => expect.unreachable(),
+    () => undefined,
+  );
+  expect(await car.enableAudio(listener())).toBe(car.audio!);
+});
