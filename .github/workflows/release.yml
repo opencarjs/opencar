@@ -30,8 +30,9 @@ jobs:
             exit 1
           fi
           # The notes are the changelog entry: everything between its heading and the next one.
-          awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
+          # They stay out of the repository until it has been checked.
+          awk -v heading="## $version" '$0 == heading { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
             echo "::error::CHANGELOG.md has no entry for $version"
             exit 1
           fi
@@ -39,7 +40,7 @@ jobs:
       - run: bun run check
       - run: bun run build
       - run: bun run check:package
-      - run: npm pack --ignore-scripts
+      - run: npm pack --ignore-scripts && cp "$RUNNER_TEMP/notes.md" .
       - uses: actions/upload-artifact@v7
         with:
           name: release
