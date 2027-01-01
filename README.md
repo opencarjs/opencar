@@ -211,7 +211,8 @@ car.emit('wind', { velocity: [8, 0, 0], gusts: 0.3 }); // m/s in world space, wh
 `gusts` lets its speed come and go by that share. It stays through a `reset`, because it belongs to your world.
 
 - **Blowovers:** over a crest at high speed, air gets under the nose and can throw the car over backwards. `aero.floorArea: 0` rules that out.
-- **Rollovers:** sliding broadside on gravel, dirt or grass, the tires dig in and the car can roll. `digIn` in `surfaces` says how much.
+- **Rollovers:** sliding broadside on gravel, dirt or grass, the tires dig in and the car can roll. `digIn` in `surfaces` says how much. Sliding sideways into a kerb does the same on any ground.
+- **Kerbs:** wheels roll over them, gently when slow and hard when fast, and climbing one takes some speed. The event `kerb` tells which wheel hit one, how fast, and whether from the `front` or the `side`.
 
 ```ts
 car.on('blowover', ({ speed }) => {});
@@ -312,24 +313,24 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                              |                                                                                                                                                                                               |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                           |
-| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                                                                                                  |
-| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                                                                                                 |
-| `car.simulation.steeringTorque`              | For force feedback                                                                                                                                                                            |
-| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`, `draft`, `wind`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
-| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                                                                                |
-| `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                                                                        |
-| `car.emit('draft', { strength })`            | Tells the car about another's draft, 0 to 1                                                                                                                                                   |
-| `car.emit('wind', { velocity, gusts })`      | Tells the car about the wind, in m/s                                                                                                                                                          |
-| `car.air`                                    | Drag, downforce, lift and draft                                                                                                                                                               |
-| `car.recover()`                              | Back onto the wheels, damage and all                                                                                                                                                          |
-| `car.temperatures`                           | Air, road, tires and brakes in °C                                                                                                                                                             |
-| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                                                                      |
-| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                                                                                  |
-| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                                                                                    |
-| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                                                                                               |
+|                                              |                                                                                                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                                   |
+| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                                                                                                          |
+| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                                                                                                         |
+| `car.simulation.steeringTorque`              | For force feedback                                                                                                                                                                                    |
+| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`, `tireRepair`, `kerb`, `draft`, `wind`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                                                                                                        |
+| `car.repairTires(...wheels)`                 | New tires while driving. All of them without arguments                                                                                                                                                |
+| `car.emit('draft', { strength })`            | Tells the car about another's draft, 0 to 1                                                                                                                                                           |
+| `car.emit('wind', { velocity, gusts })`      | Tells the car about the wind, in m/s                                                                                                                                                                  |
+| `car.air`                                    | Drag, downforce, lift and draft                                                                                                                                                                       |
+| `car.recover()`                              | Back onto the wheels, damage and all                                                                                                                                                                  |
+| `car.temperatures`                           | Air, road, tires and brakes in °C                                                                                                                                                                     |
+| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                                                                                              |
+| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                                                                                                          |
+| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                                                                                            |
+| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                                                                                                       |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 
@@ -339,7 +340,7 @@ Hold the brake at a standstill to reverse. Turn that off with `assists.autoRever
 
 - Cars do not collide with each other, only with the world.
 - Parts bend but never come off, and glass does not break.
-- Wheels touch the ground through rays, so they do not catch on walls sideways. The bodywork does.
+- A kerb higher than the ground clearance catches the floor of the car and stops it.
 - The model is meant as a good default, not a replica of any real car. Neither are the physics of a preset.
 
 ## Development

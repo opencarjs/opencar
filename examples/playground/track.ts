@@ -93,6 +93,8 @@ export function createTrack(): Group {
   for (let i = 0; i < 5; i++) add(new CylinderGeometry(0.28, 0.28, 3, 20), marker, -14 - i * 7, 1.5, 60);
   const ramp = add(new BoxGeometry(8, 0.5, 16), concrete, -30, 1.15, 20);
   ramp.rotation.x = -0.19;
+  // A pavement with a kerb all around it.
+  add(new BoxGeometry(5, 0.2, 44), concrete, -13, 0.01, 22);
   // Speed bumps and a washboard.
   for (let i = 0; i < 3; i++)
     add(new CylinderGeometry(0.5, 0.5, 9, 20).rotateZ(Math.PI / 2), marker, 12, -0.4, 20 + i * 9);

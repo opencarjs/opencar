@@ -197,9 +197,9 @@ describe('blowouts', () => {
       expect(car.body.position.z).toBeGreaterThan(12);
       return events.map((e) => e.cause);
     };
-    expect(hit(25)).toContain('impact');
+    expect(hit(32)).toContain('impact');
     expect(hit(4)).toEqual([]);
-    expect(hit(25, 0.2)).toEqual([]);
+    expect(hit(32, 0.2)).toEqual([]);
   });
 
   it('leave hard driving alone', () => {
