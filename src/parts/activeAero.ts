@@ -83,7 +83,12 @@ export function activeAero({
             // It snaps off, but takes a third of a second to move on its own.
             share = 1 - Math.exp(-dt / (context.state === 'broken' ? 0.02 : 0.1));
           for (const key of ['lift', 'tilt', 'down', 'drag'] as const) pose[key] += (target[key] - pose[key]) * share;
-          const pressure = 0.5 * simulation.config.aero.airDensity * speed * Math.abs(speed);
+          const pressure =
+            0.5 *
+            simulation.config.aero.airDensity *
+            speed *
+            Math.abs(speed) *
+            simulation.air.rearShare(simulation.config);
           if (speed <= 0 || pose.down + pose.drag < 1e-3) return;
           force.set(0, -pressure * downforceArea * pose.down, -pressure * airBrakeArea * pose.drag);
           context.applyForce(force, at.set(...pivot()));

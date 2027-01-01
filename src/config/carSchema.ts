@@ -205,6 +205,8 @@ const surface = object({
   roughness: num(0, { min: 0, max: 0.2, unit: 'm' }),
   /** 0 squeals like pavement, 1 crunches like gravel. */
   looseness: unit(0),
+  /** Extra sideways grip of tires that plough into the ground while the car slides broadside. Enough of it rolls the car. */
+  digIn: nonNegative(0),
   /** Set this where the ground does not follow `simulation.roadTemperature`. */
   temperature: optional(num(0, { min: -100, max: 300, unit: 'degC' })),
 });
@@ -375,11 +377,23 @@ export const carSchema = object({
   }),
 
   aero: object({
-    /** Drag coefficient times frontal area. */
+    /** Drag coefficient times frontal area. Sets top speed. */
     dragArea: nonNegative(0.66, 'm^2'),
     /** Downforce coefficient times area at the front axle. Negative is lift. */
     downforceAreaFront: num(0.08, { min: -10, max: 50, unit: 'm^2' }),
     downforceAreaRear: num(0.14, { min: -10, max: 50, unit: 'm^2' }),
+    /** Share of the downforce that is lost once the front wheels hang free, because the gap under the car is gone. */
+    groundEffect: unit(0.6),
+    /** Drag coefficient times area of the flank, for a car that slides sideways. */
+    sideArea: nonNegative(4, 'm^2'),
+    /** Lift of the floor per unit of sine of the angle at which air meets it. Once the nose is up, this can take the car off the ground. 0 rules out blowovers. */
+    floorArea: nonNegative(12, 'm^2'),
+    /** What a full draft takes away. How strong it is comes from your game: `car.emit('draft', { strength })`. */
+    draft: object({
+      dragLoss: unit(0.4),
+      frontDownforceLoss: unit(0.35),
+      rearDownforceLoss: unit(0.15),
+    }),
     airDensity: nonNegative(1.2, 'kg/m^3'),
   }),
 
@@ -437,10 +451,10 @@ export const carSchema = object({
     asphalt: { grip: 1, roughness: 0.0015 },
     concrete: { grip: 0.96, roughness: 0.001 },
     wet: { grip: 0.68, roughness: 0.0015 },
-    dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7 },
-    gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1 },
-    grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55 },
-    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5, temperature: -3 },
+    dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7, digIn: 1.3 },
+    gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1, digIn: 1.4 },
+    grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55, digIn: 1.3 },
+    snow: { grip: 0.32, rollingResistance: 0.04, roughness: 0.008, looseness: 0.5, digIn: 0.7, temperature: -3 },
     ice: { grip: 0.12, looseness: 0.05, temperature: -5 },
   }),
 
