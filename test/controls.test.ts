@@ -304,6 +304,27 @@ describe('camera', () => {
     expect(rig.view).toBe(0);
   });
 
+  it('shakes with flat spots, unless that is turned off', () => {
+    const shake = (on: boolean, depth: number): number => {
+      const camera = new PerspectiveCamera(),
+        rig = new CameraRig(camera),
+        car = new Car();
+      rig.shake = on;
+      car.reset({ speed: 20 });
+      car.simulation.drivetrain.selectGear(0);
+      if (depth > 0) car.simulation.wheels[0]!.tire.flatSpots.grind(0, depth);
+      const tilt: number[] = [];
+      for (let i = 0; i < 90; i++) {
+        car.update(FRAME);
+        rig.update(car, { x: 0, y: 0 }, FRAME);
+        if (i > 30) tilt.push(camera.getWorldDirection(new Vector3()).y);
+      }
+      return Math.max(...tilt) - Math.min(...tilt);
+    };
+    expect(shake(true, 0.004)).toBeGreaterThan(shake(true, 0) + 0.002);
+    expect(shake(false, 0.004)).toBeLessThan(shake(false, 0) + 0.001);
+  });
+
   it('keeps its distance while swinging around the car', () => {
     const camera = new PerspectiveCamera(),
       rig = new CameraRig(camera),

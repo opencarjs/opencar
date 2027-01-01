@@ -135,6 +135,10 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
     flatSpots: object({
       /** Depth lost per megajoule of sliding while locked. */
       rate: nonNegative(0.008, 'm/MJ'),
+      /** Rolling resistance added per metre of depth. */
+      rollingResistance: nonNegative(3.5, '1/m'),
+      /** Grip lost while the deepest possible spot lies on the road. Shallower ones lose less. */
+      gripLoss: unit(0.5),
       /** Depth that counts as a flat spot in `car.state` and fires the event. */
       minDepth: positive(0.001, 'm'),
     }),

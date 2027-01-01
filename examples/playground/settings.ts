@@ -354,6 +354,7 @@ export function createTabs(game: Game): readonly Tab[] {
           () => game.rig.view,
           (i) => (game.rig.view = i),
         ),
+        { kind: 'toggle', label: 'Camera shake', get: () => game.rig.shake, set: (on) => (game.rig.shake = on) },
         pick(
           'Telemetry',
           TELEMETRY_PAGES,

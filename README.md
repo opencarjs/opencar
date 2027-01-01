@@ -174,7 +174,7 @@ const car = new Car({ tireDamage: { flatSpots: true, blowouts: true } });
 car.configure({ tireDamage: { rate: 3 } }); // three times as fast, from now on. 0 stops it
 ```
 
-- **Flat spots:** a wheel that slides while locked grinds one spot flat. The tire then shakes and thumps with every turn. ABS prevents most of it.
+- **Flat spots:** a wheel that slides while locked grinds one spot flat. You can see the worn patch on the built-in wheels. The tire then thumps, tugs at `steeringTorque`, rolls less freely and brakes a little worse. ABS prevents most of it.
 - **Blowouts:** from overheating, hitting a kerb fast, or wearing through. The car sinks onto the rim and pulls to that side.
 
 `car.blowTire(0)` bursts a tire even with damage off. `car.repairTires()` fits new ones while you drive, or only some with `car.repairTires(0, 1)`. `car.repair()` mends everything. Limits are in `tires.front.flatSpots` and `tires.front.blowout`.
