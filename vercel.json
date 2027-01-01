@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "bunx $(node -p \"require('./package.json').packageManager\") install --frozen-lockfile",
+  "buildCommand": "bunx $(node -p \"require('./package.json').packageManager\") run build:playground",
+  "outputDirectory": "examples/playground/dist"
+}

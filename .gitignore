@@ -3,3 +3,4 @@ dist
 src/audio/worklet.generated.ts
 *.log
 audio-out
+.vercel
