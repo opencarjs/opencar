@@ -1,4 +1,5 @@
-import type { CarConfig } from '../config/index.js';
+import type { CarConfig, DifferentialConfig } from '../config/index.js';
+import type { Differential } from '../state/carState.js';
 import type { Fluids } from './Fluids.js';
 import { clamp01, lerp, sampleCurve, smoothstep } from './math.js';
 
@@ -21,6 +22,12 @@ export function exchangeHeat(
   return (temperature + k * (power + inflow)) / (1 + k * conductance);
 }
 
+const housingsOf = ({ drivetrain: d }: CarConfig): readonly (readonly [Differential, DifferentialConfig])[] => [
+  ['front', d.frontDifferential],
+  ['center', d.centerDifferential],
+  ['rear', d.rearDifferential],
+];
+
 /** Heat of the engine, its coolant and the gearbox fluid, and what it does to them. Temperatures are in degC. */
 export class PowertrainHeat {
   /** Metal and oil of the engine. */
@@ -28,26 +35,39 @@ export class PowertrainHeat {
   coolant = 0;
   /** Fluid and housing of the gearbox. */
   transmission = 0;
+  /** Disc, pressure plate and flywheel. */
+  clutch = 0;
+  readonly differentials: Record<Differential, number> = { front: 0, center: 0, rear: 0 };
+  /** Share of the clutch's torque left by its temperature. */
+  clutchFriction = 1;
+  /** Share of each differential's locking left by its temperature. */
+  readonly locking: Record<Differential, number> = { front: 1, center: 1, rear: 1 };
   /** Share of the engine's torque left by the temperature of its coolant. */
   torque = 1;
   /** Share of the gearbox's efficiency left by the temperature of its fluid. */
   efficiency = 1;
 
+  private housings: readonly (readonly [Differential, DifferentialConfig])[];
+
   constructor(
     private config: CarConfig,
     private readonly fluids: Fluids,
   ) {
+    this.housings = housingsOf(config);
     this.reset();
   }
 
   configure(config: CarConfig): void {
     this.config = config;
+    this.housings = housingsOf(config);
     this.updateEffects();
   }
 
   reset(): void {
     this.engine = this.coolant = this.config.engine.thermal.initialTemperature;
     this.transmission = this.config.transmission.thermal.initialTemperature;
+    this.clutch = this.config.transmission.clutch.thermal.initialTemperature;
+    for (const [d, c] of this.housings) this.differentials[d] = c.thermal.initialTemperature;
     this.updateEffects();
   }
 
@@ -57,6 +77,9 @@ export class PowertrainHeat {
     this.engine = Math.min(this.engine, e.thermal.initialTemperature);
     this.coolant = Math.min(this.coolant, e.thermal.initialTemperature);
     this.transmission = Math.min(this.transmission, t.thermal.initialTemperature);
+    this.clutch = Math.min(this.clutch, t.clutch.thermal.initialTemperature);
+    for (const [d, c] of this.housings)
+      this.differentials[d] = Math.min(this.differentials[d], c.thermal.initialTemperature);
     this.updateEffects();
   }
 
@@ -111,10 +134,50 @@ export class PowertrainHeat {
         dt,
       );
     }
-    this.updateEffects();
+    this.updateFluidEffects();
+  }
+
+  /** Warms clutch and differentials with what they lost by slipping during this step, in J. */
+  stepCouplings(
+    clutchEnergy: number,
+    energies: Readonly<Record<Differential, number>>,
+    air: number,
+    speed: number,
+    dt: number,
+  ): void {
+    const { thermal: c } = this.config.transmission.clutch;
+    if (c.enabled) {
+      const cooling = c.coolingAtRest + c.coolingPerSpeed * speed;
+      this.clutch = exchangeHeat(this.clutch, c.heatCapacity, clutchEnergy / dt, cooling, cooling * air, dt);
+    }
+    for (const [d, { thermal: h }] of this.housings) {
+      if (!h.enabled) continue;
+      const cooling = h.coolingAtRest + h.coolingPerSpeed * speed;
+      this.differentials[d] = exchangeHeat(
+        this.differentials[d],
+        h.heatCapacity,
+        energies[d] / dt,
+        cooling,
+        cooling * air,
+        dt,
+      );
+    }
+    this.updateCouplings();
   }
 
   private updateEffects(): void {
+    this.updateCouplings();
+    this.updateFluidEffects();
+  }
+
+  private updateCouplings(): void {
+    const { thermal: c } = this.config.transmission.clutch;
+    this.clutchFriction = c.enabled ? Math.max(0, sampleCurve(c.friction, this.clutch)) : 1;
+    for (const [d, { thermal: h }] of this.housings)
+      this.locking[d] = h.enabled ? Math.max(0, sampleCurve(h.locking, this.differentials[d])) : 1;
+  }
+
+  private updateFluidEffects(): void {
     const { thermal: e } = this.config.engine,
       { thermal: t, damage } = this.config.transmission;
     // Without coolant to go by, what counts is the metal itself.

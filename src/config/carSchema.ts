@@ -203,6 +203,22 @@ const differential = (kind: 'open' | 'limitedSlip' | 'locked', preload: number, 
     powerLock: num(power, { min: 0, max: 5 }),
     /** Extra locking per unit of engine-braking torque. */
     coastLock: num(coast, { min: 0, max: 5 }),
+    /** Heat from wheels that turn at different speeds. */
+    thermal: object({
+      enabled: bool(true),
+      initialTemperature: num(50, { min: -100, max: 300, unit: 'degC' }),
+      heatCapacity: positive(5_000, 'J/K'),
+      coolingAtRest: nonNegative(5, 'W/K'),
+      coolingPerSpeed: nonNegative(0.8, 'W/K per m/s'),
+      /** Multiplies the locking torque of a `limitedSlip` one, against its temperature. */
+      locking: curve('degC', 'multiplier', [
+        [140, 1],
+        [180, 0.75],
+        [240, 0.3],
+      ]),
+    }),
+    /** Temperature that harms it, sooner if hotter. Only with `mechanicalDamage.differentials` on. */
+    damageTemperature: positive(140, 'degC'),
   });
 
 const surface = object({
@@ -336,6 +352,32 @@ export const carSchema = object({
     /** Time to feed the clutch back in afterwards. */
     clutchEngageTime: num(0.12, { min: 0, max: 3, unit: 's' }),
     clutchTorque: positive(620, 'N*m'),
+    /** Heat and wear of the clutch. Both come from slipping. */
+    clutch: object({
+      thermal: object({
+        enabled: bool(true),
+        initialTemperature: num(70, { min: -100, max: 500, unit: 'degC' }),
+        /** Energy to heat disc, pressure plate and flywheel by one degree. */
+        heatCapacity: positive(7_000, 'J/K'),
+        coolingAtRest: nonNegative(15, 'W/K'),
+        coolingPerSpeed: nonNegative(1.2, 'W/K per m/s'),
+        /** Multiplies `clutchTorque`, against temperature. */
+        friction: curve('degC', 'multiplier', [
+          [250, 1],
+          [350, 0.8],
+          [550, 0.45],
+        ]),
+      }),
+      /** What wears it out. Only with `mechanicalDamage.clutch` on. */
+      damage: object({
+        /** Energy that a new one takes before it is worn through, if it never runs hot. */
+        life: positive(150e6, 'J'),
+        /** Temperature that burns it, sooner if hotter. */
+        temperature: positive(300, 'degC'),
+        /** Share of `clutchTorque` left just before it burns through. */
+        torque: unit(0.4),
+      }),
+    }),
     /** Operates the clutch for launches, stops and shifts. */
     autoClutch: bool(true),
     /** Revs at which the automatic clutch is fully engaged from standstill. */
@@ -553,6 +595,10 @@ export const carSchema = object({
     engine: bool(false),
     /** Gears break when driven hard while the gearbox is too hot or has lost its fluid. */
     gears: bool(false),
+    /** The clutch wears when it slips, and burns when it slips while hot. */
+    clutch: bool(false),
+    /** Differentials break when one wheel spins for too long. */
+    differentials: bool(false),
     /** How fast all of this happens, leaking included. 0 stops it. */
     rate: num(1, { min: 0, max: 1000 }),
     /** Closing speed from which a hit at the nose causes a leak. Other places take more. */

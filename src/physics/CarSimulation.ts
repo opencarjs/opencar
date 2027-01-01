@@ -2,7 +2,14 @@ import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
-import { attitudeMachine, type CarCommand, type CarState, type Fluid, fluidNames } from '../state/carState.js';
+import {
+  attitudeMachine,
+  type CarCommand,
+  type CarState,
+  type Differential,
+  type Fluid,
+  fluidNames,
+} from '../state/carState.js';
 import type {
   AnyCarEventListener,
   BlowoutCause,
@@ -63,6 +70,8 @@ export interface CarTemperatures {
   readonly coolant: number;
   /** Gearbox fluid. */
   readonly transmission: number;
+  readonly clutch: number;
+  readonly differentials: Readonly<Record<Differential, number>>;
 }
 
 /** How full each system is, from 1 down to 0. */
@@ -247,6 +256,16 @@ export class CarSimulation {
   /** Breaks a forward gear, or reverse with -1. */
   breakGear(gear: number): void {
     this.drivetrain.breakGear(gear, 'command');
+  }
+
+  /** Wears the clutch by a share of its life. 1, the default, burns it through. */
+  wearClutch(amount = 1): void {
+    this.drivetrain.wearClutch(amount, 'command');
+  }
+
+  /** Breaks a differential, so that its axle gets no drive. */
+  breakDifferential(differential: Differential): void {
+    this.drivetrain.breakDifferential(differential, 'command');
   }
 
   /** What a hit does to the engine and to everything that holds a fluid. */
@@ -474,7 +493,7 @@ export class CarSimulation {
   /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
   get temperatures(): CarTemperatures {
     const each = (read: (w: Wheel) => number): readonly number[] => this.wheels.map(read);
-    const { engine, coolant, transmission } = this.drivetrain.heat;
+    const { engine, coolant, transmission, clutch, differentials } = this.drivetrain.heat;
     return {
       air: this.config.simulation.ambientTemperature,
       road: each((w) => w.surface.temperature ?? this.config.simulation.roadTemperature),
@@ -484,10 +503,12 @@ export class CarSimulation {
       engine,
       coolant,
       transmission,
+      clutch,
+      differentials: { ...differentials },
     };
   }
 
-  /** Straightens the body, fits new tires, mends engine and gearbox, and fills everything up. */
+  /** Straightens the body, fits new tires, mends everything from the engine to the differentials, and fills everything up. */
   repair(): void {
     const { seized } = this.drivetrain;
     for (const fluid of fluidNames) this.fluidSystems.fill(fluid);

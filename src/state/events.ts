@@ -1,6 +1,15 @@
 import type { Vector3 } from 'three';
 
-import type { Attitude, EngineCondition, Fluid, LightSwitch, LightSwitches, Wind } from './carState.js';
+import type {
+  Attitude,
+  ClutchCondition,
+  Differential,
+  EngineCondition,
+  Fluid,
+  LightSwitch,
+  LightSwitches,
+  Wind,
+} from './carState.js';
 
 export interface CollisionEvent {
   /** Centre of the impact in world space. Reused between events: copy it to keep it. */
@@ -29,6 +38,10 @@ export type LeakCause = 'impact' | 'command';
 export type EngineDamageCause = 'heat' | 'oil' | 'overRev' | 'impact' | 'command';
 /** What broke a gear: a gearbox that ran too hot or without fluid, or your own call. */
 export type GearBreakCause = 'heat' | 'fluid' | 'command';
+/** What harmed the clutch: slipping while hot, slipping for a long time, or your own call. */
+export type ClutchDamageCause = 'heat' | 'wear' | 'command';
+/** What broke a differential: a wheel that spun until it overheated, or your own call. */
+export type DifferentialBreakCause = 'heat' | 'command';
 
 /** A light switch that moved. */
 export type LightsEvent = {
@@ -70,6 +83,10 @@ export interface CarEventMap {
   engineDamage: { readonly condition: Exclude<EngineCondition, 'healthy'>; readonly cause: EngineDamageCause };
   /** A gear broke. Selecting it now gives no drive. */
   gearBreak: { readonly gear: number; readonly cause: GearBreakCause };
+  /** The clutch is worn, or burnt through. */
+  clutchDamage: { readonly condition: Exclude<ClutchCondition, 'healthy'>; readonly cause: ClutchDamageCause };
+  /** A differential broke. */
+  differentialBreak: { readonly differential: Differential; readonly cause: DifferentialBreakCause };
   /** The car came into or out of another's draft. Your game sends this, see `car.emit`. */
   draft: { readonly strength: number };
   /** The wind changed. Your game sends this, see `car.emit`. */

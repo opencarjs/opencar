@@ -217,12 +217,14 @@ const car = new Car({
 
 Every limit is a curve in `engine.thermal`, `transmission.thermal` and `brakes.lines`. Set `enabled: false` in the first two to leave heat out, and `brakes.fade.enabled: false` for brakes that never fade. `car.reset()` brings everything back to its starting temperature. `car.repair()` cools down an engine or gearbox that is hotter than that.
 
-## Leaks, engine damage and broken gears
+## Leaks, engine, clutch and gearbox damage
 
 Crashes and abuse do not harm the mechanics unless you turn it on:
 
 ```ts
-const car = new Car({ mechanicalDamage: { leaks: true, engine: true, gears: true } });
+const car = new Car({
+  mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true },
+});
 car.configure({ mechanicalDamage: { rate: 3 } }); // three times as fast, from now on. 0 stops it
 ```
 
@@ -233,6 +235,10 @@ car.configure({ mechanicalDamage: { rate: 3 } }); // three times as fast, from n
   - without `brakeFluid` only the handbrake works.
 - **Engine:** heat, missing oil, too many revs (such as shifting down far too early) and hard hits wear it down. A `damaged` engine has less torque. A `seized` one stops until you repair it.
 - **Gears:** the gear under load breaks when the gearbox runs hot or dry. A broken gear gives no drive. An automatic gearbox skips it, with a manual one you have to.
+- **Clutch:** slipping heats and wears it, and slipping while hot burns it. Holding full throttle against the brakes takes about half a minute. A `worn` one slips under high torque, and a `burnt` one gives no drive.
+- **Differentials:** one wheel that spins for minutes, such as on ice with an `open` one, overheats and breaks it. The axle then gets no drive. With `awd`, the other axle carries on.
+
+Heat counts even with the damage off: a hot clutch slips sooner, and a hot `limitedSlip` differential locks less. Normal driving never gets there.
 
 You can also do all of this yourself, even with the damage off:
 
@@ -240,6 +246,8 @@ You can also do all of this yourself, even with the damage off:
 car.leak('coolant'); // also engineOil, transmissionFluid, brakeFluid
 car.damageEngine(0.4); // a share of its health. Without a number it seizes
 car.breakGear(3); // -1 is reverse
+car.wearClutch(0.7); // a share of its life. Without a number it burns through
+car.breakDifferential('rear'); // or front, center
 
 car.fluids; // { coolant: 0.62, engineOil: 1, transmissionFluid: 1, brakeFluid: 1 }
 car.state.getState(); // { engineCondition: 'damaged', leaks: { coolant: true, ... }, brokenGears: [3], ... }
@@ -248,7 +256,7 @@ car.refill('coolant'); // seals and fills up on the move. Everything without arg
 car.repair(); // mends all of it
 ```
 
-Limits are in `engine.damage`, `transmission.damage` and `mechanicalDamage`.
+Limits are in `engine.damage`, `transmission.damage`, `transmission.clutch`, the `thermal` part of each differential, and `mechanicalDamage`.
 
 ## Air, wind and rollovers
 
@@ -375,28 +383,28 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                               |                                                                                                                                                                                                                                                                          |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `car.input`                                   | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                                                                                                      |
-| `car.speed`, `rpm`, `gear`                    | m/s, rpm, and -1 for reverse                                                                                                                                                                                                                                             |
-| `car.simulation.wheels`                       | Load, slip, temperatures and more per wheel, front left first                                                                                                                                                                                                            |
-| `car.simulation.steeringTorque`               | For force feedback                                                                                                                                                                                                                                                       |
-| `car.on(name, fn)`                            | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `bald`, `blowout`, `tireLost`, `tireRepair`, `leak`, `refill`, `engineDamage`, `gearBreak`, `kerb`, `draft`, `wind`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
-| `car.send(command)`, `car.state`              | Switches and parts, and the store they live in                                                                                                                                                                                                                           |
-| `car.repairTires(...wheels)`                  | New tires while driving. All of them without arguments                                                                                                                                                                                                                   |
-| `car.emit('draft', { strength })`             | Tells the car about another's draft, 0 to 1                                                                                                                                                                                                                              |
-| `car.emit('wind', { velocity, gusts })`       | Tells the car about the wind, in m/s                                                                                                                                                                                                                                     |
-| `car.air`                                     | Drag, downforce, lift and draft                                                                                                                                                                                                                                          |
-| `car.recover()`                               | Back onto the wheels, damage and all                                                                                                                                                                                                                                     |
-| `car.temperatures`                            | Air, road, tires, brakes, brake fluid, engine, coolant and gearbox in °C                                                                                                                                                                                                 |
-| `car.fluids`                                  | What is left of each fluid, from 1 to 0                                                                                                                                                                                                                                  |
-| `car.leak(fluid)`, `refill(...fluids)`        | Open a leak, or seal and fill up                                                                                                                                                                                                                                         |
-| `car.damageEngine(amount)`, `breakGear(gear)` | Until `car.repair()`                                                                                                                                                                                                                                                     |
-| `car.wearTires(wear, ...wheels)`              | Used tires, 0 (new) to 1 (worn through)                                                                                                                                                                                                                                  |
-| `car.blowTire(wheel)`                         | 0 to 3, front left first                                                                                                                                                                                                                                                 |
-| `car.shiftUp()`, `shiftDown()`                | Manual gears                                                                                                                                                                                                                                                             |
-| `car.reset({ position, quaternion, speed })`  | Move, repair, and optionally start rolling                                                                                                                                                                                                                               |
-| `car.repair()`, `configure()`, `dispose()`    |                                                                                                                                                                                                                                                                          |
+|                                                                                                |                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                                                                    | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                                                                                                                                           |
+| `car.speed`, `rpm`, `gear`                                                                     | m/s, rpm, and -1 for reverse                                                                                                                                                                                                                                                                                  |
+| `car.simulation.wheels`                                                                        | Load, slip, temperatures and more per wheel, front left first                                                                                                                                                                                                                                                 |
+| `car.simulation.steeringTorque`                                                                | For force feedback                                                                                                                                                                                                                                                                                            |
+| `car.on(name, fn)`                                                                             | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `bald`, `blowout`, `tireLost`, `tireRepair`, `leak`, `refill`, `engineDamage`, `gearBreak`, `clutchDamage`, `differentialBreak`, `kerb`, `draft`, `wind`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`                                                               | Switches and parts, and the store they live in                                                                                                                                                                                                                                                                |
+| `car.repairTires(...wheels)`                                                                   | New tires while driving. All of them without arguments                                                                                                                                                                                                                                                        |
+| `car.emit('draft', { strength })`                                                              | Tells the car about another's draft, 0 to 1                                                                                                                                                                                                                                                                   |
+| `car.emit('wind', { velocity, gusts })`                                                        | Tells the car about the wind, in m/s                                                                                                                                                                                                                                                                          |
+| `car.air`                                                                                      | Drag, downforce, lift and draft                                                                                                                                                                                                                                                                               |
+| `car.recover()`                                                                                | Back onto the wheels, damage and all                                                                                                                                                                                                                                                                          |
+| `car.temperatures`                                                                             | Air, road, tires, brakes, brake fluid, engine, coolant, gearbox, clutch and differentials in °C                                                                                                                                                                                                               |
+| `car.fluids`                                                                                   | What is left of each fluid, from 1 to 0                                                                                                                                                                                                                                                                       |
+| `car.leak(fluid)`, `refill(...fluids)`                                                         | Open a leak, or seal and fill up                                                                                                                                                                                                                                                                              |
+| `car.damageEngine(amount)`, `breakGear(gear)`, `wearClutch(amount)`, `breakDifferential(name)` | Until `car.repair()`                                                                                                                                                                                                                                                                                          |
+| `car.wearTires(wear, ...wheels)`                                                               | Used tires, 0 (new) to 1 (worn through)                                                                                                                                                                                                                                                                       |
+| `car.blowTire(wheel)`                                                                          | 0 to 3, front left first                                                                                                                                                                                                                                                                                      |
+| `car.shiftUp()`, `shiftDown()`                                                                 | Manual gears                                                                                                                                                                                                                                                                                                  |
+| `car.reset({ position, quaternion, speed })`                                                   | Move, repair, and optionally start rolling                                                                                                                                                                                                                                                                    |
+| `car.repair()`, `configure()`, `dispose()`                                                     |                                                                                                                                                                                                                                                                                                               |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 
