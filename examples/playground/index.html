@@ -3,202 +3,47 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>opencar playground</title>
+    <title>OpenCar playground</title>
     <link rel="icon" href="data:," />
-    <style>
-      :root {
-        color-scheme: dark;
-        --ink: #f4f1ea;
-        --dim: #f4f1eaa6;
-        --panel: #16191dcc;
-        --accent: #ff6a3d;
-        font:
-          14px/1.4 system-ui,
-          sans-serif;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        overflow: hidden;
-        background: #b9c6cf;
-        color: var(--ink);
-      }
-      canvas {
-        display: block;
-      }
-      .panel {
-        position: fixed;
-        background: var(--panel);
-        border-radius: 10px;
-        padding: 14px 16px;
-        font-variant-numeric: tabular-nums;
-      }
-      #dash {
-        left: 16px;
-        bottom: 16px;
-        width: 272px;
-      }
-      .row {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-      }
-      #speed {
-        font-size: 52px;
-        font-weight: 650;
-        line-height: 1;
-        letter-spacing: -0.03em;
-      }
-      #gear {
-        font-size: 34px;
-        font-weight: 600;
-        line-height: 1;
-      }
-      .unit {
-        color: var(--dim);
-        margin-left: 6px;
-      }
-      #revs {
-        height: 8px;
-        border-radius: 4px;
-        background: #ffffff1f;
-        margin: 12px 0 4px;
-        overflow: hidden;
-      }
-      #revs i {
-        display: block;
-        height: 100%;
-        width: 100%;
-        background: var(--ink);
-        transform-origin: left;
-        transform: scaleX(0);
-      }
-      #revs.red i {
-        background: var(--accent);
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        margin-top: 10px;
-      }
-      th,
-      td {
-        text-align: right;
-        font-weight: 400;
-        padding: 2px 0;
-      }
-      th {
-        color: var(--dim);
-      }
-      th:first-child {
-        text-align: left;
-      }
-      #keys {
-        left: 16px;
-        top: 16px;
-        color: var(--dim);
-        max-width: 272px;
-      }
-      #keys p {
-        margin: 0;
-      }
-      body[data-device='keyboard'] .gamepad,
-      body[data-device='gamepad'] .keyboard {
-        display: none;
-      }
-      #keys b {
-        color: var(--ink);
-        font-weight: 600;
-      }
-      #sound {
-        font: inherit;
-        color: #16191d;
-        background: var(--ink);
-        border: 0;
-        border-radius: 6px;
-        padding: 8px 12px;
-        margin-bottom: 10px;
-        cursor: pointer;
-      }
-      #sound:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 2px;
-      }
-      #sound:disabled {
-        background: #ffffff26;
-        color: var(--dim);
-        cursor: default;
-      }
-      @media (max-width: 720px) {
-        #keys p {
-          display: none;
-        }
-        .lil-gui {
-          display: none;
-        }
-      }
-    </style>
+    <link rel="stylesheet" href="./style.css" />
   </head>
   <body data-device="keyboard">
-    <div class="panel" id="keys">
-      <button id="sound">Turn sound on</button>
-      <p class="keyboard">
-        <b>W</b> <b>S</b> gas and brake, <b>A</b> <b>D</b> steer, <b>Space</b> handbrake, <b>arrows</b> look around,
-        <b>Tab</b> camera, <b>E</b> <b>Q</b> shift, <b>Shift</b> clutch, <b>R</b> reset, <b>F</b> repair. Or press a
-        button on an Xbox controller.
-      </p>
-      <p class="gamepad">
-        <b>RT</b> <b>LT</b> gas and brake, <b>left stick</b> steer, <b>A</b> handbrake, <b>right stick</b> look around,
-        <b>RB</b> camera, <b>B</b> <b>X</b> shift, <b>LB</b> clutch, <b>Y</b> reset.
-      </p>
-    </div>
-    <div class="panel" id="dash">
-      <div class="row">
-        <div><span id="speed">0</span><span class="unit">km/h</span></div>
-        <div id="gear">N</div>
+    <div id="hud">
+      <div id="left">
+        <p class="prompts keyboard">
+          <span><kbd>Esc</kbd> Menu</span><span><kbd>T</kbd> Telemetry</span>
+        </p>
+        <p class="prompts gamepad">
+          <span><kbd>Menu</kbd> Settings and controls</span>
+        </p>
       </div>
-      <div id="revs"><i></i></div>
-      <div class="row unit" style="margin: 0"><span id="rpm">0 rpm</span><span id="damage">no damage</span></div>
-      <table>
-        <tr>
-          <th></th>
-          <th>FL</th>
-          <th>FR</th>
-          <th>RL</th>
-          <th>RR</th>
-        </tr>
-        <tr id="load">
-          <th>Load kN</th>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td></td>
-        </tr>
-        <tr id="slip">
-          <th>Slip</th>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td></td>
-        </tr>
-        <tr id="tire">
-          <th>Tire &deg;C</th>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td></td>
-        </tr>
-        <tr id="disc">
-          <th>Disc &deg;C</th>
-          <td></td>
-          <td></td>
-          <td></td>
-          <td></td>
-        </tr>
-      </table>
+      <div id="help">
+        <span class="keyboard"><kbd>W</kbd> <kbd>S</kbd> Gas and brake</span>
+        <span class="keyboard"><kbd>A</kbd> <kbd>D</kbd> Steer</span>
+        <span class="keyboard"><kbd>Space</kbd> Handbrake</span>
+        <span class="keyboard"><kbd>Arrows</kbd> Look around</span>
+        <span class="gamepad"><kbd>RT</kbd> <kbd>LT</kbd> Gas and brake</span>
+        <span class="gamepad"><kbd>A</kbd> Handbrake</span>
+        <span class="gamepad"><kbd>RS</kbd> Look around</span>
+      </div>
+      <div id="message" role="status"></div>
     </div>
+    <dialog id="menu" aria-labelledby="menu-title">
+      <h1 id="menu-title">OpenCar</h1>
+      <div class="tabs">
+        <kbd class="keyboard">Q</kbd><span class="gamepad"><kbd>LB</kbd></span>
+        <div role="tablist" aria-labelledby="menu-title"></div>
+        <kbd class="keyboard">E</kbd><span class="gamepad"><kbd>RB</kbd></span>
+      </div>
+      <div role="tabpanel" tabindex="-1"></div>
+      <div class="foot">
+        <button id="resume" type="button">Drive</button>
+        <span class="keyboard"><kbd>Arrows</kbd> Choose and change</span>
+        <span class="keyboard"><kbd>Esc</kbd> Back</span>
+        <span class="gamepad"><kbd>A</kbd> Change</span>
+        <span class="gamepad"><kbd>B</kbd> Back</span>
+      </div>
+    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

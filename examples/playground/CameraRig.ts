@@ -4,10 +4,10 @@ import type { Car } from '../../src/index.js';
 
 /** Chase views follow from behind, the others sit on the car. */
 const VIEWS = [
-  { name: 'chase near', distance: 5.6, height: 1.9 },
-  { name: 'chase far', distance: 8.4, height: 2.6 },
-  { name: 'bonnet', forward: 0.16, up: 0.84 },
-  { name: 'bumper', forward: 0.505, up: 0.45 },
+  { name: 'Chase, near', distance: 5.6, height: 1.9 },
+  { name: 'Chase, far', distance: 8.4, height: 2.6 },
+  { name: 'Bonnet', forward: 0.16, up: 0.84 },
+  { name: 'Bumper', forward: 0.505, up: 0.45 },
 ] as const;
 
 const ease = (dt: number, seconds: number): number => 1 - Math.exp(-dt / seconds);
@@ -29,12 +29,13 @@ export class CameraRig {
 
   constructor(private readonly camera: PerspectiveCamera) {}
 
-  get view(): string {
-    return VIEWS[this.index]!.name;
-  }
+  static readonly views: readonly string[] = VIEWS.map((v) => v.name);
 
-  next(): void {
-    this.index = (this.index + 1) % VIEWS.length;
+  get view(): number {
+    return this.index;
+  }
+  set view(index: number) {
+    this.index = ((index % VIEWS.length) + VIEWS.length) % VIEWS.length;
   }
 
   /** Cuts to the car instead of swinging over to it, for after a reset. */

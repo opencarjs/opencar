@@ -1,0 +1,191 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DynamicDrawUsage,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  Points,
+  ShaderMaterial,
+  Vector3,
+} from 'three';
+
+import type { Car } from '../../src/index.js';
+
+const MARKS = 1500,
+  PUFFS = 500;
+
+/** What sliding tires leave behind: marks on the ground, and smoke, spray or dust in the air. */
+const LOOKS: Readonly<Record<string, { readonly mark: string; readonly puff: string }>> = {
+  ice: { mark: '#eef8fd', puff: '#ffffff' },
+  grass: { mark: '#3b3323', puff: '#8a8060' },
+  gravel: { mark: '#5d4f38', puff: '#b39c75' },
+};
+const PAVEMENT = { mark: '#0c0d0f', puff: '#dfe3e6' };
+
+/** How hard each tire slides, 0 to 1: needs both a sliding tread and real speed between tread and ground. */
+export const skidAmounts = (car: Car): number[] =>
+  car.simulation.wheels.map((w) => {
+    if (!w.grounded || w.load <= 0) return 0;
+    const speed = w.tire.slidingPower / (w.load * Math.max(0.05, w.surface.grip));
+    const ramp = (v: number, from: number, to: number): number => Math.max(0, Math.min(1, (v - from) / (to - from)));
+    return ramp(w.tire.slip, 1, 2) * ramp(speed, 0.6, 4);
+  });
+
+export class SkidEffects extends Group {
+  private readonly marks = new BufferGeometry();
+  private readonly puffs = new BufferGeometry();
+  /** Per puff: velocity and age, from 0 to 1. */
+  private readonly flight = Array.from({ length: PUFFS }, () => ({ velocity: new Vector3(), age: 1 }));
+  /** Where each wheel's mark goes on from: left and right edge, and how strong it was. */
+  private readonly ends: ({ left: Vector3; right: Vector3; middle: Vector3; alpha: number } | null)[] = [];
+  private readonly owed = [0, 0, 0, 0];
+  private nextMark = 0;
+  private nextPuff = 0;
+
+  constructor() {
+    super();
+    const attribute = (geometry: BufferGeometry, name: string, count: number, size: number): void =>
+      void geometry.setAttribute(
+        name,
+        new BufferAttribute(new Float32Array(count * size), size).setUsage(DynamicDrawUsage),
+      );
+    attribute(this.marks, 'position', MARKS * 4, 3);
+    attribute(this.marks, 'color', MARKS * 4, 4);
+    this.marks.setIndex(
+      Array.from({ length: MARKS }, (_, i) => [0, 1, 2, 2, 1, 3].map((corner) => i * 4 + corner)).flat(),
+    );
+    const marks = new Mesh(
+      this.marks,
+      new MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      }),
+    );
+    attribute(this.puffs, 'position', PUFFS, 3);
+    attribute(this.puffs, 'color', PUFFS, 4);
+    attribute(this.puffs, 'size', PUFFS, 1);
+    const puffs = new Points(
+      this.puffs,
+      new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: { halfHeight: { value: 540 } },
+        vertexShader: `
+          uniform float halfHeight;
+          attribute vec4 color;
+          attribute float size;
+          varying vec4 tint;
+          void main() {
+            tint = color;
+            vec4 view = modelViewMatrix * vec4(position, 1.0);
+            gl_Position = projectionMatrix * view;
+            // Sizes are in metres.
+            gl_PointSize = size * projectionMatrix[1][1] * halfHeight / max(0.3, -view.z);
+          }`,
+        fragmentShader: `
+          varying vec4 tint;
+          void main() {
+            float soft = 1.0 - smoothstep(0.0, 0.5, length(gl_PointCoord - 0.5));
+            gl_FragColor = vec4(tint.rgb, tint.a * soft);
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
+    puffs.onBeforeRender = (renderer) => {
+      puffs.material.uniforms['halfHeight']!.value = renderer.domElement.height / 2;
+    };
+    // They move around with the car, far from where they started.
+    marks.frustumCulled = puffs.frustumCulled = false;
+    puffs.renderOrder = 1;
+    this.add(marks, puffs);
+  }
+
+  update(car: Car, dt: number): void {
+    if (dt <= 0) return;
+    const amounts = skidAmounts(car);
+    amounts.forEach((amount, i) => {
+      this.mark(car, i, amount);
+      let owed = amount > 0 ? (this.owed[i] ?? 0) + amount * 45 * dt : 0;
+      for (; owed >= 1; owed--) this.puff(car, i, amount);
+      this.owed[i] = owed;
+    });
+    this.fly(dt);
+  }
+
+  private mark(car: Car, i: number, amount: number): void {
+    const w = car.simulation.wheels[i]!,
+      last = this.ends[i];
+    if (amount < 0.05) {
+      this.ends[i] = null;
+      return;
+    }
+    const middle = w.contactPoint.clone().addScaledVector(w.contactNormal, 0.006);
+    const moved = last ? middle.distanceTo(last.middle) : 0;
+    if (last && moved < 0.12) return;
+    // Across the way the tire moves, so that a mark left sideways is as wide as the tire is long.
+    const way =
+      last && moved < 3 ? middle.clone().sub(last.middle) : new Vector3(0, 0, 1).applyQuaternion(car.quaternion);
+    const across = way.cross(w.contactNormal).setLength(w.tireConfig.width * 0.42);
+    const end = { left: middle.clone().sub(across), right: middle.clone().add(across), middle, alpha: amount * 0.6 };
+    this.ends[i] = end;
+    // A jump, such as going back to the start, leaves no mark.
+    if (!last || moved >= 3) return;
+    const position = this.marks.getAttribute('position'),
+      color = this.marks.getAttribute('color'),
+      tint = new Color((LOOKS[w.surfaceName] ?? PAVEMENT).mark),
+      at = this.nextMark * 4;
+    [last.left, last.right, end.left, end.right].forEach((p, k) => {
+      position.setXYZ(at + k, p.x, p.y, p.z);
+      color.setXYZW(at + k, tint.r, tint.g, tint.b, k < 2 ? last.alpha : end.alpha);
+    });
+    position.needsUpdate = color.needsUpdate = true;
+    this.nextMark = (this.nextMark + 1) % MARKS;
+  }
+
+  private puff(car: Car, i: number, amount: number): void {
+    const w = car.simulation.wheels[i]!,
+      n = this.nextPuff,
+      { velocity } = this.flight[n]!;
+    this.nextPuff = (n + 1) % PUFFS;
+    const some = (): number => Math.random() - 0.5;
+    // A spinning tread throws it backwards, a locked one drags it along.
+    const thrown = (w.spin * w.tireConfig.radius - car.speed) * -0.16;
+    velocity
+      .set(0, 0, thrown)
+      .applyQuaternion(car.quaternion)
+      .addScaledVector(car.simulation.body.velocity, 0.25)
+      .add(new Vector3(some() * 1.2, 0.5 + Math.random() * 0.8, some() * 1.2));
+    this.flight[n]!.age = 0;
+    const { x, y, z } = w.contactPoint;
+    this.puffs.getAttribute('position').setXYZ(n, x + some() * 0.2, y + 0.08, z + some() * 0.2);
+    const tint = new Color((LOOKS[w.surfaceName] ?? PAVEMENT).puff);
+    this.puffs.getAttribute('color').setXYZW(n, tint.r, tint.g, tint.b, 0.13 * amount);
+  }
+
+  private fly(dt: number): void {
+    const position = this.puffs.getAttribute('position'),
+      color = this.puffs.getAttribute('color'),
+      size = this.puffs.getAttribute('size');
+    this.flight.forEach((puff, n) => {
+      if (puff.age >= 1) return;
+      const before = puff.age;
+      puff.age = Math.min(1, before + dt / 1.1);
+      puff.velocity.multiplyScalar(Math.exp(-dt * 1.8));
+      position.setXYZ(
+        n,
+        position.getX(n) + puff.velocity.x * dt,
+        position.getY(n) + puff.velocity.y * dt,
+        position.getZ(n) + puff.velocity.z * dt,
+      );
+      color.setW(n, (color.getW(n) * (1 - puff.age)) / (1 - before));
+      size.setX(n, 0.3 + 1.5 * puff.age);
+    });
+    position.needsUpdate = color.needsUpdate = size.needsUpdate = true;
+  }
+}

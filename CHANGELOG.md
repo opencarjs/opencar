@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The spokes of the built-in wheels blur when they turn fast. They used to seem to stand still or roll slowly, which hid wheelspin.
+
 ## 0.1.0
 
 First release.

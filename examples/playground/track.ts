@@ -3,6 +3,7 @@ import {
   type BufferGeometry,
   CanvasTexture,
   CylinderGeometry,
+  EquirectangularReflectionMapping,
   Group,
   type Material,
   Mesh,
@@ -12,18 +13,38 @@ import {
   SRGBColorSpace,
 } from 'three';
 
+/** A clear sky that fades into the colour of the fog at the horizon. */
+export function createSky(horizon: string): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 4;
+  canvas.height = 512;
+  const c = canvas.getContext('2d')!;
+  // The picture wraps around the scene, from straight up at the top to straight down at the bottom.
+  const gradient = c.createLinearGradient(0, 0, 0, 512);
+  gradient.addColorStop(0, '#2f6fb4');
+  gradient.addColorStop(0.32, '#5b97cf');
+  gradient.addColorStop(0.495, horizon);
+  gradient.addColorStop(1, horizon);
+  c.fillStyle = gradient;
+  c.fillRect(0, 0, 4, 512);
+  const texture = new CanvasTexture(canvas);
+  texture.mapping = EquirectangularReflectionMapping;
+  texture.colorSpace = SRGBColorSpace;
+  return texture;
+}
+
 function pavement(): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 512;
   const c = canvas.getContext('2d')!;
-  c.fillStyle = '#6d7174';
+  c.fillStyle = '#54585c';
   c.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 26_000; i++) {
-    const v = 90 + Math.random() * 50;
+    const v = 62 + Math.random() * 46;
     c.fillStyle = `rgba(${v},${v + 2},${v + 4},0.35)`;
     c.fillRect(Math.random() * 512, Math.random() * 512, 1.6, 1.6);
   }
-  c.strokeStyle = '#5b5f62';
+  c.strokeStyle = '#44484b';
   c.lineWidth = 2;
   c.strokeRect(0, 0, 512, 512);
   const texture = new CanvasTexture(canvas);
@@ -57,7 +78,7 @@ export function createTrack(): Group {
 
   add(
     new PlaneGeometry(800, 800).rotateX(-Math.PI / 2),
-    new MeshStandardMaterial({ map: pavement(), roughness: 0.95 }),
+    new MeshStandardMaterial({ map: pavement(), color: '#a4a6a8', roughness: 0.95 }),
     0,
     0,
     0,
@@ -66,7 +87,7 @@ export function createTrack(): Group {
   // Loose and slippery strips, laid just above the pavement.
   add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#8d7a5c', roughness: 1 }), 26, 0, 40, 'gravel');
   add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#566b3a', roughness: 1 }), 42, 0, 40, 'grass');
-  add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#cfe3ea', roughness: 0.15 }), 58, 0, 40, 'ice');
+  add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#456a7e', roughness: 0.4 }), 58, 0, 40, 'ice');
   // Crash wall, poles and a jump.
   add(new BoxGeometry(24, 3, 1.5), concrete, 0, 1.5, 90);
   for (let i = 0; i < 5; i++) add(new CylinderGeometry(0.28, 0.28, 3, 20), marker, -14 - i * 7, 1.5, 60);

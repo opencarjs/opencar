@@ -19,11 +19,51 @@ import { Car } from '../src/Car.js';
 import { resolveCarConfig } from '../src/config/index.js';
 import { presets } from '../src/config/presets.js';
 import { BodyShape } from '../src/view/bodyModel.js';
-import { TireMesh } from '../src/view/wheelModel.js';
+import { Spokes, TireMesh } from '../src/view/wheelModel.js';
+import { FlatWorld } from '../src/world/VehicleWorld.js';
 
 const block = (): Mesh =>
   new Mesh(new BoxGeometry(1.8, 1, 4.3, 6, 3, 14).translate(0, 0.7, 0), new MeshStandardMaterial());
 const positions = (mesh: Mesh): number[] => Array.from(mesh.geometry.getAttribute('position').array);
+
+describe('Spokes', () => {
+  const blurOf = (car: Car): number[] => {
+    const all: Spokes[] = [];
+    car.traverse((object) => {
+      if (object instanceof Spokes) all.push(object);
+    });
+    return all.map((s) => s.blur);
+  };
+  /** The highest and lowest blur of a front and a rear wheel while the car drives for two seconds. */
+  const watch = (car: Car): { front: number[]; rear: number[] } => {
+    const seen = Array.from({ length: 120 }, () => {
+      car.update(1 / 60);
+      return blurOf(car);
+    }).slice(30);
+    const range = (i: number): number[] => [Math.min(...seen.map((b) => b[i]!)), Math.max(...seen.map((b) => b[i]!))];
+    return { front: range(0), rear: range(2) };
+  };
+  const onIce = (kmh: number): Car => {
+    const car = new Car({}, { world: new FlatWorld(0, 'ice') });
+    car.simulation.body.velocity.z = kmh / 3.6;
+    for (const w of car.simulation.wheels) w.spin = kmh / 3.6 / w.tireConfig.radius;
+    return car;
+  };
+
+  it('blur on spinning wheels, while those that roll along slowly stay sharp', () => {
+    const car = onIce(0);
+    car.input.throttle = 1;
+    for (let i = 0; i < 120; i++) car.update(1 / 60);
+    expect(watch(car)).toEqual({ front: [0, 0], rear: [1, 1] });
+  });
+
+  it('stay sharp on locked wheels, however fast the car slides', () => {
+    const car = onIce(80);
+    car.input.handbrake = 1;
+    for (let i = 0; i < 30; i++) car.update(1 / 60);
+    expect(watch(car)).toEqual({ front: [1, 1], rear: [0, 0] });
+  });
+});
 
 describe('Car', () => {
   it('shows up where the physics is, whatever its parent does', () => {

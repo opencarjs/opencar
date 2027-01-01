@@ -362,7 +362,7 @@ export class CarSimulation {
     }
     c.mountSpeed = body.velocityAt(c.mount, t.v).dot(up);
     c.lift = c.fx = c.fy = c.power = 0;
-    w.rotation = (w.rotation + w.spin * dt) % (Math.PI * 2);
+    w.rotation += w.spin * dt;
     if (!w.grounded) return;
     w.surface = this.config.surfaces[w.surfaceName] ?? this.config.surfaces['asphalt']!;
     if (w.surface.roughness > 0) {
