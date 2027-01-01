@@ -1,6 +1,8 @@
 import { type PerspectiveCamera, Vector3 } from 'three';
 
-import type { Car } from '../../src/index.js';
+import { type Car, RayHit, type VehicleWorld } from '../../src/index.js';
+
+const DOWN = new Vector3(0, -1, 0);
 
 /** Chase views follow from behind, the others sit on the car. */
 const VIEWS = [
@@ -34,6 +36,7 @@ export class CameraRig {
   shake = true;
   private readonly forward = new Vector3();
   private readonly target = new Vector3();
+  private readonly hit = new RayHit();
 
   constructor(private readonly camera: PerspectiveCamera) {}
 
@@ -52,7 +55,7 @@ export class CameraRig {
     this.pan = 0;
   }
 
-  update(car: Car, look: { readonly x: number; readonly y: number }, dt: number): void {
+  update(car: Car, look: { readonly x: number; readonly y: number }, dt: number, world?: VehicleWorld): void {
     const reach = Math.min(1, Math.hypot(look.x, look.y));
     // The stick points where to look. It gets there at two thirds of its travel, less looks less far.
     const wanted = reach > 0 ? Math.atan2(-look.x, look.y) * Math.min(1, reach * 1.5) : 0;
@@ -72,6 +75,10 @@ export class CameraRig {
         car.position.y + view.height,
         car.position.z - Math.cos(angle) * view.distance,
       );
+      // Stays above hills behind the car.
+      target.copy(camera.position).y += 4;
+      if (world?.raycast(target, DOWN, 4.6, this.hit.reset()))
+        camera.position.y = Math.max(camera.position.y, target.y - this.hit.distance + 0.6);
       camera.lookAt(target.copy(car.position).setY(car.position.y + 0.85));
       if (this.shake) camera.rotateX(jolt(car));
       return;

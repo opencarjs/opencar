@@ -1,14 +1,20 @@
 import {
   ACESFilmicToneMapping,
   AudioListener,
+  type BufferGeometry,
+  type Color,
   DirectionalLight,
   Fog,
+  Group,
   HemisphereLight,
+  type Mesh,
+  type MeshBasicMaterial,
   PCFShadowMap,
   PerspectiveCamera,
   PMREMGenerator,
   Quaternion,
   Scene,
+  type Texture,
   Timer,
   Vector3,
   WebGLRenderer,
@@ -32,11 +38,13 @@ import {
   Rewind,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
+import { Circuit } from './circuit.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { LeakEffects } from './LeakEffects.js';
 import { Rivals } from './Rivals.js';
+import { createScenery, START } from './scenery.js';
 import { createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
 import { createSky, createTrack } from './track.js';
@@ -51,6 +59,7 @@ const DAY = {
   horizon: '#c5d8e6',
   zenith: '#2f6fb4',
   between: '#5b97cf',
+  cloud: '#ffffff',
   sky: 0.9,
   sun: 2.6,
   sunColor: '#fff1dc',
@@ -60,46 +69,63 @@ const NIGHT = {
   horizon: '#0c131f',
   zenith: '#02040a',
   between: '#060b16',
+  cloud: '#0d1420',
   sky: 0.07,
   sun: 0.1,
   sunColor: '#a9c4ff',
   shine: 0.035,
 };
 const scene = new Scene();
-const mist = new Fog(DAY.horizon, 140, 420);
+const mist = new Fog(DAY.horizon, 160, 1150);
 scene.fog = mist;
 scene.environment = new PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.03).texture;
 const sky = new HemisphereLight('#dfeaf2', '#6b6458');
 scene.add(sky);
-const SUN_OFFSET = new Vector3(-14, 24, 12);
+const SUN_OFFSET = new Vector3(-22, 38, 19);
 const sun = new DirectionalLight('#fff1dc', 2.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004;
 sun.shadow.normalBias = 0.03;
-Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
+Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 110 });
 scene.add(sun, sun.target);
-const skies = [DAY, NIGHT].map((t) => createSky(t.horizon, t.zenith, t.between));
+/** Drawn when they are first needed. */
+const skies = new Map<typeof DAY, Texture>();
+function skyOf(time: typeof DAY): Texture {
+  let picture = skies.get(time);
+  if (!picture) skies.set(time, (picture = createSky(time.horizon, time.zenith, time.between, time.cloud)));
+  return picture;
+}
+/** Mountains take no light, so they are dimmed by hand. */
+const hazy: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
 let night = false;
 function setNight(on: boolean): void {
   night = on;
   const time = on ? NIGHT : DAY;
-  scene.background = skies[+on]!;
+  scene.background = skyOf(time);
   mist.color.set(time.horizon);
   scene.environmentIntensity = time.shine;
   sky.intensity = time.sky;
   sun.intensity = time.sun;
   sun.color.set(time.sunColor);
+  for (const mesh of hazy) mesh.material.color.set(mesh.userData['day'] as Color).multiplyScalar(on ? 0.05 : 1);
 }
 setNight(false);
 
-const camera = new PerspectiveCamera(50, 1, 0.05, 800),
+const camera = new PerspectiveCamera(50, 1, 0.08, 2600),
   listener = new AudioListener();
 camera.add(listener);
 
-const track = createTrack();
+const circuit = new Circuit(),
+  track = new Group().add(createTrack(), createScenery(circuit));
 scene.add(track);
-const world = new MeshWorld(track);
+track.traverse((object) => {
+  if (!object.userData['haze']) return;
+  const mesh = object as (typeof hazy)[number];
+  mesh.userData['day'] = mesh.material.color.clone();
+  hazy.push(mesh);
+});
+const world = new MeshWorld(track, { filter: (mesh) => mesh.userData['solid'] !== false });
 const skids = new SkidEffects();
 scene.add(skids);
 const loose = new LooseParts(world),
@@ -129,11 +155,11 @@ const buildCar = (config: CarConfigInput | readonly CarConfigInput[], options: C
   new Car(config, { ...options, world, parts: buildParts() });
 let car = buildCar([presets[preset], DEMO]);
 scene.add(car);
-const rivals = new Rivals(car, world);
-rivals.amount = 1;
+const rivals = new Rivals(car, world, circuit);
+rivals.amount = 3;
 scene.add(rivals);
 
-const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track);
+const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track, circuit);
 const BODY_NAMES: Readonly<Record<BodyPart, string>> = {
   frontBumper: 'Front bumper',
   rearBumper: 'Rear bumper',
@@ -249,8 +275,14 @@ for (const type of ['pointerdown', 'keydown'])
 const rig = new CameraRig(camera);
 rig.shake = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const reset = (): void => {
-  car.reset({ position: new Vector3(), quaternion: new Quaternion() });
+  car.reset({ position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) });
   rivals.reset();
+  hud.laps.reset();
+  rig.snap();
+};
+const visitInfield = (): void => {
+  car.reset({ position: new Vector3(0, 0, -30), quaternion: new Quaternion() });
+  hud.laps.reset();
   rig.snap();
 };
 const repair = (): void => {
@@ -265,8 +297,8 @@ function stunt(kind: Stunt): void {
   const turned = (x: number, y: number, angle: number): Quaternion =>
     new Quaternion().setFromAxisAngle(new Vector3(x, y, 0), angle);
   const [position, quaternion, velocity] = {
-    // Behind the wall there is room to fly.
-    blowover: [new Vector3(0, 0.5, 100), turned(1, 0, -0.2), new Vector3(0, 0, 85)],
+    // The long straight has room to fly.
+    blowover: [circuit.place(START + 26, 0).add(new Vector3(0, 0.5, 0)), turned(1, 0, -0.2), new Vector3(0, 0, 85)],
     // The gravel runs along z, so the car slides along it sideways.
     rollover: [new Vector3(26, 0.05, 6), turned(0, 1, Math.PI / 2), new Vector3(0, 0, 30)],
     kerb: [new Vector3(-3, 0, 20), turned(0, 1, 0), new Vector3(-20, 0, 0)],
@@ -277,6 +309,7 @@ function stunt(kind: Stunt): void {
   if (kind === 'sideOn') rivals.stage(-7, -12, Math.PI / 2, 7);
   car.reset({ position, quaternion });
   car.simulation.body.velocity.copy(velocity);
+  hud.laps.reset();
   rig.snap();
   menu.close();
 }
@@ -346,6 +379,7 @@ const menu = new Menu(
     rig,
     hud,
     reset,
+    visitInfield,
     repair,
     recover,
     stunt,
@@ -389,6 +423,8 @@ function makeRoom(dt: number): void {
   if (Math.abs(aside - wanted) < 0.001) aside = wanted;
   placePicture();
 }
+
+reset();
 
 function resize(): void {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -438,7 +474,7 @@ function frame(dt: number): void {
   // The menu shows the car from the front, except where you choose the camera.
   const showroom = menu.open && menu.current !== 'View' && rig.view < 2;
   document.body.classList.toggle('showroom', showroom);
-  rig.update(car, showroom ? SHOWROOM : controls.look, dt);
+  rig.update(car, showroom ? SHOWROOM : controls.look, dt, world);
   makeRoom(dt);
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).add(SUN_OFFSET);
@@ -450,15 +486,14 @@ function frame(dt: number): void {
   hud.update(car, passed, rivals.cars);
   renderer.render(scene, camera);
 }
-renderer.setAnimationLoop((time) => {
+function loop(time: number): void {
   timer.update(time);
   if (hooks.paused) return;
   // The first frame's timestamp can lie before the timer was made.
   const dt = Math.max(0, Math.min(0.1, timer.getDelta()));
   drive(dt);
   frame(dt);
-});
-
+}
 // For the browser console and the screenshot script.
 Object.assign(window, {
   opencar: {
@@ -473,6 +508,7 @@ Object.assign(window, {
     hud,
     controls,
     hooks,
+    circuit,
     frame,
     camera,
     renderer,
@@ -481,3 +517,12 @@ Object.assign(window, {
     Vector3,
   },
 });
+
+// Shaders compile in the background, so the page does not freeze. If that fails, they compile as they are needed.
+try {
+  await renderer.compileAsync(scene, camera);
+} catch {
+  // They will take their time on the first picture instead.
+}
+document.body.classList.remove('loading');
+renderer.setAnimationLoop(loop);

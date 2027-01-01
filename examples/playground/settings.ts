@@ -15,7 +15,7 @@ import type { Units } from './hud/Dial.js';
 import type { Hud } from './hud/Hud.js';
 import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
 import { TELEMETRY_PAGES } from './hud/Telemetry.js';
-import type { Rivals } from './Rivals.js';
+import type { RivalMode, Rivals } from './Rivals.js';
 
 const PAINTS = {
   '#c8281e': 'Signal red',
@@ -45,6 +45,8 @@ export interface Game {
   refit(): void;
   readonly rivals: Rivals;
   reset(): void;
+  /** Puts the car among the ramps and the strips of ice and gravel. */
+  visitInfield(): void;
   recover(): void;
   /** Throws the car into an accident and closes the menu to watch it. */
   stunt(kind: Stunt): void;
@@ -153,7 +155,8 @@ export function createTabs(game: Game): readonly Tab[] {
         game.refit();
       },
     })),
-    { kind: 'action', label: 'Back to the start', run: () => game.reset() },
+    { kind: 'action', label: 'Back to the start line', run: () => game.reset() },
+    { kind: 'action', label: 'Go to the infield', run: () => game.visitInfield() },
   ];
 
   return [
@@ -447,12 +450,17 @@ export function createTabs(game: Game): readonly Tab[] {
           set: (amount) => (game.rivals.amount = Number(amount)),
         },
         {
-          kind: 'toggle',
-          label: 'They chase you',
-          get: () => game.rivals.chasing,
-          set: (on) => (game.rivals.chasing = on),
+          kind: 'choice',
+          label: 'What they do',
+          options: [
+            { value: 'parked', label: 'Wait on the grid' },
+            { value: 'race', label: 'Race' },
+            { value: 'chase', label: 'Chase you' },
+          ],
+          get: () => game.rivals.mode,
+          set: (mode) => (game.rivals.mode = mode as RivalMode),
         },
-        { kind: 'action', label: 'Repair and park them', run: () => game.rivals.reset() },
+        { kind: 'action', label: 'Back to the grid', run: () => game.rivals.reset() },
         { kind: 'action', label: 'Show a head-on crash', run: () => game.stunt('headOn') },
         { kind: 'action', label: 'Show a crash from the side', run: () => game.stunt('sideOn') },
       ],
@@ -563,7 +571,6 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       name: 'View',
       rows: [
-        { kind: 'action', label: 'Back to the start', run: () => game.reset() },
         pick(
           'Camera',
           CameraRig.views,
