@@ -44,6 +44,7 @@ import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { LeakEffects } from './LeakEffects.js';
+import { findStart, readTrack } from './ownTrack.js';
 import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
 import { type CarName, createTabs, type Stunt } from './settings.js';
@@ -120,7 +121,8 @@ const camera = new PerspectiveCamera(50, 1, 0.08, 2600),
 camera.add(listener);
 
 const circuit = new Circuit(),
-  track = new Group().add(createTrack(), createScenery(circuit));
+  ourTrack = new Group().add(createTrack(), createScenery(circuit)),
+  track = new Group().add(ourTrack);
 scene.add(track);
 track.traverse((object) => {
   if (!object.userData['haze']) return;
@@ -304,12 +306,45 @@ for (const type of ['pointerdown', 'pointerup', 'keydown'])
 
 const rig = new CameraRig(camera);
 rig.shake = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Where a reset puts the car. */
+let start = { position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) };
 const reset = (): void => {
-  car.reset({ position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) });
+  car.reset(start);
   rivals.reset();
   hud.laps.reset();
   rig.snap();
 };
+let rivalsBefore = 3;
+/** Exchanges the race track for one from a file, or brings ours back. */
+async function useTrack(file: File | null): Promise<void> {
+  try {
+    if (file) {
+      hud.say(`Reading ${file.name}`);
+      // Lets the message show before the work begins.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const own = await readTrack(file);
+      if (ourTrack.parent) rivalsBefore = rivals.amount;
+      rivals.amount = 0;
+      track.clear();
+      track.add(own.root);
+      world.rebuild();
+      start = findStart(own, world);
+    } else {
+      track.clear();
+      track.add(ourTrack);
+      world.rebuild();
+      start = { position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) };
+      rivals.amount = rivalsBefore;
+    }
+  } catch (error) {
+    console.error(error);
+    hud.say('This file could not be read. It has to be a .glb');
+    return;
+  }
+  rivals.onCircuit = hud.onCircuit = file === null;
+  reset();
+  hud.say(file ? 'Drive!' : 'Back on our track');
+}
 const visitInfield = (): void => {
   car.reset({ position: new Vector3(0, 0, -30), quaternion: new Quaternion() });
   hud.laps.reset();
@@ -418,6 +453,7 @@ const menu = new Menu(
     hud,
     reset,
     visitInfield,
+    useTrack: (file) => void useTrack(file),
     repair,
     recover,
     stunt,
@@ -427,6 +463,22 @@ const menu = new Menu(
     document.body.classList.remove('in-menu');
   },
 );
+// A track may also be dropped anywhere on the page.
+addEventListener('dragover', (event) => {
+  event.preventDefault();
+  document.body.classList.add('dropping');
+});
+addEventListener('dragleave', (event) => {
+  if (!event.relatedTarget) document.body.classList.remove('dropping');
+});
+addEventListener('drop', (event) => {
+  event.preventDefault();
+  document.body.classList.remove('dropping');
+  const file = event.dataTransfer?.files[0];
+  if (!file) return;
+  menu.close();
+  void useTrack(file);
+});
 /** A car at speed freezes behind the menu. A parked one keeps running, so you see and hear what you change. */
 let frozen = false;
 function openMenu(): void {
@@ -548,6 +600,7 @@ Object.assign(window, {
     controls,
     hooks,
     circuit,
+    useTrack,
     frame,
     camera,
     renderer,

@@ -59,7 +59,7 @@ export class RoundMap {
     this.element.setAttribute('aria-label', 'Map of the surroundings');
   }
 
-  update(car: Car, others: readonly Car[] = []): void {
+  update(car: Car, others: readonly Car[] = [], ours = true): void {
     const { element, context: c } = this;
     const size = Math.round(element.clientWidth * Math.min(devicePixelRatio, 2));
     if (size === 0) return;
@@ -96,27 +96,7 @@ export class RoundMap {
       c.lineTo(car.position.x + 120, z);
     }
     c.stroke();
-    c.beginPath();
-    for (const { x, z } of this.road.line) c.lineTo(x, z);
-    c.closePath();
-    c.lineJoin = 'round';
-    c.strokeStyle = 'rgb(236 240 242 / 0.5)';
-    c.lineWidth = this.road.width + 2.5 / scale;
-    c.stroke();
-    c.strokeStyle = '#2b3036';
-    c.lineWidth = this.road.width;
-    c.stroke();
-    for (const { outline, kind, color } of this.shapes) {
-      c.beginPath();
-      for (const [x, z] of outline) c.lineTo(x, z);
-      c.closePath();
-      c.fillStyle = c.strokeStyle = color;
-      c.globalAlpha = kind === 'ground' ? 0.55 : 0.95;
-      c.fill();
-      // Keeps thin poles and bumps visible.
-      c.lineWidth = (kind === 'ground' ? 0 : 1.6) / scale;
-      if (kind === 'obstacle') c.stroke();
-    }
+    if (ours) this.drawTrack(scale);
     for (const other of others) {
       c.beginPath();
       c.arc(other.position.x, other.position.z, (size * 0.026) / scale, 0, 2 * Math.PI);
@@ -142,5 +122,30 @@ export class RoundMap {
     c.lineWidth = size * 0.008;
     c.stroke();
     c.fill();
+  }
+
+  private drawTrack(scale: number): void {
+    const { context: c } = this;
+    c.beginPath();
+    for (const { x, z } of this.road.line) c.lineTo(x, z);
+    c.closePath();
+    c.lineJoin = 'round';
+    c.strokeStyle = 'rgb(236 240 242 / 0.5)';
+    c.lineWidth = this.road.width + 2.5 / scale;
+    c.stroke();
+    c.strokeStyle = '#2b3036';
+    c.lineWidth = this.road.width;
+    c.stroke();
+    for (const { outline, kind, color } of this.shapes) {
+      c.beginPath();
+      for (const [x, z] of outline) c.lineTo(x, z);
+      c.closePath();
+      c.fillStyle = c.strokeStyle = color;
+      c.globalAlpha = kind === 'ground' ? 0.55 : 0.95;
+      c.fill();
+      // Keeps thin poles and bumps visible.
+      c.lineWidth = (kind === 'ground' ? 0 : 1.6) / scale;
+      if (kind === 'obstacle') c.stroke();
+    }
   }
 }

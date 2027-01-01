@@ -29,6 +29,8 @@ const UP = new Vector3(0, 1, 0);
 export class Rivals extends Group {
   readonly cars: AnyCar[] = [];
   mode: RivalMode = 'parked';
+  /** On other tracks there is no line to follow, so they come after the player instead. */
+  onCircuit = true;
   /** How fast each point of the circuit can be driven. */
   private readonly pace: readonly number[];
   /** Where each of them drives, in metres to the left of the ideal line. */
@@ -111,7 +113,16 @@ export class Rivals extends Group {
   private park(i: number): void {
     const [ahead, left] = GRID[i]!,
       at = START + ahead;
-    this.cars[i]!.reset({ position: this.circuit.place(at, left, this.at), quaternion: this.circuit.facing(at) });
+    if (this.onCircuit)
+      this.cars[i]!.reset({ position: this.circuit.place(at, left, this.at), quaternion: this.circuit.facing(at) });
+    else {
+      // In a row behind the player.
+      this.at
+        .set(0, 0.1, -7 * (i + 1))
+        .applyQuaternion(this.player.simulation.quaternion)
+        .add(this.player.simulation.position);
+      this.cars[i]!.reset({ position: this.at, quaternion: this.player.simulation.quaternion.clone() });
+    }
     this.lanes[i] = left * 0.5;
     this.stuck[i] = 0;
   }
@@ -129,7 +140,7 @@ export class Rivals extends Group {
       }
       return;
     }
-    const racing = this.mode === 'race' ? this.follow(car, i, dt) : null;
+    const racing = this.mode === 'race' && this.onCircuit ? this.follow(car, i, dt) : null;
     const to = this.at.copy(racing?.aim ?? this.player.position).sub(car.position);
     const distance = to.length();
     to.applyQuaternion(car.quaternion.clone().invert());

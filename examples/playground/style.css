@@ -830,3 +830,18 @@ body[data-device='touch'] #telemetry {
 .foot small a {
   color: inherit;
 }
+
+#drop {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: none;
+  place-content: center;
+  border: 6px dashed var(--pink);
+  background: rgb(13 17 23 / 0.7);
+  font-size: 44px;
+  font-weight: 700;
+}
+.dropping #drop {
+  display: grid;
+}
