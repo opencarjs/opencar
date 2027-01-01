@@ -1,6 +1,7 @@
 import {
   type CarCommand,
   type CarState,
+  engineMachine,
   initialCarState,
   lightMachines,
   type LightSwitch,
@@ -34,6 +35,16 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       return { engine: 'stalled' };
     case 'start':
       return { engine: 'running' };
+    case 'leak':
+    case 'refill':
+      return { leaks: { ...state.leaks, [event.fluid]: name === 'leak' } };
+    case 'engineDamage':
+      return {
+        engineCondition: engineMachine.next(state.engineCondition, event.condition === 'seized' ? 'seize' : 'damage'),
+        ...(event.condition === 'seized' && { engine: 'stalled' }),
+      };
+    case 'gearBreak':
+      return { brokenGears: [...new Set([...state.brokenGears, event.gear])].sort((a, b) => a - b) };
     case 'lights':
       return { lights: { ...state.lights, [event.switch]: event.to } };
     case 'flatSpot':
@@ -42,7 +53,14 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
     case 'tireRepair':
       return tires((t, wheel) => (wheel === event.wheel ? tireMachine.next(t, 'repair') : t));
     case 'repair':
-      return tires((t) => tireMachine.next(t, 'repair'));
+      return {
+        ...tires((t) => tireMachine.next(t, 'repair')),
+        ...(state.engineCondition !== 'healthy' && {
+          engineCondition: engineMachine.next(state.engineCondition, 'repair'),
+        }),
+        ...(Object.values(state.leaks).includes(true) && { leaks: initialCarState().leaks }),
+        ...(state.brokenGears.length > 0 && { brokenGears: [] }),
+      };
     case 'part':
       return { parts: { ...state.parts, [event.part]: event.to } };
     case 'draft':

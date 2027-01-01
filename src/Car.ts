@@ -5,8 +5,14 @@ import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
 import type { CarPart, PartCommand, PartStates } from './parts/part.js';
 import type { Air } from './physics/Air.js';
-import { type CarInput, CarSimulation, type CarTemperatures, type Pose } from './physics/CarSimulation.js';
-import type { CarCommand, CarState } from './state/carState.js';
+import {
+  type CarFluids,
+  type CarInput,
+  CarSimulation,
+  type CarTemperatures,
+  type Pose,
+} from './physics/CarSimulation.js';
+import type { CarCommand, CarState, Fluid } from './state/carState.js';
 import type {
   AnyCarEventListener,
   CarEventListener,
@@ -240,12 +246,37 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     return this.simulation.air;
   }
 
-  /** Air, road, tires and brakes in degC. */
+  /** Air, road, tires, brakes, brake fluid, engine, coolant and gearbox fluid in degC. */
   get temperatures(): CarTemperatures {
     return this.simulation.temperatures;
   }
 
-  /** Fixes the body and the tires without stopping the car. */
+  /** What is left of each fluid, from 1 down to 0. */
+  get fluids(): CarFluids {
+    return this.simulation.fluids;
+  }
+
+  /** Makes a fluid leak: `coolant`, `engineOil`, `transmissionFluid` or `brakeFluid`. */
+  leak(fluid: Fluid): void {
+    this.simulation.leak(fluid);
+  }
+
+  /** Seals leaks and fills up while driving: everything, or only the fluids you name. */
+  refill(...fluids: readonly Fluid[]): void {
+    this.simulation.refill(...fluids);
+  }
+
+  /** Harms the engine by a share of its health. 1, the default, makes it seize. */
+  damageEngine(amount?: number): void {
+    this.simulation.damageEngine(amount);
+  }
+
+  /** Breaks a gear for good, so that it gives no drive. `-1` is reverse. An automatic gearbox skips broken gears. */
+  breakGear(gear: number): void {
+    this.simulation.breakGear(gear);
+  }
+
+  /** Fixes the body, tires, engine and gearbox, and fills up all fluids, without stopping the car. */
   repair(): void {
     this.simulation.repair();
   }

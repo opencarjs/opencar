@@ -1,6 +1,6 @@
 import type { Vector3 } from 'three';
 
-import type { Attitude, LightSwitch, LightSwitches, Wind } from './carState.js';
+import type { Attitude, EngineCondition, Fluid, LightSwitch, LightSwitches, Wind } from './carState.js';
 
 export interface CollisionEvent {
   /** Centre of the impact in world space. Reused between events: copy it to keep it. */
@@ -24,6 +24,12 @@ export type WheelIndex = 0 | 1 | 2 | 3;
 /** What burst a tire: too much heat, a hit that reached the rim, tread worn through, or your own call. */
 export type BlowoutCause = 'heat' | 'impact' | 'wear' | 'command';
 
+export type LeakCause = 'impact' | 'command';
+/** What harmed the engine: its own heat, missing oil, too many revs, a crash, or your own call. */
+export type EngineDamageCause = 'heat' | 'oil' | 'overRev' | 'impact' | 'command';
+/** What broke a gear: a gearbox that ran too hot or without fluid, or your own call. */
+export type GearBreakCause = 'heat' | 'fluid' | 'command';
+
 /** A light switch that moved. */
 export type LightsEvent = {
   readonly [K in LightSwitch]: {
@@ -42,7 +48,7 @@ export interface CarEventMap {
   stall: Record<string, never>;
   /** The starter brought a dead engine back. */
   start: Record<string, never>;
-  /** Body damage and tires were repaired. */
+  /** Everything was repaired: body, tires, engine, gearbox and fluids. */
   repair: Record<string, never>;
   /** A light switch moved. For what is lit at any moment, watch `state.lamps`. */
   lights: LightsEvent;
@@ -52,6 +58,14 @@ export interface CarEventMap {
   flatSpot: { readonly wheel: WheelIndex; readonly depth: number };
   /** A part changed its state, by command, by itself or in a crash. */
   part: { readonly part: string; readonly from: string; readonly to: string };
+  /** A fluid started to leak. */
+  leak: { readonly fluid: Fluid; readonly cause: LeakCause };
+  /** A leak was sealed and the fluid filled up with `refill`. */
+  refill: { readonly fluid: Fluid };
+  /** The engine got worse. */
+  engineDamage: { readonly condition: Exclude<EngineCondition, 'healthy'>; readonly cause: EngineDamageCause };
+  /** A gear broke. Selecting it now gives no drive. */
+  gearBreak: { readonly gear: number; readonly cause: GearBreakCause };
   /** The car came into or out of another's draft. Your game sends this, see `car.emit`. */
   draft: { readonly strength: number };
   /** The wind changed. Your game sends this, see `car.emit`. */

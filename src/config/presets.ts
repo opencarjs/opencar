@@ -58,6 +58,12 @@ export const presets = {
       inertia: 0.26,
       frictionTorque: 32,
       turbo: { enabled: false },
+      // An iron V8 is heavy, and needs a big radiator.
+      thermal: {
+        heatCapacity: 95_000,
+        coolantHeatCapacity: 45_000,
+        radiator: { coolingAtRest: 450, coolingPerSpeed: 75 },
+      },
     },
     transmission: {
       gears: [2.97, 2.07, 1.43, 1, 0.8, 0.62],
@@ -66,6 +72,7 @@ export const presets = {
       clutchTorque: 980,
       upshiftRpmFull: 6200,
       downshiftRpmFull: 3200,
+      thermal: { coolingPerSpeed: 4 },
     },
     suspension: {
       front: { springRate: 29_000, bumpDamping: 1800, reboundDamping: 3000, antiRollBar: 11_000 },

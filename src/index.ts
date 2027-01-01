@@ -14,6 +14,7 @@ export { engineModels, type EngineModelId } from './audio/engineModels.js';
 export { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 export {
   CarSimulation,
+  type CarFluids,
   type CarInput,
   type CarTemperatures,
   type Headlamp,
@@ -23,6 +24,8 @@ export type {
   Attitude,
   CarCommand,
   CarState,
+  EngineCondition,
+  Fluid,
   LampName,
   Lamps,
   LightSwitch,
@@ -38,6 +41,9 @@ export type {
   CarEventMap,
   CarEventName,
   CollisionEvent,
+  EngineDamageCause,
+  GearBreakCause,
+  LeakCause,
   GameEventMap,
   GameEventName,
   LightsEvent,
@@ -46,6 +52,7 @@ export type {
 export { createMachine, type EventOf, type Machine, type StateOf } from './state/machine.js';
 export { createStore, type Listener, type ReadonlyStore, type Store, type SubscribeOptions } from './state/store.js';
 export type { Drivetrain } from './physics/Drivetrain.js';
+export type { PowertrainHeat } from './physics/PowertrainHeat.js';
 export type { SoftBody } from './physics/SoftBody.js';
 export type { Air } from './physics/Air.js';
 export type { FlatFace, FlatSpots } from './physics/FlatSpots.js';

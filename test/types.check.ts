@@ -28,6 +28,9 @@ const fitted = new Car(
   { parts: [activeAero(), ...popUpLights(), definePart({ name: 'logger', create: () => undefined })] },
 );
 plain.send('indicators.left');
+plain.leak('coolant');
+// @ts-expect-error no such fluid
+plain.leak('petrol');
 fitted.send('headlights.high');
 fitted.send('wing.break');
 fitted.send('popUpRight.raise');

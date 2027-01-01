@@ -4,7 +4,8 @@ import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfi
 import { defaultCarConfig } from '../config/index.js';
 import type { WheelIndex } from '../state/events.js';
 import { RayHit } from '../world/VehicleWorld.js';
-import { clamp, DEG, lerp, sampleCurve, towardsZero } from './math.js';
+import { clamp, clamp01, DEG, lerp, sampleCurve, towardsZero } from './math.js';
+import { exchangeHeat } from './PowertrainHeat.js';
 import { Tire } from './Tire.js';
 
 const STEFAN_BOLTZMANN = 5.67e-8 * 0.85;
@@ -58,6 +59,10 @@ export class Wheel {
   brakeTemperature = 0;
   /** Current share of full brake torque left by heat. */
   brakeFade = 1;
+  /** Temperature of the fluid in this wheel's brake line and caliper, in degC. */
+  brakeLineTemperature = 0;
+  /** Current share of the pedal that reaches the brake. Drops when the fluid boils. */
+  brakeLinePressure = 1;
   /** Torque asked of the brake this step, after fade and ABS. */
   brakeTorque = 0;
   /** 1 lets the driver brake fully, lower values are ABS releasing. */
@@ -109,7 +114,7 @@ export class Wheel {
   reset(config: CarConfig): void {
     this.stop();
     this.tire.reset();
-    this.brakeTemperature = config.simulation.ambientTemperature;
+    this.brakeTemperature = this.brakeLineTemperature = config.simulation.ambientTemperature;
     this.updateFade(config);
   }
 
@@ -157,11 +162,28 @@ export class Wheel {
     // No amount of cooling takes the disc below the air around it.
     this.brakeTemperature = Math.max(Math.min(ambient, this.brakeTemperature), this.brakeTemperature + change);
     this.brakeEnergy = 0;
+    const { lines } = config.brakes,
+      cooling = lines.coolingAtRest + lines.coolingPerSpeed * speed;
+    this.brakeLineTemperature = exchangeHeat(
+      this.brakeLineTemperature,
+      lines.heatCapacity,
+      0,
+      lines.discContact + cooling,
+      lines.discContact * this.brakeTemperature + cooling * ambient,
+      dt,
+    );
     this.updateFade(config);
   }
 
-  private updateFade({ brakes: { fade } }: CarConfig): void {
+  /** Fresh fluid is as cold as the air. */
+  renewBrakeFluid(config: CarConfig): void {
+    this.brakeLineTemperature = Math.min(this.brakeLineTemperature, config.simulation.ambientTemperature);
+    this.updateFade(config);
+  }
+
+  private updateFade({ brakes: { fade, lines } }: CarConfig): void {
     this.brakeFade = fade.enabled ? Math.max(0, sampleCurve(fade.curve, this.brakeTemperature)) : 1;
+    this.brakeLinePressure = fade.enabled ? clamp01(sampleCurve(lines.pressure, this.brakeLineTemperature)) : 1;
   }
 
   /** Anti-lock control: backs off when slip passes the peak, then feeds back in. */

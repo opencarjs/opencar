@@ -9,9 +9,11 @@
 - Blowovers at high speed over crests, and rollovers when sliding broadside on loose ground. `car.state.attitude` and events follow them, and `car.recover()` puts the car back on its wheels.
 - Kerbs: wheels roll over the edge instead of jumping onto it, so the hit depends on speed. A car that slides into one sideways is stopped or tripped. The event `kerb` reports both.
 - Temperatures: tires now also trade heat with the road (`simulation.roadTemperature`, and `temperature` per surface). Read them all from `car.temperatures`.
+- Engine, coolant, gearbox fluid and brake fluid have temperatures too. An overheated engine loses torque, a hot gearbox loses more of it, and boiling brake fluid makes the pedal soft. Cars start warm, so normal driving is unchanged.
+- Mechanical damage, off by default: `mechanicalDamage.leaks`, `mechanicalDamage.engine` and `mechanicalDamage.gears`. Crashes make coolant, engine oil, gearbox fluid and brake fluid leak, engines wear out and seize, and gears break. `car.leak()`, `car.damageEngine()` and `car.breakGear()` do it by command, `car.refill()` seals and fills up, and `car.fluids` tells what is left.
 - ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
-- `car.repair()` now also fits new tires.
+- `car.repair()` now also fits new tires, mends engine and gearbox, and fills up all fluids.
 - The spokes of the built-in wheels blur when they turn fast. They used to seem to stand still or roll slowly, which hid wheelspin.
 
 ## 0.1.0
