@@ -33,6 +33,12 @@ API(fo_model_count) int fo_model_count() { return static_cast<int>(models().size
 API(fo_model_id)    const char* fo_model_id(int i) { return models()[i].id.c_str(); }
 API(fo_model_name)  const char* fo_model_name(int i) { return models()[i].name.c_str(); }
 
+// Crank degrees between two firings of the same cylinder. Mirrors `cycle` in Engine::build().
+API(fo_model_cycle) int fo_model_cycle(int i) {
+    const Kind kind = models()[i].kind;
+    return kind == Kind::Rotary ? 1080 : kind == Kind::TwoStroke ? 360 : 720;
+}
+
 // Every string argument is read from fo_scratch().
 API(fo_begin) int fo_begin() {
     for (const auto& m : models()) if (m.id == scratch) { draft = m; return 1; }
