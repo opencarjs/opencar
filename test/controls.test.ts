@@ -1,0 +1,249 @@
+import { describe, expect, it } from 'bun:test';
+
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
+
+import { CameraRig } from '../examples/playground/CameraRig.js';
+import { type Action, Controls, type Device } from '../examples/playground/controls.js';
+import { Car } from '../src/Car.js';
+
+const FRAME = 1 / 60;
+
+function setup() {
+  const keys = new EventTarget(),
+    actions: Action[] = [],
+    devices: Device[] = [];
+  let pads: readonly (Gamepad | null)[] = [];
+  const controls = new Controls({
+    keys,
+    gamepads: () => pads,
+    onAction: (action) => actions.push(action),
+    onDevice: (device) => devices.push(device),
+  });
+  const input = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 };
+  const key = (type: 'keydown' | 'keyup', code: string, more: object = {}): boolean => {
+    const event = Object.assign(new Event(type, { cancelable: true }), { code, ...more });
+    if ('on' in more) Object.defineProperty(event, 'target', { value: more.on });
+    return !keys.dispatchEvent(event);
+  };
+  return {
+    controls,
+    input,
+    actions,
+    devices,
+    /** Both return whether the browser's own reaction was prevented. */
+    press: (code: string, more?: object) => key('keydown', code, more),
+    release: (code: string) => key('keyup', code),
+    blur: () => keys.dispatchEvent(new Event('blur')),
+    plug: (...next: (Gamepad | null)[]) => void (pads = next),
+    run: (frames = 1) => {
+      for (let i = 0; i < frames; i++) controls.update(input, FRAME);
+      return input;
+    },
+  };
+}
+
+/** An Xbox controller as browsers report it. `held` lists buttons by number, as pressed or as 0..1. */
+function xbox(
+  held: Readonly<Record<number, number>> = {},
+  axes: readonly number[] = [0, 0, 0, 0],
+  more: Partial<Gamepad> = {},
+): Gamepad {
+  const buttons = Array.from({ length: 17 }, (_, i) => ({
+    value: held[i] ?? 0,
+    pressed: (held[i] ?? 0) > 0.1,
+    touched: false,
+  }));
+  return {
+    index: 0,
+    id: 'Xbox One Controller',
+    connected: true,
+    mapping: 'standard',
+    timestamp: 1,
+    buttons,
+    axes,
+    ...more,
+  } as unknown as Gamepad;
+}
+
+describe('keyboard', () => {
+  it.each([
+    ['KeyW', 'throttle', 1],
+    ['KeyS', 'brake', 1],
+    ['KeyA', 'steer', -1],
+    ['KeyD', 'steer', 1],
+    ['Space', 'handbrake', 1],
+    ['ShiftLeft', 'clutch', 1],
+  ] as const)('%s works the %s', (code, control, value) => {
+    const t = setup();
+    t.press(code);
+    expect(t.run(40)[control]).toBe(value);
+    t.release(code);
+    expect(t.run(40)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+  });
+
+  it('looks around with the arrows, which no longer drive', () => {
+    const t = setup();
+    for (const [code, x, y] of [
+      ['ArrowLeft', -1, 0],
+      ['ArrowRight', 1, 0],
+      ['ArrowUp', 0, 1],
+      ['ArrowDown', 0, -1],
+    ] as const) {
+      expect(t.press(code)).toBe(true);
+      expect(t.run(20)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+      expect({ ...t.controls.look }).toEqual({ x, y });
+      t.release(code);
+    }
+  });
+
+  it('fires each action once per press', () => {
+    const t = setup();
+    for (const code of ['KeyE', 'KeyQ', 'Tab', 'KeyR', 'KeyF']) {
+      t.press(code);
+      t.press(code, { repeat: true });
+    }
+    expect(t.actions).toEqual(['shiftUp', 'shiftDown', 'camera', 'reset', 'repair']);
+  });
+
+  it('leaves shortcuts and menus to the browser', () => {
+    const t = setup();
+    expect(t.press('KeyR', { ctrlKey: true })).toBe(false);
+    expect(t.press('Tab', { altKey: true })).toBe(false);
+    expect(t.press('Tab', { shiftKey: true })).toBe(false);
+    expect(t.press('KeyE', { on: { tagName: 'INPUT', type: 'text' } })).toBe(false);
+    expect(t.press('ArrowDown', { on: { tagName: 'SELECT' } })).toBe(false);
+    expect(t.press('Space', { on: { tagName: 'BUTTON' } })).toBe(false);
+    expect(t.actions).toEqual([]);
+    // But a clicked checkbox or folder must not take the steering away.
+    t.press('KeyW', { on: { tagName: 'INPUT', type: 'checkbox' } });
+    expect(t.run(40)).toMatchObject({ throttle: 1, handbrake: 0 });
+  });
+
+  it('lets go of everything when the window loses focus', () => {
+    const t = setup();
+    t.press('KeyW');
+    t.run(40);
+    t.blur();
+    expect(t.run(40).throttle).toBe(0);
+  });
+});
+
+describe('Xbox controller', () => {
+  it('passes triggers and sticks straight through', () => {
+    const t = setup();
+    t.plug(xbox({ 7: 0.5, 6: 1 }, [0.6, 0, 0, 0]));
+    const { throttle, brake, steer } = t.run();
+    expect(throttle).toBeCloseTo(0.5, 1);
+    expect(brake).toBe(1);
+    expect(steer).toBeCloseTo(0.56, 1);
+    t.plug(xbox({ 0: 1, 4: 1 }, [-1, 0, 0, 0]));
+    expect(t.run()).toEqual({ throttle: 0, brake: 0, steer: -1, handbrake: 1, clutch: 1 });
+  });
+
+  it('ignores sticks and triggers that rest a little off zero', () => {
+    const t = setup();
+    t.plug(xbox({ 6: 0.03, 7: 0.03 }, [0.1, -0.08, -0.15, 0.15]));
+    expect(t.run(5)).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+    expect({ ...t.controls.look }).toEqual({ x: 0, y: 0 });
+    expect(t.devices).toEqual([]);
+  });
+
+  it('shifts, resets and switches the camera once per press', () => {
+    const t = setup();
+    t.plug(xbox());
+    t.run();
+    for (const button of [1, 2, 5, 3]) {
+      t.plug(xbox({ [button]: 1 }));
+      t.run(10);
+      t.plug(xbox());
+      t.run(3);
+    }
+    expect(t.actions).toEqual(['shiftUp', 'shiftDown', 'camera', 'reset']);
+  });
+
+  it('looks where the right stick points', () => {
+    const t = setup();
+    for (const [axes, x, y] of [
+      [[0, 0, -1, 0], -1, 0],
+      [[0, 0, 0, 1], 0, -1],
+      [[0, 0, 0, -1], 0, 1],
+    ] as const) {
+      t.plug(xbox({}, axes));
+      t.run();
+      expect(t.controls.look.x).toBeCloseTo(x, 5);
+      expect(t.controls.look.y).toBeCloseTo(y, 5);
+    }
+  });
+
+  it('can be plugged in, swapped and pulled out while driving', () => {
+    const t = setup();
+    // A button held while the controller appears is not a press.
+    t.plug(null, xbox({ 1: 1, 7: 1 }, undefined, { index: 1 }));
+    expect(t.run(3).throttle).toBe(1);
+    expect(t.actions).toEqual([]);
+    // The one touched last wins. Devices without the standard layout are left out.
+    t.plug(
+      xbox({ 6: 1 }, undefined, { timestamp: 9 }),
+      xbox({ 7: 1 }, undefined, { index: 1 }),
+      xbox({ 0: 1 }, undefined, { index: 2, timestamp: 99, mapping: '' }),
+    );
+    expect(t.run()).toMatchObject({ throttle: 0, brake: 1, handbrake: 0 });
+    t.plug(null, null);
+    expect(t.run()).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+  });
+
+  it('says which device is in use, for the on-screen help', () => {
+    const t = setup();
+    t.plug(xbox({ 7: 1 }));
+    t.run(3);
+    t.plug(xbox());
+    t.run(3);
+    t.press('KeyW');
+    expect(t.devices).toEqual(['gamepad', 'keyboard']);
+  });
+});
+
+describe('camera', () => {
+  const settle = (rig: CameraRig, car: Car, x = 0, y = 0): void => {
+    for (let i = 0; i < 120; i++) rig.update(car, { x, y }, FRAME);
+  };
+  /** Direction the camera looks in, in the car's frame: +x left, +z ahead. */
+  const gaze = (camera: PerspectiveCamera, car: Car): Vector3 =>
+    camera.getWorldDirection(new Vector3()).applyQuaternion(car.quaternion.clone().invert());
+
+  it('pans in every view and comes back when let go', () => {
+    const camera = new PerspectiveCamera(),
+      rig = new CameraRig(camera);
+    const car = new Car({}, { quaternion: new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), 2) });
+    const views = new Set<string>();
+    for (; !views.has(rig.view); rig.next()) {
+      views.add(rig.view);
+      settle(rig, car);
+      expect(gaze(camera, car).z).toBeGreaterThan(0.9);
+      settle(rig, car, -1, 0);
+      expect(gaze(camera, car).x).toBeGreaterThan(0.9);
+      settle(rig, car, 1, 0);
+      expect(gaze(camera, car).x).toBeLessThan(-0.9);
+      settle(rig, car, 0, -1);
+      expect(gaze(camera, car).z).toBeLessThan(-0.9);
+      settle(rig, car);
+      expect(gaze(camera, car).z).toBeGreaterThan(0.9);
+    }
+    expect(views.size).toBe(4);
+  });
+
+  it('keeps its distance while swinging around the car', () => {
+    const camera = new PerspectiveCamera(),
+      rig = new CameraRig(camera),
+      car = new Car();
+    settle(rig, car);
+    const away = (): number => Math.hypot(camera.position.x - car.position.x, camera.position.z - car.position.z);
+    const before = away();
+    for (let i = 0; i < 60; i++) {
+      rig.update(car, { x: i % 2 ? 0.001 : -0.001, y: -1 }, FRAME);
+      expect(away()).toBeCloseTo(before, 5);
+    }
+    // Trembling around "straight back" must not make it swing from side to side.
+    expect(gaze(camera, car).z).toBeLessThan(-0.9);
+  });
+});
