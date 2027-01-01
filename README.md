@@ -131,6 +131,92 @@ audio: {
 - The engine is loaded only when you call `enableAudio`.
 - If your Content-Security-Policy forbids `blob:` scripts, host `opencarjs/worklet.js` and pass `{ workletUrl }`. WebAssembly also needs `'wasm-unsafe-eval'`.
 
+## State and events
+
+`car.state` holds everything that changes in steps: light switches, lit lamps, gear, engine, tires and parts. It has the shape of a [zustand](https://github.com/pmndrs/zustand) store, without needing zustand:
+
+```ts
+car.state.getState().lights.headlights; // 'off', 'low' or 'high'
+car.state.subscribe(
+  (s) => s.lamps.brake,
+  (lit) => console.log(lit),
+);
+
+// In React, with zustand installed:
+const gear = useStore(car.state, (s) => s.gear);
+```
+
+Small state machines decide what each command does. `send` is fully typed, and returns whether anything changed:
+
+```ts
+car.send('headlights.toggle'); // also next, off, low, high, highBeam
+car.send('indicators.left'); // also right, hazard, off. The same side again turns it off
+car.send('frontFog.toggle'); // and rearFog
+```
+
+Brake, reverse and daytime running lights work by themselves. Indicators blink, and cancel after the turn. Everything that happens goes through one place, which updates the state first and then calls listeners in order:
+
+```ts
+car.on('blowout', ({ wheel, cause }) => console.log(wheel, cause));
+car.onAny(({ name, event }) => log.push(name, event)); // for logs, replays and networking
+```
+
+Headlights are three real spotlights per car. For traffic, set `lights.beams.enabled: false`: the lamps still glow.
+
+## Tire damage
+
+- **Flat spots:** a wheel that slides while locked grinds one spot flat. The tire then shakes and thumps with every turn. ABS prevents most of it.
+- **Blowouts:** from overheating, hitting a kerb fast, wearing through, or `car.blowTire(0)`. The car sinks onto the rim and pulls to that side.
+
+`car.repair()` fits new tires. Limits are in `tires.front.flatSpots` and `tires.front.blowout`. Set `blowout.enabled: false` if your game should not have them.
+
+## Parts and scripts
+
+Parts add behaviour, a look, or both. Two come with opencar:
+
+```ts
+import { activeAero, Car, popUpLights } from 'opencarjs';
+
+const car = new Car({}, { parts: [activeAero({ raiseSpeed: 22 }), ...popUpLights()] });
+car.send('wing.break');
+car.state.getState().parts.popUpLeft; // 'down', 'up' or 'broken'
+```
+
+The wing rises with speed and stands up as an air brake. Pop-up lights follow the headlight switch. Both break when something hits near them, or when told to, and `car.repair()` mends them.
+
+Write your own with `definePart`:
+
+```ts
+import { createMachine, definePart } from 'opencarjs';
+import { Vector3 } from 'three';
+
+const nitro = definePart({
+  name: 'nitro',
+  machine: createMachine('ready', {
+    ready: { fire: 'burning', break: 'broken' },
+    burning: { stop: 'ready', break: 'broken' },
+    broken: { repair: 'ready' },
+  }),
+  // Optional: a hit this close and this fast sends 'break'.
+  breakage: { position: [0, 0.4, -1.6], radius: 0.8, speed: 8 },
+  create(car) {
+    car.simulation.on('blowout', () => car.send('stop'));
+    return {
+      step() {
+        if (car.state === 'burning') car.applyForce(new Vector3(0, 0, 6000), new Vector3(0, 0.4, 0));
+      },
+    };
+  },
+});
+```
+
+`create` runs once per car and may return:
+
+- `step(dt)`, called on every physics step. Push the car with `applyForce`.
+- `view()`, which returns an `object` to draw on the car, an `update()` for every frame, and a `dispose()`.
+
+Leave out `machine` for a plain script. Read `context.state` when you need it instead of destructuring it, because it changes.
+
 ## Your own model
 
 ```ts
@@ -139,6 +225,7 @@ const car = new Car(config, {
     body: gltf.scene, // +Z forward, origin on the ground midway between the axles
     wheels: [fl, fr, rl, rr], // optional; each centred on its own origin, spinning around X
     brakeDiscs: [dfl, dfr, drl, drr], // optional; these glow
+    lamps: { tail: [tailL, tailR], brake: [tailL, tailR], left: blinkerL, right: blinkerR }, // optional
   },
 });
 ```
@@ -172,16 +259,18 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                              |                                                                          |
-| -------------------------------------------- | ------------------------------------------------------------------------ |
-| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                      |
-| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                             |
-| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first            |
-| `car.simulation.steeringTorque`              | For force feedback                                                       |
-| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `repair`. Returns an unsubscribe function |
-| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                             |
-| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                               |
-| `car.repair()`, `configure()`, `dispose()`   |                                                                          |
+|                                              |                                                                                                                            |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                        |
+| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                                                                               |
+| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first                                                              |
+| `car.simulation.steeringTorque`              | For force feedback                                                                                                         |
+| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `blowout`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`             | Switches and parts, and the store they live in                                                                             |
+| `car.blowTire(wheel)`                        | 0 to 3, front left first                                                                                                   |
+| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                                                                               |
+| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                                                                                 |
+| `car.repair()`, `configure()`, `dispose()`   |                                                                                                                            |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 

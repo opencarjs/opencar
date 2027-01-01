@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- State and events: `car.state` is a store in the style of zustand, `car.send()` drives typed state machines, and `car.onAny()` hears every event.
+- Lights: daytime running lights, low and high beams that light the road, front and rear fog lamps, tail, brake and reverse lights, indicators and hazard lights. Your own model can have them too.
+- Tires: flat spots from locked wheels, and blowouts from heat, kerbs, wear or `car.blowTire()`. Blowouts are on by default. Turn them off with `tires.front.blowout.enabled` and the same for `rear`.
+- Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
+- `car.repair()` now also fits new tires.
 - The spokes of the built-in wheels blur when they turn fast. They used to seem to stand still or roll slowly, which hid wheelspin.
 
 ## 0.1.0
