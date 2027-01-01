@@ -430,12 +430,16 @@ export const carSchema = object({
         [170, 0.95],
       ]),
     }),
-    /** What breaks gears. They only do with `mechanicalDamage.gears` on, and only the one under load. */
+    /** What harms the gearbox and its gears, with `mechanicalDamage.gearbox` and `mechanicalDamage.gears` on. */
     damage: object({
       /** Fluid temperature that harms them, sooner if hotter. */
       temperature: positive(190, 'degC'),
       /** Multiplies `transmission.efficiency` once the fluid is gone. */
       dryEfficiency: unit(0.8),
+      /** Multiplies `shiftTime` just before the gearbox breaks. */
+      slowShifts: num(5, { min: 1, max: 50 }),
+      /** Multiplies `transmission.efficiency` just before the gearbox breaks. */
+      efficiency: num(0.8, { min: 0.05, max: 1 }),
     }),
   }),
 
@@ -632,6 +636,11 @@ export const carSchema = object({
     engine: bool(false),
     /** Gears break when driven hard while the gearbox is too hot or has lost its fluid. */
     gears: bool(false),
+    /**
+     * The gearbox wears from crashes, heat, missing fluid, broken gears and botched shifts. It gets slow and noisy,
+     * and in the end passes on nothing at all.
+     */
+    gearbox: bool(false),
     /** The clutch wears when it slips, and burns when it slips while hot. */
     clutch: bool(false),
     /** Differentials break when one wheel spins for too long. */

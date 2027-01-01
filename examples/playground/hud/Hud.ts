@@ -45,18 +45,23 @@ export class Hud {
 
   /** Says for as long as it lasts why the car does not go on, and what helps. */
   private explain(car: Car): void {
-    const { engineCondition, clutchCondition, fuelLevel, attitude } = car.state.getState(),
+    const { engineCondition, gearboxCondition, brokenGears, clutchCondition, fuelLevel, attitude } =
+        car.state.getState(),
       still = Math.abs(car.speed) < 3;
     const [trouble, key] =
       engineCondition === 'seized'
         ? ['Engine seized', 'F']
-        : clutchCondition === 'burnt'
-          ? ['Clutch burnt through', 'F']
-          : fuelLevel === 'empty'
-            ? ['Out of fuel', 'F']
-            : still && (attitude === 'onRoof' || attitude === 'onSide')
-              ? ['On its roof', 'U']
-              : ['', ''];
+        : gearboxCondition === 'broken'
+          ? ['Gearbox broken', 'F']
+          : car.config.transmission.gears.every((_, i) => brokenGears.includes(i + 1))
+            ? ['No forward gear left', 'F']
+            : clutchCondition === 'burnt'
+              ? ['Clutch burnt through', 'F']
+              : fuelLevel === 'empty'
+                ? ['Out of fuel', 'F']
+                : still && (attitude === 'onRoof' || attitude === 'onSide')
+                  ? ['On its roof', 'U']
+                  : ['', ''];
     const text = trouble && `${attitude === 'onSide' && key === 'U' ? 'On its side' : trouble}|${key}`;
     if (text === this.trouble) return;
     this.trouble = text;

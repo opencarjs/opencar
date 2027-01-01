@@ -164,7 +164,15 @@ const DEMO: CarConfigInput = {
   fuel: { consumption: true, rate: 4 },
   bodyDamage: { panels: true, glass: true },
   // Slower than in the library, so that one crash does not end a visit.
-  mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true, rate: 0.35 },
+  mechanicalDamage: {
+    leaks: true,
+    engine: true,
+    gears: true,
+    gearbox: true,
+    clutch: true,
+    differentials: true,
+    rate: 0.35,
+  },
 };
 /** What is fitted to the car, chosen in the menu. */
 const extras = { wing: true, popUps: true };
@@ -232,6 +240,9 @@ function listen(): void {
     if (condition === 'damaged') hud.say('Engine damaged');
   });
   current.on('gearBreak', ({ gear }) => hud.say(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
+  current.on('gearboxDamage', ({ condition }) => {
+    if (condition === 'damaged') hud.say('Gearbox damaged');
+  });
   current.on('clutchDamage', ({ condition }) => {
     if (condition === 'worn') hud.say('Clutch is slipping');
   });

@@ -390,6 +390,11 @@ export function createTabs(game: Game): readonly Tab[] {
           (gears) => ({ mechanicalDamage: { gears } }),
         ),
         toggle(
+          'Gearbox can wear out',
+          (c) => c.mechanicalDamage.gearbox,
+          (gearbox) => ({ mechanicalDamage: { gearbox } }),
+        ),
+        toggle(
           'Clutch can burn',
           (c) => c.mechanicalDamage.clutch,
           (clutch) => ({ mechanicalDamage: { clutch } }),
@@ -436,6 +441,7 @@ export function createTabs(game: Game): readonly Tab[] {
           ] as const
         ).map(([label, fluid]): Row => ({ kind: 'action', label, run: () => game.car.leak(fluid) })),
         { kind: 'action', label: 'Damage the engine', run: () => game.car.damageEngine(0.35) },
+        { kind: 'action', label: 'Damage the gearbox', run: () => game.car.damageGearbox(0.35) },
         {
           kind: 'action',
           label: 'Break the current gear',

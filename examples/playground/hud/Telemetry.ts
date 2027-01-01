@@ -219,7 +219,8 @@ export class Telemetry {
     const { c } = this,
       { engine, coolant, transmission, brakeLines } = car.temperatures,
       { fluids } = car,
-      { leaks, engineCondition, clutchCondition, brokenDifferentials, fuelLevel } = car.state.getState(),
+      { leaks, engineCondition, gearboxCondition, clutchCondition, brokenDifferentials, fuelLevel } =
+        car.state.getState(),
       { litres, per100km, perHour } = car.fuel,
       { clutch, differentials } = car.temperatures,
       { heat } = car.simulation.drivetrain,
@@ -227,7 +228,15 @@ export class Telemetry {
     const rows = [
       ['Engine', engine, 105, 160, engineCondition !== 'healthy', 'oil', 'engineOil'],
       ['Coolant', coolant, 90, 125, heat.torque < 1 && coolant > radiator.fullyOpen, '', 'coolant'],
-      ['Gearbox', transmission, 85, 160, heat.efficiency < 1 && transmission > 100, '', 'transmissionFluid'],
+      [
+        'Gearbox',
+        transmission,
+        85,
+        160,
+        gearboxCondition !== 'healthy' || (heat.efficiency < 1 && transmission > 100),
+        '',
+        'transmissionFluid',
+      ],
     ] as const;
     const level = (fluid: keyof typeof fluids, name: string, x: number, y: number): void =>
       this.text(

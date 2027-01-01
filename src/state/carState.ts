@@ -41,6 +41,14 @@ export const engineMachine = createMachine('healthy', {
   seized: { repair: 'healthy' },
 });
 
+/** A `damaged` gearbox shifts slowly, grinds and wastes power. A `broken` one gives no drive in any gear. */
+export const gearboxMachine = createMachine('healthy', {
+  healthy: { damage: 'damaged', break: 'broken' },
+  damaged: { break: 'broken', repair: 'healthy' },
+  broken: { repair: 'healthy' },
+});
+export type GearboxCondition = StateOf<typeof gearboxMachine>;
+
 /** A `worn` clutch slips under high torque. A `burnt` one hardly passes any on. */
 export const clutchMachine = createMachine('healthy', {
   healthy: { wear: 'worn', burn: 'burnt' },
@@ -127,6 +135,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly fuelLevel: FuelLevel;
   /** Gears that are gone, lowest first. `-1` is reverse. */
   readonly brokenGears: readonly number[];
+  /** Of the gearbox as a whole. Single gears are in `brokenGears`. */
+  readonly gearboxCondition: GearboxCondition;
   readonly clutchCondition: ClutchCondition;
   /** Differentials that no longer pass on torque, front to rear. */
   readonly brokenDifferentials: readonly Differential[];
@@ -156,6 +166,7 @@ export const initialCarState = (): CarState => ({
   leaks: { coolant: false, engineOil: false, transmissionFluid: false, brakeFluid: false, fuel: false },
   fuelLevel: fuelMachine.initial,
   brokenGears: [],
+  gearboxCondition: gearboxMachine.initial,
   clutchCondition: clutchMachine.initial,
   brokenDifferentials: [],
   baldTires: [],

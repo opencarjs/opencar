@@ -19,6 +19,8 @@ export interface SoundState {
   straightCut: number;
   /** How badly the engine runs, 0..1: it knocks and misses beats. */
   roughness: number;
+  /** Gears grinding against each other, 0..1. */
+  grind: number;
   /** Loose gears rattling, 0..1. */
   rattle: number;
   /** Road speed in m/s. */
