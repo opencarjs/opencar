@@ -3,11 +3,8 @@ import {
   BufferGeometry,
   CanvasTexture,
   Color,
-  ConeGeometry,
-  CylinderGeometry,
   Float32BufferAttribute,
   Group,
-  IcosahedronGeometry,
   InstancedMesh,
   type Material,
   Matrix4,
@@ -25,6 +22,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise3, smoothstep } from '../../src/physics/math.js';
 import { ACCESS, type Circuit, INFIELD, LAND, ROAD, SHOULDER } from './circuit.js';
 import { mirrors } from './Picture.js';
+import { broadleaf, fir } from './trees.js';
 
 /** The same landscape on every visit. */
 function createRandom(seed: number): () => number {
@@ -430,14 +428,10 @@ function createTrees(circuit: Circuit, random: () => number): Group {
     geometry: BufferGeometry,
     places: readonly Matrix4[],
     colors: readonly string[] | null,
-    color: string,
+    material: MeshStandardMaterial,
     solid: boolean,
   ): void => {
-    const mesh = new InstancedMesh(
-      geometry,
-      new MeshStandardMaterial({ color, roughness: 1, flatShading: !solid }),
-      places.length,
-    );
+    const mesh = new InstancedMesh(geometry, material, places.length);
     const shade = new Color();
     places.forEach((m, i) => {
       mesh.setMatrixAt(i, m);
@@ -451,26 +445,13 @@ function createTrees(circuit: Circuit, random: () => number): Group {
     mesh.castShadow = true;
     forest.add(mesh);
   };
-  const cone = (radius: number, height: number, y: number): BufferGeometry =>
-    new ConeGeometry(radius, height, 7).translate(0, y, 0).toNonIndexed();
-  const fir = mergeGeometries([cone(2.1, 3.4, 3), cone(1.65, 3, 4.9), cone(1.1, 2.6, 6.7)]);
-  const ball = (radius: number, x: number, y: number, z: number): BufferGeometry => {
-    const g = new IcosahedronGeometry(radius, 1);
-    const p = g.getAttribute('position');
-    for (let i = 0; i < p.count; i++) {
-      const k = 1 + 0.22 * noise3(p.getX(i) * 1.1 + x, p.getY(i) * 1.1, p.getZ(i) * 1.1 + z);
-      p.setXYZ(i, p.getX(i) * k + x, p.getY(i) * k * 0.9 + y, p.getZ(i) * k + z);
-    }
-    return g;
-  };
-  const crown = mergeGeometries([ball(1.9, 0, 4.4, 0), ball(1.35, 1.1, 3.6, 0.5), ball(1.3, -0.9, 3.8, -0.8)]);
-  crown.computeVertexNormals();
-  const trunk = (radius: number, height: number): BufferGeometry =>
-    new CylinderGeometry(radius * 0.7, radius, height, 6, 1, true).translate(0, height / 2, 0);
-  grow(trunk(0.24, 2.2), firs, null, '#5b4634', true);
-  grow(fir, firs, ['#3d5c38', '#466840', '#35553a', '#4d6b3c'], '#ffffff', false);
-  grow(trunk(0.22, 3), rounds, null, '#6b5440', true);
-  grow(crown, rounds, ['#6d8c3f', '#7c9a48', '#5f8040', '#94a04c'], '#ffffff', false);
+  const bark = (color: string): MeshStandardMaterial => new MeshStandardMaterial({ color, roughness: 1 }),
+    needles = fir(),
+    leaves = broadleaf();
+  grow(needles.trunk, firs, null, bark('#5b4634'), true);
+  grow(needles.crown, firs, ['#dfe8d8', '#cfe0cf', '#e8ecd8', '#bcd2c4'], needles.leaves, false);
+  grow(leaves.trunk, rounds, null, bark('#6b5440'), true);
+  grow(leaves.crown, rounds, ['#e4efc8', '#d2e6bc', '#f4f0c4', '#c6dfc0', '#f2e2b0'], leaves.leaves, false);
   return forest;
 }
 

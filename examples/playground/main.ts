@@ -54,6 +54,7 @@ import { SkidEffects } from './SkidEffects.js';
 import { Sky } from './Sky.js';
 import { TouchPad } from './TouchPad.js';
 import { createTrack } from './track.js';
+import { breeze } from './trees.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.shadowMap.enabled = true;
@@ -657,6 +658,7 @@ function frame(dt: number): void {
     leaks.update([car, ...rivals.cars], passed);
   }
   grass.visible = picture.quality === 'fine';
+  breeze.value += passed;
   grass.update(camera.position, [car, ...rivals.cars], passed);
   hud.update(car, passed, rivals.cars, passed > 0 ? back : 0);
   draw(passed);
