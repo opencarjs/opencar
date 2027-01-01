@@ -1035,9 +1035,12 @@ export class CarSimulation {
     const road = Math.max(Math.abs(this.forwardSpeed), 7);
     for (const w of this.wheels) {
       if (!this.drivetrain.isDriven(w) || !w.grounded) continue;
+      // What the tire needs for cornering is not there for driving. Full throttle would push the car sideways.
+      const cornering = Math.tan(w.tire.slipAngle) / Math.tan(w.tireConfig.peakSlipAngle * DEG),
+        room = Math.sqrt(Math.max(0.05, 1 - cornering * cornering));
       slip = Math.max(
         slip,
-        (Math.abs(w.spin) * w.rollingRadius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio),
+        (Math.abs(w.spin) * w.rollingRadius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio * room),
       );
     }
     slip = Math.min(slip, 4);

@@ -232,3 +232,26 @@ it('answers to the steering without delay', () => {
     expect(turning.findIndex((rate) => rate >= end / 2) / 240).toBeLessThan(most);
   }
 });
+
+it('takes full throttle in a corner without going sideways', () => {
+  for (const preset of ['gt', 'muscle', 'hotHatch'] as const)
+    for (const speed of [12, 20, 30]) {
+      const car = simulate({ ...presets[preset], assists: { stabilityControl: false } }, { speed });
+      car.input.steer = 0.5;
+      run(car, 1.2, () => {
+        car.input.throttle = Math.max(0, Math.min(1, (speed - car.forwardSpeed) * 0.8 + 0.2));
+        return false;
+      });
+      car.input.throttle = 1;
+      const before = car.forwardSpeed;
+      let most = 0;
+      run(car, 1.5, () => {
+        const side = new Vector3(1, 0, 0).applyQuaternion(car.body.quaternion);
+        most = Math.max(most, Math.abs(Math.atan2(car.body.velocity.dot(side), car.forwardSpeed)));
+        return false;
+      });
+      expect((most * 180) / Math.PI).toBeLessThan(8);
+      // It still has to pull, if only a little where the corner needs nearly all the grip.
+      expect(car.forwardSpeed).toBeGreaterThan(before + 0.6);
+    }
+});

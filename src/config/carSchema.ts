@@ -116,9 +116,9 @@ const tire = (d: { width: number; radius: number; grip: number; peak: number }) 
       roadContact: nonNegative(10, 'W/K'),
       /** Grip multiplier against tread temperature. */
       grip: curve('degC', 'multiplier', [
-        [0, 0.82],
-        [60, 0.97],
-        [85, 1],
+        [0, 0.88],
+        [25, 0.97],
+        [50, 1],
         [110, 1],
         [150, 0.88],
         [220, 0.65],
@@ -451,7 +451,7 @@ export const carSchema = object({
     /** Share of torque sent forward when `layout` is `awd`. */
     frontTorqueSplit: unit(0.4),
     frontDifferential: differential('open', 30, 0.2, 0.1),
-    rearDifferential: differential('limitedSlip', 60, 0.35, 0.2),
+    rearDifferential: differential('limitedSlip', 30, 0.18, 0.12),
     centerDifferential: differential('limitedSlip', 50, 0.3, 0.2),
   }),
 
