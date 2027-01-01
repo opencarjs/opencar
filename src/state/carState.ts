@@ -1,3 +1,4 @@
+import type { Vec3 } from '../config/index.js';
 import { createMachine, type EventOf, type StateOf } from './machine.js';
 
 const toggle = createMachine('off', {
@@ -43,6 +44,22 @@ export type Fluid = (typeof fluidNames)[number];
 /** A `damaged` engine has lost some of its torque. A `seized` one does not turn until it is repaired. */
 export type EngineCondition = StateOf<typeof engineMachine>;
 
+/** Moving air around the car. */
+export interface Wind {
+  /** Where it blows to and how fast, in world space and m/s. */
+  readonly velocity: Vec3;
+  /** How much its speed comes and goes, as a share of it, 0 to 1. */
+  readonly gusts: number;
+}
+
+/** Which way up the car is. */
+export const attitudeMachine = createMachine('upright', {
+  upright: { side: 'onSide', roof: 'onRoof' },
+  onSide: { wheels: 'upright', roof: 'onRoof' },
+  onRoof: { wheels: 'upright', side: 'onSide' },
+});
+export type Attitude = StateOf<typeof attitudeMachine>;
+
 type LightMachines = typeof lightMachines;
 export type LightSwitch = keyof LightMachines;
 export type LightSwitches = { readonly [K in LightSwitch]: StateOf<LightMachines[K]> };
@@ -82,6 +99,11 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly lamps: Lamps;
   /** Front left, front right, rear left, rear right. */
   readonly tires: readonly [TireCondition, TireCondition, TireCondition, TireCondition];
+  readonly attitude: Attitude;
+  /** How deep the car is in the draft of another, 0 to 1. Set by your game with `car.emit('draft', { strength })`. */
+  readonly draft: number;
+  /** Set by your game with `car.emit('wind', { velocity })`. */
+  readonly wind: Wind;
   /** What state each added part is in, by name. */
   readonly parts: P;
 }
@@ -101,5 +123,8 @@ export const initialCarState = (): CarState => ({
   },
   lamps: Object.fromEntries(lampNames.map((name) => [name, false])) as Record<LampName, boolean>,
   tires: ['intact', 'intact', 'intact', 'intact'],
+  attitude: attitudeMachine.initial,
+  draft: 0,
+  wind: { velocity: [0, 0, 0], gusts: 0 },
   parts: {},
 });

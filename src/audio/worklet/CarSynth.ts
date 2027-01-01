@@ -22,6 +22,7 @@ export class CarSynth {
     straightCut: 0,
     rattle: 0,
     speed: 0,
+    airSpeed: 0,
     squeal: [0, 0, 0, 0],
     load: [1, 1, 1, 1],
     thump: [0, 0, 0, 0],
@@ -50,6 +51,7 @@ export class CarSynth {
   private readonly finalMesh: Smooth;
   private readonly load: Smooth;
   private readonly speed: Smooth;
+  private readonly airSpeed: Smooth;
   private readonly looseness: Smooth;
   private readonly contact: Smooth;
   private gearPhase = 0;
@@ -94,6 +96,7 @@ export class CarSynth {
     this.finalMesh = smooth(0.025);
     this.load = smooth(0.03);
     this.speed = smooth(0.08);
+    this.airSpeed = smooth(0.15);
     this.looseness = smooth(0.08);
     this.contact = smooth(0.02);
     this.clunk = new Burst(0.018, rate);
@@ -173,6 +176,9 @@ export class CarSynth {
         if (s > 0.45) this.tinkle.hit((s - 0.45) * 1.4);
         return;
       }
+      case 'kerb':
+        this.slaps[message.wheel]?.hit.hit(2.5 * message.strength);
+        return;
       case 'blowout':
         this.bang.hit(1);
         this.hiss.hit(1);
@@ -201,6 +207,7 @@ export class CarSynth {
     this.finalMesh.target = s.finalMesh;
     this.load.target = s.driveLoad;
     this.speed.target = s.speed;
+    this.airSpeed.target = s.airSpeed;
     this.looseness.target = s.looseness;
     this.contact.target = s.contact;
     this.tuneRoad();
@@ -255,7 +262,7 @@ export class CarSynth {
   private tuneRoad(): void {
     const v = this.speed.value;
     this.rollLow.tune(180 + 16 * v, this.rate);
-    this.windLow.tune(250 + 14 * v, this.rate);
+    this.windLow.tune(250 + 14 * this.airSpeed.value, this.rate);
   }
 
   private road(): number {
@@ -263,6 +270,7 @@ export class CarSynth {
       loads = this.state.load,
       squeals = this.state.squeal;
     const v = this.speed.next(),
+      past = this.airSpeed.next(),
       loose = this.looseness.next(),
       contact = this.contact.next();
 
@@ -294,7 +302,7 @@ export class CarSynth {
     const air = noise.next(),
       body = this.windLow.low(air);
     const gust = 1 + 9 * this.gust.low(noise.next());
-    const wind = (body - this.windHigh.low(body)) * (v / 55) ** 2 * gust * 0.8 * levels.wind;
+    const wind = (body - this.windHigh.low(body)) * (past / 55) ** 2 * gust * 0.8 * levels.wind;
     return pavement + roll + wind;
   }
 

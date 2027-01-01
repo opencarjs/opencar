@@ -32,7 +32,7 @@ import { CameraRig } from './CameraRig.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
-import { createTabs } from './settings.js';
+import { createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
 import { createSky, createTrack } from './track.js';
 
@@ -145,6 +145,8 @@ function listen(): void {
     hud.say(condition === 'seized' ? 'Engine seized. Repair the car to go on' : 'Engine damaged'),
   );
   current.on('gearBreak', ({ gear }) => hud.say(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
+  current.on('blowover', ({ speed }) => hud.say(`Blown over at ${(speed * 3.6).toFixed(0)} km/h`));
+  current.on('rollover', ({ speed }) => hud.say(`Rolled over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('tireRepair', () => hud.say('New tires fitted'));
   current.on('flatSpot', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
 }
@@ -153,7 +155,7 @@ listen();
 /** Puts another car in the place of this one, with its lights switched the same way. */
 function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: number): void {
   const { position, quaternion } = car,
-    { lights } = car.state.getState();
+    { lights, wind, draft } = car.state.getState();
   car.dispose();
   car = buildCar(config);
   car.reset({ position, quaternion, speed });
@@ -163,6 +165,8 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
   car.send(`frontFog.${lights.frontFog}`);
   car.send(`rearFog.${lights.rearFog}`);
   car.send(`rainLight.${lights.rainLight}`);
+  car.emit('wind', wind);
+  car.emit('draft', { strength: draft });
   if (soundWanted) void turnSoundOn();
 }
 function choosePreset(name: PresetName): void {
@@ -206,6 +210,25 @@ const repair = (): void => {
   car.repair();
   hud.say('Repaired');
 };
+const recover = (): void => {
+  car.recover();
+  rig.snap();
+};
+function stunt(kind: Stunt): void {
+  const turned = (x: number, y: number, angle: number): Quaternion =>
+    new Quaternion().setFromAxisAngle(new Vector3(x, y, 0), angle);
+  const [position, quaternion, velocity] = {
+    // Behind the wall there is room to fly.
+    blowover: [new Vector3(0, 0.5, 100), turned(1, 0, -0.2), new Vector3(0, 0, 85)],
+    // The gravel runs along z, so the car slides along it sideways.
+    rollover: [new Vector3(26, 0.05, 6), turned(0, 1, Math.PI / 2), new Vector3(0, 0, 30)],
+    kerb: [new Vector3(-3, 0, 20), turned(0, 1, 0), new Vector3(-20, 0, 0)],
+  }[kind] as [Vector3, Quaternion, Vector3];
+  car.reset({ position, quaternion });
+  car.simulation.body.velocity.copy(velocity);
+  rig.snap();
+  menu.close();
+}
 const { telemetry } = hud;
 const actions: Readonly<Record<Action, () => void>> = {
   shiftUp: () => car.shiftUp(),
@@ -216,6 +239,7 @@ const actions: Readonly<Record<Action, () => void>> = {
   },
   reset,
   repair,
+  recover,
   telemetry: () => (telemetry.page = telemetry.page === 0 ? 1 : 0),
   telemetryNext: () => (telemetry.page += 1),
   telemetryPrevious: () => (telemetry.page -= 1),
@@ -270,6 +294,8 @@ const menu = new Menu(
     hud,
     reset,
     repair,
+    recover,
+    stunt,
   }),
   () => {
     controls.inMenu = false;
@@ -299,7 +325,7 @@ const SHOWROOM = { x: -0.5, y: -0.72 };
 /** How far the picture moves aside for the menu, 0 to 1. */
 let aside = 0;
 function placePicture(): void {
-  const shift = innerWidth > 900 ? -300 * aside : 0;
+  const shift = innerWidth > 900 ? -340 * aside : 0;
   if (shift === 0) camera.clearViewOffset();
   else camera.setViewOffset(innerWidth, innerHeight, shift, 0, innerWidth, innerHeight);
 }

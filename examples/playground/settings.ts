@@ -28,6 +28,8 @@ const PAINTS = {
   '#22262c': 'Graphite',
 } as const;
 
+export type Stunt = 'blowover' | 'rollover' | 'kerb';
+
 export interface Game {
   readonly car: Car<readonly CarPart[]>;
   readonly preset: PresetName;
@@ -41,6 +43,9 @@ export interface Game {
   readonly extras: { wing: boolean; popUps: boolean };
   refit(): void;
   reset(): void;
+  recover(): void;
+  /** Throws the car into an accident and closes the menu to watch it. */
+  stunt(kind: Stunt): void;
   repair(): void;
 }
 
@@ -99,6 +104,17 @@ export function createTabs(game: Game): readonly Tab[] {
     (digits: number, unit = '', scale = 1) =>
     (v: number): string =>
       `${(v * scale).toFixed(digits)}${unit}`;
+
+  /** 0 degrees is the way the car faces at the start, 90 its right. */
+  const wind = { speed: 0, from: 90, gusts: 0.3 };
+  const blow = (change: Partial<typeof wind>): void => {
+    Object.assign(wind, change);
+    const angle = (wind.from * Math.PI) / 180;
+    game.car.emit('wind', {
+      velocity: [Math.sin(angle) * wind.speed, 0, -Math.cos(angle) * wind.speed],
+      gusts: wind.gusts,
+    });
+  };
 
   const carRows: readonly Row[] = [
     {
@@ -357,6 +373,79 @@ export function createTabs(game: Game): readonly Tab[] {
             if (part in game.car.state.getState().parts) game.car.send(`${part}.break`);
           },
         })),
+      ],
+    },
+    {
+      name: 'Air',
+      rows: [
+        {
+          kind: 'range',
+          label: 'Draft of a car in front',
+          min: 0,
+          max: 1,
+          get: () => game.car.state.getState().draft,
+          set: (strength) => game.car.emit('draft', { strength }),
+          format: fixed(0, ' %', 100),
+        },
+        {
+          kind: 'range',
+          label: 'Wind',
+          min: 0,
+          max: 40,
+          get: () => wind.speed,
+          set: (speed) => blow({ speed }),
+          format: fixed(0, ' km/h', 3.6),
+        },
+        {
+          kind: 'range',
+          label: 'Wind from',
+          min: 0,
+          max: 360,
+          get: () => wind.from,
+          set: (from) => blow({ from }),
+          format: fixed(0, '°'),
+        },
+        {
+          kind: 'range',
+          label: 'Gusts',
+          min: 0,
+          max: 1,
+          get: () => wind.gusts,
+          set: (gusts) => blow({ gusts }),
+          format: fixed(0, ' %', 100),
+        },
+        range(
+          'Drag',
+          [0.2, 2],
+          (c) => c.aero.dragArea,
+          (dragArea) => ({ aero: { dragArea } }),
+          fixed(2, ' m²'),
+        ),
+        range(
+          'Front downforce',
+          [-0.5, 3],
+          (c) => c.aero.downforceAreaFront,
+          (downforceAreaFront) => ({ aero: { downforceAreaFront } }),
+          fixed(2, ' m²'),
+        ),
+        range(
+          'Rear downforce',
+          [-0.5, 3],
+          (c) => c.aero.downforceAreaRear,
+          (downforceAreaRear) => ({ aero: { downforceAreaRear } }),
+          fixed(2, ' m²'),
+        ),
+        range(
+          'Air under the floor',
+          [0, 24],
+          (c) => c.aero.floorArea,
+          (floorArea) => ({ aero: { floorArea } }),
+          fixed(1, ' m²'),
+        ),
+        { kind: 'action', label: 'Show a blowover', run: () => game.stunt('blowover') },
+        { kind: 'action', label: 'Show a rollover', run: () => game.stunt('rollover') },
+        { kind: 'action', label: 'Trip over a kerb', run: () => game.stunt('kerb') },
+        { kind: 'action', label: 'Back onto the wheels', run: () => game.recover() },
       ],
     },
     {

@@ -4,6 +4,7 @@ import { eitherSignal, throwIfAborted } from './abort.js';
 import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
 import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
 import type { CarPart, PartCommand, PartStates } from './parts/part.js';
+import type { Air } from './physics/Air.js';
 import {
   type CarFluids,
   type CarInput,
@@ -12,7 +13,14 @@ import {
   type Pose,
 } from './physics/CarSimulation.js';
 import type { CarCommand, CarState, Fluid } from './state/carState.js';
-import type { AnyCarEventListener, CarEventListener, CarEventName, WheelIndex } from './state/events.js';
+import type {
+  AnyCarEventListener,
+  CarEventListener,
+  CarEventName,
+  GameEventMap,
+  GameEventName,
+  WheelIndex,
+} from './state/events.js';
 import type { ReadonlyStore } from './state/store.js';
 import { type CarModel, CarView } from './view/CarView.js';
 import { FlatWorld, type VehicleWorld } from './world/VehicleWorld.js';
@@ -121,6 +129,15 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     return this.simulation.state as unknown as ReadonlyStore<CarState<PartStates<P>>>;
   }
 
+  /**
+   * Tells the car something only your game knows, such as driving in another car's draft:
+   * `car.emit('draft', { strength: 0.7 })`, or the weather: `car.emit('wind', { velocity: [8, 0, 0] })`.
+   * It stays true until you say otherwise. Returns whether anything changed.
+   */
+  emit<K extends GameEventName>(name: K, event: GameEventMap[K]): boolean {
+    return this.simulation.emit(name, event);
+  }
+
   /** Works a light switch or a part, such as `'indicators.left'` or `'wing.break'`. Returns whether that changed anything. */
   send(command: CarCommand | PartCommand<P>): boolean {
     return this.simulation.send(command as CarCommand);
@@ -215,6 +232,18 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
   /** Fits new tires while driving: on all wheels, or on those you name, such as `repairTires(0, 1)` for the front. */
   repairTires(...wheels: readonly WheelIndex[]): void {
     this.simulation.repairTires(...wheels);
+  }
+
+  /** Puts the car back on its wheels where it lies, at rest and as damaged as it was. */
+  recover(): void {
+    this.simulation.recover();
+    this.syncPose();
+    this.view.update();
+  }
+
+  /** Drag, downforce, lift and draft from the last physics step, in N. */
+  get air(): Air {
+    return this.simulation.air;
   }
 
   /** Air, road, tires, brakes, brake fluid, engine, coolant and gearbox fluid in degC. */

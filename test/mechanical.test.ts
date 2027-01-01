@@ -264,6 +264,25 @@ it('repair and reset mend all of it for good', () => {
   }
 });
 
+it('recover leaves damage, leaks and heat as they were', () => {
+  const car = simulate(ALL);
+  car.leak('coolant');
+  car.breakGear(2);
+  run(car, 5);
+  car.damageEngine();
+  car.drivetrain.heat.engine = 150;
+  for (const w of car.wheels) w.brakeLineTemperature = 120;
+  const { coolant } = car.fluids;
+  car.recover();
+  run(car, 0.5);
+  expect(stateOf(car)).toMatchObject({ engine: 'stalled', engineCondition: 'seized', brokenGears: [2] });
+  expect(stateOf(car).leaks.coolant).toBe(true);
+  expect(car.fluids.coolant).toBeLessThan(coolant);
+  expect(car.drivetrain.rpm).toBe(0);
+  expect(car.temperatures.engine).toBeGreaterThan(130);
+  expect(car.temperatures.brakeLines[0]!).toBeGreaterThan(110);
+});
+
 it('a broken listener does not keep fluids from being filled up', () => {
   const car = simulate(ALL);
   car.on('refill', () => {

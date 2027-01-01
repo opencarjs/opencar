@@ -119,11 +119,12 @@ export class Drivetrain {
     if (this.shift && this.shift.to > top) this.shift = null;
   }
 
+  /** Stops and lets the engine idle, unless it has seized. Harm and heat stay. */
   reset(): void {
-    this.engineSpeed = this.config.engine.idleRpm * RPM;
+    this.engineSpeed = this.seized ? 0 : this.config.engine.idleRpm * RPM;
     this.gear = this.config.transmission.mode === 'automatic' ? 1 : 0;
     this.shift = null;
-    this.ignition = true;
+    this.ignition = !this.seized;
     this.limiting = false;
     this.sinceShift = 10;
     this.boost =
@@ -138,7 +139,6 @@ export class Drivetrain {
       this.engineEnergy =
       this.gearEnergy =
         0;
-    this.heat.reset();
   }
 
   /** Picks a gear for the speed the wheels already have, and brings the revs up to it. */

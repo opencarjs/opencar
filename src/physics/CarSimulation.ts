@@ -2,23 +2,26 @@ import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
-import { type CarCommand, type CarState, type Fluid, fluidNames } from '../state/carState.js';
+import { attitudeMachine, type CarCommand, type CarState, type Fluid, fluidNames } from '../state/carState.js';
 import type {
   AnyCarEventListener,
   BlowoutCause,
   CarEventListener,
   CarEventName,
   CollisionEvent,
+  GameEventMap,
+  GameEventName,
   LeakCause,
   WheelIndex,
 } from '../state/events.js';
 import { EventSpine } from '../state/EventSpine.js';
 import { callEach, type ReadonlyStore } from '../state/store.js';
-import type { VehicleWorld } from '../world/VehicleWorld.js';
+import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
+import { Air } from './Air.js';
 import { Drivetrain } from './Drivetrain.js';
 import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
-import { clamp, clamp01, DEG, lerp, noise3, sampleCurve } from './math.js';
+import { clamp, clamp01, DEG, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
 import { SoftBody } from './SoftBody.js';
 import { Wheel } from './Wheel.js';
@@ -70,6 +73,13 @@ export interface Headlamp {
   height?: number;
 }
 
+/** Steps in the ground lower than this, in metres, are just rough ground. */
+const MIN_STEP = 0.012;
+/** How far above its bottom a tire feels for a kerb beside it, in metres. Anything lower it slides over. */
+const KERB_HEIGHT = 0.04;
+/** Most force a rim takes from the side before it gives way, in N. */
+const RIM_STRENGTH = 600_000;
+
 /** Distance in metres from the steering axis to the middle of the contact patch. */
 const SCRUB_RADIUS = 0.03;
 
@@ -99,6 +109,8 @@ export class CarSimulation {
   tractionLimit = 1;
   /** Sum of front self-aligning torque in N*m, for force feedback. Pulses with flat spots. */
   steeringTorque = 0;
+  /** Drag, downforce, lift and draft. */
+  readonly air = new Air();
   /** Brake pedal as the brakes see it, 0..1, after the pedals were swapped for reversing. */
   brakePedal = 0;
   /** Left and right headlamp: how much of its light gets out, 0..1, and its height if it is not in the nose. */
@@ -121,6 +133,9 @@ export class CarSimulation {
   private sprungRatio = 1;
   private accumulator = 0;
   private dragThrottle = 0;
+  /** From the start of a blowover or rollover until the car stands on its wheels again. */
+  private tumbling = false;
+  private readonly groundHit = new RayHit();
   private readonly up = new Vector3();
   private readonly forward = new Vector3();
   private readonly left = new Vector3();
@@ -141,6 +156,12 @@ export class CarSimulation {
     mountSpeed: 0,
     groundSpeed: 0,
     reach: 0,
+    /** Slope of the tire where it rests on the edge of a kerb, positive if that is in front. */
+    slope: 0,
+    /** Force from that edge against the way it rolls, added up over the sub-steps. */
+    pushed: 0,
+    /** Seconds since it last hit a kerb. */
+    sinceKerb: 1,
     tilt: 1,
     vx: 0,
     vy: 0,
@@ -294,6 +315,31 @@ export class CarSimulation {
   onAny(listener: AnyCarEventListener): () => void {
     return this.events.onAny(listener);
   }
+  /**
+   * Tells the car something only your game knows. It stays true until you say otherwise, so send it
+   * when it changes. Returns whether it did.
+   */
+  emit<K extends GameEventName>(name: K, event: GameEventMap[K]): boolean {
+    const { state } = this.events;
+    const valid = (value: number, what: string): number => {
+      if (!Number.isFinite(value)) throw new TypeError(`The ${what} must be a number, got ${value}`);
+      return value;
+    };
+    if (name === 'draft') {
+      const strength = clamp01(valid((event as GameEventMap['draft']).strength, 'strength of a draft'));
+      if (strength === state.draft) return false;
+      this.events.emit('draft', { strength });
+      return true;
+    }
+    const { velocity, gusts = 0 } = event as GameEventMap['wind'];
+    const [x, y, z] = velocity.map((v) => valid(v, 'velocity of the wind')) as [number, number, number],
+      next = { velocity: [x, y, z] as const, gusts: clamp01(valid(gusts, 'gusts')) };
+    const before = state.wind;
+    if (next.gusts === before.gusts && next.velocity.every((v, i) => v === before.velocity[i])) return false;
+    this.events.emit('wind', next);
+    return true;
+  }
+
   /** Works a light switch or a part, such as `'indicators.left'` or `'wing.break'`. Returns whether that changed anything. */
   send(command: CarCommand | `${string}.${string}`): boolean {
     return this.events.send(command);
@@ -338,6 +384,32 @@ export class CarSimulation {
 
   /** Puts the car somewhere, repaired and at rest unless `speed` is given. */
   reset(pose: Pose = {}): void {
+    for (const w of this.wheels) w.reset(this.config);
+    this.drivetrain.heat.reset();
+    this.place(pose);
+    this.repair();
+    this.emit('draft', { strength: 0 });
+  }
+
+  /** Puts the car back on its wheels where it is, at rest and as damaged as it was. */
+  recover(): void {
+    const { body, tmp: t, world } = this;
+    const nose = t.a.set(0, 0, 1).applyQuaternion(body.quaternion);
+    // Standing on end, the nose points up or down. Then the roof or the belly tells where it was going.
+    if (Math.hypot(nose.x, nose.z) < 0.2) nose.set(0, -Math.sign(nose.y), 0).applyQuaternion(body.quaternion);
+    const quaternion = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.atan2(nose.x, nose.z));
+    const position = body.position.clone();
+    // Looks for ground from just above the car first, so that a bridge over it is not taken for the road.
+    for (const above of [0.5, this.config.chassis.length]) {
+      t.ray.copy(body.position).setY(body.position.y + above);
+      if (!world.raycast(t.ray, t.down.set(0, -1, 0), above + 50, this.groundHit.reset())) continue;
+      position.y = t.ray.y - this.groundHit.distance;
+      break;
+    }
+    this.place({ position, quaternion });
+  }
+
+  private place(pose: Pose): void {
     const { body } = this;
     if (pose.quaternion) body.quaternion.copy(pose.quaternion).normalize();
     const ground = pose.position ? pose.position.clone() : this.carOrigin(new Vector3());
@@ -348,7 +420,7 @@ export class CarSimulation {
     body.angularVelocity.set(0, 0, 0);
     body.force.set(0, 0, 0);
     body.torque.set(0, 0, 0);
-    for (const w of this.wheels) w.reset(this.config);
+    for (const w of this.wheels) w.stop();
     this.drivetrain.reset();
     if (pose.speed) {
       body.velocity.set(0, 0, pose.speed).applyQuaternion(body.quaternion);
@@ -358,10 +430,14 @@ export class CarSimulation {
     this.forwardSpeed = pose.speed ?? 0;
     this.steerAngle = this.accumulator = 0;
     this.tractionLimit = 1;
+    this.air.reset();
     this.dragThrottle = 0;
     this.reversing = false;
-    this.repair();
+    this.up.set(0, 1, 0).applyQuaternion(body.quaternion);
+    // Putting it down on its roof is not a rollover.
+    this.tumbling = this.up.y < 0.9;
     this.updateState(0, 0);
+    this.watchAttitude();
     this.previousPosition.copy(ground);
     this.previousQuaternion.copy(body.quaternion);
     this.position.copy(ground);
@@ -475,16 +551,18 @@ export class CarSimulation {
       }
     }
     this.applyWheelForces(substeps, dt);
-    this.applyBodyForces();
+    this.applyBodyForces(dt);
     for (const w of wheels) this.wearTire(w, dt);
     this.fluidSystems.step(config, dt);
     drivetrain.updateDamage(dt);
     if ((this.engineHit.age += dt) > 0.5) this.engineHit.speed = 0;
     this.updateState(brake, dt);
+    this.watchAttitude();
 
     this.softBody?.step(body, this.centerOfMass, this.world, dt);
     body.integrateVelocity(dt);
     this.softBody?.resolveHardContacts(body);
+    for (const w of wheels) this.hitSideways(w, dt);
     body.integratePosition(dt);
     const event = this.softBody?.describeImpact();
     if (event) {
@@ -628,26 +706,57 @@ export class CarSimulation {
     t.down.copy(up).negate();
     w.grounded = false;
     c.reach = Infinity;
-    for (let i = 0; i < rays; i++) {
-      const offset = rays === 1 ? 0 : ((2 * i) / (rays - 1) - 1) * radius * 0.75;
-      // The tread curves upwards away from the middle.
-      const rise = radius - Math.sqrt(radius * radius - offset * offset);
+    let edge = 0;
+    /** Looks for ground at some distance ahead of the hub. Returns how far below the mount it is. */
+    const probe = (offset: number): number => {
       t.ray.copy(c.mount).addScaledVector(up, lift).addScaledVector(heading, offset);
-      if (!this.world.raycast(t.ray, t.down, range, w.hit.reset())) continue;
+      if (!this.world.raycast(t.ray, t.down, range, w.hit.reset())) return Infinity;
       const normal = w.hit.normal.dot(t.down) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
       const tilt = normal.dot(up);
-      if (tilt < MIN_GROUND_COSINE) continue;
-      const reach = w.hit.distance - lift + rise;
-      if (reach >= c.reach) continue;
-      c.reach = reach;
-      c.tilt = tilt;
-      c.groundSpeed = w.hit.velocity.dot(up);
-      w.grounded = true;
-      w.contactPoint.copy(t.ray).addScaledVector(t.down, w.hit.distance);
-      w.contactNormal.copy(normal);
-      w.surfaceName = w.hit.surface;
-      t.c.copy(w.hit.velocity);
+      if (tilt < MIN_GROUND_COSINE) return Infinity;
+      const depth = w.hit.distance - lift,
+        // The tread curves upwards away from the middle.
+        reach = depth + radius - Math.sqrt(radius * radius - offset * offset);
+      if (reach < c.reach) {
+        c.reach = reach;
+        c.tilt = tilt;
+        c.groundSpeed = w.hit.velocity.dot(up);
+        w.grounded = true;
+        w.contactPoint.copy(t.ray).addScaledVector(t.down, w.hit.distance);
+        w.contactNormal.copy(normal);
+        w.surfaceName = w.hit.surface;
+        t.c.copy(w.hit.velocity);
+        edge = offset;
+      }
+      return depth;
+    };
+    let before = 0,
+      last = 0,
+      step = 0;
+    for (let i = 0; i < rays; i++) {
+      const offset = rays === 1 ? 0 : ((2 * i) / (rays - 1) - 1) * radius * 0.9,
+        depth = probe(offset);
+      if (i > 0 && Math.abs(depth - before) > MIN_STEP && depth + before < Infinity) {
+        // A step in between. Close in on its edge, so that the wheel rolls over it instead of jumping onto it.
+        let low = depth > before ? offset : last,
+          high = depth > before ? last : offset;
+        let bottom = Math.max(depth, before),
+          top = Math.min(depth, before);
+        for (let k = 0; k < 6; k++) {
+          const middle = (low + high) / 2,
+            found = probe(middle);
+          if (Math.abs(found - top) < Math.abs(found - bottom)) [high, top] = [middle, found];
+          else [low, bottom] = [middle, found];
+        }
+        // On a slope the two sides meet. On a kerb they stay apart.
+        if (bottom - top > MIN_STEP && Math.abs(edge - high) < 1e-9) step = bottom - top;
+      }
+      before = depth;
+      last = offset;
     }
+    // A round tire resting on an edge in front of it is pushed back as well as up.
+    c.slope = step > 0 ? edge / Math.sqrt(radius * radius - edge * edge) : 0;
+    c.pushed = 0;
     c.mountSpeed = body.velocityAt(c.mount, t.v).dot(up);
     c.lift = c.fx = c.fy = c.power = 0;
     if (!w.grounded) return;
@@ -661,9 +770,56 @@ export class CarSimulation {
     body.velocityAt(w.contactPoint, t.v).sub(t.c);
     c.vx = t.v.dot(c.heading);
     c.vy = t.v.dot(c.leftward);
+    if (step > 0.03 && edge * c.vx > 0) this.reportKerb(w, Math.abs(c.vx), 'front');
     // Lean of the wheel to its own right, measured from the road.
     const lean = -w.side * w.camber;
     c.lean = left.dot(w.contactNormal) * Math.cos(lean) + c.tilt * Math.sin(lean);
+  }
+
+  /** Stops a wheel that slides sideways into a kerb or a wall. Low down as it is, that can tip the car over. */
+  private hitSideways(w: Wheel, dt: number): void {
+    const { body, up, tmp: t } = this,
+      c = this.corners[w.index]!,
+      { radius, width } = w.tireConfig;
+    c.sinceKerb += dt;
+    const sin = Math.sin(w.steerAngle),
+      cos = Math.cos(w.steerAngle);
+    const side = t.a.copy(this.left).multiplyScalar(cos).addScaledVector(this.forward, -sin);
+    // Just above the bottom of the tire, in its middle.
+    const from = t.ray.copy(c.mount).addScaledVector(up, w.compression - radius + w.deflection + KERB_HEIGHT);
+    const across = body.velocityAt(from, t.v).dot(side);
+    if (Math.abs(across) < 0.2) return;
+    side.multiplyScalar(Math.sign(across));
+    // Lying on its side, the car has its bodywork to land on.
+    if (Math.abs(side.y) > 0.7) return;
+    if (!this.world.raycast(from, side, width / 2 + Math.abs(across) * dt, w.hit.reset())) return;
+    const normal = w.hit.normal.dot(side) > 0 ? t.b.copy(w.hit.normal).negate() : t.b.copy(w.hit.normal);
+    if (normal.dot(side) > -0.6) return;
+    const point = t.c.copy(from).addScaledVector(side, w.hit.distance),
+      closing = body.velocityAt(point, t.v).sub(w.hit.velocity).dot(normal);
+    if (closing >= 0) return;
+    const mass = body.effectiveMass(point, normal);
+    const along = t.v.addScaledVector(normal, -closing);
+    const push = Math.min(-closing * mass * 0.7, RIM_STRENGTH * dt),
+      scrape = Math.min(along.length() * mass * 0.5, push * 0.5);
+    const impulse = normal.multiplyScalar(push);
+    if (scrape > 1e-6) impulse.addScaledVector(along.normalize(), -scrape);
+    body.applyImpulseAt(impulse, point);
+    if (closing < -1) this.reportKerb(w, -closing, 'side');
+  }
+
+  private reportKerb(w: Wheel, speed: number, from: 'front' | 'side'): void {
+    const c = this.corners[w.index]!,
+      { blowout } = w.tireConfig,
+      { blowouts, rate } = this.config.tireDamage;
+    const first = c.sinceKerb > 0.25;
+    c.sinceKerb = 0;
+    if (!first || speed < 1) return;
+    this.events.emit('kerb', { wheel: w.index, speed, from });
+    // Rolling over one, the load on the tire tells whether it bursts.
+    if (from === 'front' || !blowouts || speed < blowout.impactSpeed) return;
+    w.tire.damage += (rate * speed) / blowout.impactSpeed;
+    if (w.tire.damage >= 1) this.blowTire(w.index, 'impact');
   }
 
   private stepCorner(w: Wheel, h: number): void {
@@ -681,6 +837,16 @@ export class CarSimulation {
     }
     w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, flat, w.surface, h);
     w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
+    if (w.surface.digIn > 0) {
+      // Broadside, the tires push up a ridge. Going mostly forwards, they ride over it.
+      const broadside = Math.abs(c.vy) / Math.hypot(c.vx, c.vy, 1);
+      w.tire.forceY -=
+        Math.sign(c.vy) *
+        w.load *
+        w.surface.digIn *
+        smoothstep(0.75, 0.95, broadside) *
+        smoothstep(6, 16, Math.abs(c.vy));
+    }
 
     const strut = w.strut(this.wheels[w.index ^ 1]!, w.hubSpeed - c.mountSpeed);
     const halfTrack = Math.abs(w.restPosition.x);
@@ -689,6 +855,7 @@ export class CarSimulation {
     w.hubSpeed += ((w.load * c.tilt - w.suspensionForce) / tire.mass - this.config.simulation.gravity * this.up.y) * h;
     w.compression = clamp(w.compression + (w.hubSpeed - c.mountSpeed) * h, -1, 1);
     c.lift += w.suspensionForce;
+    c.pushed += w.load * c.slope;
     c.fx += w.tire.forceX;
     c.fy += w.tire.forceY;
     c.power += w.tire.slidingPower;
@@ -712,6 +879,7 @@ export class CarSimulation {
           .multiplyScalar(c.fx * k)
           .addScaledVector(c.leftward, c.fy * k);
         body.addForceAt(t.a, w.contactPoint);
+        if (c.pushed !== 0) body.addForceAt(t.a.copy(c.heading).multiplyScalar(-c.pushed / substeps), w.contactPoint);
       }
       w.roadTemperature = w.surface.temperature ?? roadTemperature;
       w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, rate, dt);
@@ -758,6 +926,36 @@ export class CarSimulation {
     if (rate > 0 && (tire.wear >= 1 || tire.flatSpots.depth >= blowout.flatSpotDepth)) this.blowTire(w.index, 'wear');
   }
 
+  /** Notices when the car takes off, rolls over, or comes back onto its wheels. */
+  private watchAttitude(): void {
+    const { body, events, air, up } = this,
+      { attitude } = events.state;
+    // Some room between the limits, so that a car balancing on an edge does not flicker.
+    const way =
+      up.y > (attitude === 'upright' ? 0.3 : 0.6)
+        ? 'wheels'
+        : up.y < (attitude === 'onRoof' ? -0.3 : -0.6)
+          ? 'roof'
+          : 'side';
+    const speed = body.velocity.length(),
+      to = attitudeMachine.next(attitude, way);
+    if (!this.tumbling) {
+      const flying = this.wheels.every((w) => w.axle === 'rear' || !w.grounded);
+      // Once the air carries half of it at that angle, nothing brings the nose down again.
+      if (flying && air.angle > 0.2 && air.lift > 0.5 * body.mass * this.config.simulation.gravity) {
+        this.tumbling = true;
+        events.emit('blowover', { speed });
+      } else if (to !== 'upright') {
+        this.tumbling = true;
+        const spin = this.tmp.a.copy(body.angularVelocity).applyQuaternion(this.tmp.q.copy(body.quaternion).invert());
+        const towards =
+          Math.abs(spin.x) > Math.abs(spin.z) ? (spin.x > 0 ? 'front' : 'rear') : spin.z < 0 ? 'left' : 'right';
+        events.emit('rollover', { towards, speed });
+      }
+    } else if (up.y > 0.9 && this.wheels.every((w) => w.grounded && w.load > 0)) this.tumbling = false;
+    if (to !== attitude) events.emit('attitude', { from: attitude, to });
+  }
+
   /** Lights the right lamps, and catches what changed without an event, such as the gear after a reset. */
   private updateState(brake: number, dt: number): void {
     const { drivetrain, body, events } = this;
@@ -774,23 +972,10 @@ export class CarSimulation {
     );
   }
 
-  private applyBodyForces(): void {
-    const { body, up, tmp: t } = this,
-      { aero, chassis, simulation } = this.config;
-    body.force.y -= body.mass * simulation.gravity;
-    const pressure = 0.5 * aero.airDensity * body.velocity.length();
-    body.force.addScaledVector(body.velocity, -pressure * aero.dragArea);
-    const dynamic = 0.5 * aero.airDensity * this.forwardSpeed ** 2;
-    for (const [area, end] of [
-      [aero.downforceAreaFront, 0.5],
-      [aero.downforceAreaRear, -0.5],
-    ] as const) {
-      t.b
-        .set(0, this.centerOfMass.y, chassis.wheelbase * end)
-        .applyQuaternion(body.quaternion)
-        .add(this.origin);
-      body.addForceAt(t.a.copy(up).multiplyScalar(-dynamic * area), t.b);
-    }
+  private applyBodyForces(dt: number): void {
+    const { body } = this;
+    body.force.y -= body.mass * this.config.simulation.gravity;
+    this.air.apply(body, this.origin, this.wheels, this.config, this.events.state, dt);
   }
 
   private bendSuspension(): void {

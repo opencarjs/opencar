@@ -21,6 +21,8 @@ export interface SoundState {
   rattle: number;
   /** Road speed in m/s. */
   speed: number;
+  /** Speed of the air past the car in m/s. */
+  airSpeed: number;
   /** Per wheel: how hard it squeals, 0..1. */
   squeal: readonly number[];
   /** Per wheel: load relative to rest. */
@@ -60,6 +62,7 @@ export type SoundMessage =
   | { readonly type: 'shift'; readonly strength: number }
   | { readonly type: 'impact'; readonly strength: number }
   | { readonly type: 'blowout' }
+  | { readonly type: 'kerb'; readonly wheel: number; readonly strength: number }
   /** The indicator relay closing or opening. */
   | { readonly type: 'tick'; readonly on: boolean }
   | { readonly type: 'stop' };
