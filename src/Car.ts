@@ -313,6 +313,11 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.simulation.damageEngine(amount);
   }
 
+  /** Harms the gearbox by a share of its health. 1, the default, breaks it, and then no gear gives drive. */
+  damageGearbox(amount?: number): void {
+    this.simulation.damageGearbox(amount);
+  }
+
   /** Breaks a gear for good, so that it gives no drive. `-1` is reverse. An automatic gearbox skips broken gears. */
   breakGear(gear: number): void {
     this.simulation.breakGear(gear);

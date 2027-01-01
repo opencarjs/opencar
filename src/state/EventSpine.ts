@@ -8,6 +8,7 @@ import {
   differentialNames,
   engineMachine,
   fuelMachine,
+  gearboxMachine,
   initialCarState,
   lightMachines,
   type LightSwitch,
@@ -53,6 +54,7 @@ const anything = (): boolean => true;
 const KNOWN: Readonly<Record<Exclude<keyof CarState, 'parts'>, (value: unknown) => boolean>> = {
   engine: isOneOf(['running', 'stalled']),
   engineCondition: isOneOf(engineMachine.states),
+  gearboxCondition: isOneOf(gearboxMachine.states),
   clutchCondition: isOneOf(clutchMachine.states),
   fuelLevel: isOneOf(fuelMachine.states),
   attitude: isOneOf(attitudeMachine.states),
@@ -99,6 +101,13 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       return { body: { ...state.body, [event.part]: event.to } };
     case 'fuelLevel':
       return { fuelLevel: fuelMachine.next(state.fuelLevel, event.to) };
+    case 'gearboxDamage':
+      return {
+        gearboxCondition: gearboxMachine.next(
+          state.gearboxCondition,
+          event.condition === 'broken' ? 'break' : 'damage',
+        ),
+      };
     case 'clutchDamage':
       return {
         clutchCondition: clutchMachine.next(state.clutchCondition, event.condition === 'burnt' ? 'burn' : 'wear'),
@@ -132,6 +141,9 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
         ...(Object.values(state.leaks).includes(true) && { leaks: initialCarState().leaks }),
         ...(state.brokenGears.length > 0 && { brokenGears: [] }),
         ...(Object.values(state.body).some((c) => c !== 'intact') && { body: initialCarState().body }),
+        ...(state.gearboxCondition !== 'healthy' && {
+          gearboxCondition: gearboxMachine.next(state.gearboxCondition, 'repair'),
+        }),
         ...(state.clutchCondition !== 'healthy' && {
           clutchCondition: clutchMachine.next(state.clutchCondition, 'repair'),
         }),

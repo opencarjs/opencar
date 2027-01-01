@@ -93,6 +93,7 @@ export class Dial {
       baldTires,
       leaks,
       engineCondition,
+      gearboxCondition,
       brokenGears,
       clutchCondition,
       brokenDifferentials,
@@ -114,6 +115,7 @@ export class Dial {
       engineCondition !== 'healthy' && `engine ${engineCondition}`,
       Object.values(leaks).includes(true) && 'a fluid is leaking',
       fuelLevel !== 'ok' && (fuelLevel === 'low' ? 'fuel is low' : 'out of fuel'),
+      gearboxCondition !== 'healthy' && `gearbox ${gearboxCondition}`,
       brokenGears.includes(car.gear) && 'this gear is broken',
       clutchCondition !== 'healthy' && `clutch ${clutchCondition}`,
       brokenDifferentials.length > 0 && 'a differential is broken',
@@ -156,8 +158,17 @@ export class Dial {
     this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
     this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
     const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
-    const { lamps, tires, baldTires, leaks, engineCondition, clutchCondition, brokenDifferentials, fuelLevel } =
-      car.state.getState();
+    const {
+      lamps,
+      tires,
+      baldTires,
+      leaks,
+      engineCondition,
+      gearboxCondition,
+      clutchCondition,
+      brokenDifferentials,
+      fuelLevel,
+    } = car.state.getState();
     const shown: Readonly<Record<SignName, boolean>> = {
       left: lamps.left,
       right: lamps.right,
@@ -170,6 +181,7 @@ export class Dial {
       fuel: fuelLevel !== 'ok',
       engine:
         engineCondition !== 'healthy' ||
+        gearboxCondition !== 'healthy' ||
         clutchCondition !== 'healthy' ||
         brokenDifferentials.length > 0 ||
         Object.values(leaks).includes(true),

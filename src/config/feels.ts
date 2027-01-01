@@ -3,12 +3,12 @@ import type { CarConfigInput } from './index.js';
 const everyDamage = {
   tireDamage: { flatSpots: true, wear: true, blowouts: true },
   bodyDamage: { panels: true, glass: true },
-  mechanicalDamage: { leaks: true, engine: true, gears: true, clutch: true, differentials: true },
+  mechanicalDamage: { leaks: true, engine: true, gears: true, gearbox: true, clutch: true, differentials: true },
 } as const satisfies CarConfigInput;
 const carefree = {
   tireDamage: { flatSpots: false, wear: false, blowouts: false },
   bodyDamage: { panels: false, glass: false },
-  mechanicalDamage: { leaks: false, engine: false, gears: false, clutch: false, differentials: false },
+  mechanicalDamage: { leaks: false, engine: false, gears: false, gearbox: false, clutch: false, differentials: false },
   fuel: { consumption: false },
 } as const satisfies CarConfigInput;
 /** Lets go gently and keeps pulling while it slides. */

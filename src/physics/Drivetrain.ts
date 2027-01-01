@@ -1,6 +1,12 @@
 import type { CarConfig, DifferentialConfig } from '../config/index.js';
 import { type Differential, differentialNames } from '../state/carState.js';
-import type { ClutchDamageCause, DifferentialBreakCause, EngineDamageCause, GearBreakCause } from '../state/events.js';
+import type {
+  ClutchDamageCause,
+  DifferentialBreakCause,
+  EngineDamageCause,
+  GearboxDamageCause,
+  GearBreakCause,
+} from '../state/events.js';
 import type { EventSpine } from '../state/EventSpine.js';
 import type { Fluids } from './Fluids.js';
 import { clamp, clamp01, ease, lerp, RPM, sampleCurve, smoothstep } from './math.js';
@@ -8,7 +14,7 @@ import { PowertrainHeat } from './PowertrainHeat.js';
 import { asFields, asList, loadFields, misfit, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import type { Wheel } from './Wheel.js';
 
-/** Health below which the engine counts as damaged. */
+/** Health below which engine and gearbox count as damaged. */
 const DAMAGED = 0.7;
 /** Wear from which the clutch counts as worn. */
 const WORN = 0.6;
@@ -30,6 +36,8 @@ const SAVED = [
   'clutchEngagement',
   'limiting',
   'health',
+  'gearboxHealth',
+  'axleSpeed',
   'clutchWear',
   'differentialHarm',
   'sinceShift',
@@ -72,6 +80,12 @@ export class Drivetrain {
   /** 1 is a healthy engine. At 0 it seizes. */
   health = 1;
   /** Harm done to each gear, from 0 to 1, where it breaks. */
+  /** 1 is a new gearbox, 0 one that gives no drive any more. */
+  gearboxHealth = 1;
+  /** Turns of the wheels behind the differentials in rad/s, whatever gear is in. */
+  private axleSpeed = 0;
+  /** How badly the last shift went, 0 to 1. Fades within a moment. */
+  private crunch = 0;
   private readonly gearHarm = new Map<number, number>();
   /** 0 is a new clutch. At 1 it burns through. */
   clutchWear = 0;
@@ -140,7 +154,38 @@ export class Drivetrain {
   breakGear(gear: number, cause: GearBreakCause): void {
     if (gear === 0 || !Number.isInteger(gear) || gear < -1 || gear > this.config.transmission.gears.length)
       throw new Error(`There is no gear ${gear} to break`);
-    if (!this.isBroken(gear)) this.events.emit('gearBreak', { gear, cause });
+    if (this.isBroken(gear)) return;
+    this.events.emit('gearBreak', { gear, cause });
+    // Its teeth go round with the others.
+    const { gearbox, rate } = this.config.mechanicalDamage;
+    if (gearbox && cause !== 'command') this.damageGearbox(0.2 * Math.min(1, rate), 'gear');
+  }
+
+  /** Harms the gearbox by a share of its health. */
+  damageGearbox(amount: number, cause: GearboxDamageCause): void {
+    const { gearboxCondition } = this.events.state;
+    if (gearboxCondition === 'broken' || amount <= 0) return;
+    this.gearboxHealth = Math.max(0, this.gearboxHealth - amount);
+    if (this.gearboxHealth === 0) this.events.emit('gearboxDamage', { condition: 'broken', cause });
+    else if (this.gearboxHealth < DAMAGED && gearboxCondition === 'healthy')
+      this.events.emit('gearboxDamage', { condition: 'damaged', cause });
+  }
+
+  /** How loudly the gears grind, 0 to 1: in a botched shift, in a gear without teeth, or all the time once it is worn. */
+  get grinding(): number {
+    if (this.gear === 0) return this.crunch;
+    const turning = clamp01(Math.abs(this.axleSpeed) / 10 + this.throttle);
+    const worn =
+      this.events.state.gearboxCondition === 'broken' || this.isBroken(this.gear)
+        ? 0.25 + 0.5 * this.throttle
+        : clamp01(0.85 - this.gearboxHealth) * 0.5;
+    return clamp01(Math.max(this.crunch, worn * turning));
+  }
+
+  /** Time for a shift in s. Worn synchronisers need longer. */
+  private get shiftTime(): number {
+    const { shiftTime, damage } = this.config.transmission;
+    return shiftTime * lerp(damage.slowShifts, 1, this.gearboxHealth);
   }
 
   /** Wears the clutch by a share of its life. */
@@ -168,6 +213,7 @@ export class Drivetrain {
   repair(): void {
     this.health = 1;
     this.gearHarm.clear();
+    this.gearboxHealth = 1;
     this.clutchWear = 0;
     Object.assign(this.differentialHarm, { front: 0, center: 0, rear: 0 });
     this.heat.cool();
@@ -215,6 +261,8 @@ export class Drivetrain {
       this.clutchTorque =
       this.engineTorque =
       this.shaftSpeed =
+      this.axleSpeed =
+      this.crunch =
       this.clutchEngagement =
       this.engineEnergy =
       this.gearEnergy =
@@ -270,7 +318,7 @@ export class Drivetrain {
 
   /** Overall ratio from crank to wheels. Negative in reverse, 0 in neutral or if something between them is broken. */
   ratio(gear = this.gear): number {
-    return this.isBroken(gear) || !this.connected ? 0 : this.nominalRatio(gear);
+    return this.isBroken(gear) || !this.connected || this.gearboxHealth === 0 ? 0 : this.nominalRatio(gear);
   }
 
   private nominalRatio(gear = this.gear): number {
@@ -330,17 +378,19 @@ export class Drivetrain {
     this.shareTorque();
     const { engine: e, transmission: t } = this.config;
     this.sinceShift += dt;
+    this.crunch = this.crunch < 0.01 ? 0 : this.crunch * Math.exp(-dt / 0.16);
     this.starter = Math.max(0, this.starter - dt);
     let wanted = pedal * tractionLimit;
     const s = this.shift;
     if (s) {
       s.time += dt;
-      if (!s.engaged && s.time >= t.shiftTime * 0.5) {
+      if (!s.engaged && s.time >= this.shiftTime * 0.5) {
         s.engaged = true;
+        this.meet(s.to, clutchPedal);
         this.gear = s.to;
         this.events.emit('shift', { from: s.from, to: s.to });
       }
-      if (s.time >= t.shiftTime) this.shift = null;
+      if (s.time >= this.shiftTime) this.shift = null;
       const target = Math.abs(this.shaftSpeed) / RPM;
       const blip = t.revMatch && s.engaged && s.to !== 0 && Math.abs(s.to) < Math.abs(s.from) && this.rpm < target;
       if (s.to !== 0 && s.from !== 0) wanted = blip ? 0.9 : 0;
@@ -362,7 +412,7 @@ export class Drivetrain {
         this.gear === 1 || this.gear === -1 ? this.throttle : 0,
       );
       const rolling = smoothstep(e.idleRpm * 0.9, closes, shaftRpm);
-      const feed = t.clutchEngageTime > 0 ? clamp01((this.sinceShift - t.shiftTime) / t.clutchEngageTime) : 1;
+      const feed = t.clutchEngageTime > 0 ? clamp01((this.sinceShift - this.shiftTime) / t.clutchEngageTime) : 1;
       this.clutchEngagement = Math.max(launch * tractionLimit, rolling) * feed;
     } else {
       this.clutchEngagement = 1 - clutchPedal;
@@ -371,12 +421,37 @@ export class Drivetrain {
     if (this.shift || this.ratio() === 0 || (t.autoClutch && this.seized)) this.clutchEngagement = 0;
   }
 
+  /** What it takes out of the gearbox to engage this gear now. */
+  private meet(gear: number, clutchPedal: number): void {
+    if (gear === 0) return;
+    const { engine: e, transmission: t, mechanicalDamage: m } = this.config,
+      rpm = (this.axleSpeed * this.nominalRatio(gear)) / RPM;
+    let harm = 0,
+      crunch = clamp01(0.85 - this.gearboxHealth);
+    // An automatic gearbox may shift while the car bounces off a wall, but it does not make mistakes.
+    if (t.mode === 'manual') {
+      // Into reverse while rolling forwards, or the other way round.
+      if (rpm < -400) [harm, crunch] = [0.1, 1];
+      const tooFast = rpm / e.limiterRpm - e.damage.overRev;
+      if (tooFast > 0) [harm, crunch] = [0.05 + 0.25 * tooFast, 1];
+    }
+    // Without the clutch, the engine holds on to the gears unless its revs happen to fit.
+    const apart = Math.abs(rpm - this.rpm);
+    if (!t.autoClutch && clutchPedal < 0.5 && apart > 600) {
+      harm += Math.min(0.03, apart / 150_000);
+      crunch = Math.max(crunch, clamp01(apart / 2500));
+    }
+    this.crunch = Math.max(this.crunch, crunch);
+    if (m.gearbox) this.damageGearbox(m.rate * harm, 'shift');
+  }
+
   /** Gearbox input speed implied by the driven wheels, in rad/s. */
   shaftSpeed = 0;
 
   private measureShaft(wheels: readonly Wheel[], ratio = this.ratio()): number {
     let average = 0;
     for (const w of wheels) average += w.spin * this.share[w.index]!;
+    this.axleSpeed = average;
     return (this.shaftSpeed = average * ratio);
   }
 
@@ -418,7 +493,8 @@ export class Drivetrain {
       const slip = this.engineSpeed - shaft - (torque * give * dt) / 2;
       this.clutchEnergy += Math.abs(torque * slip) * dt;
       this.engineSpeed = Math.max(0, this.engineSpeed - (torque * dt) / e.inertia);
-      const efficiency = torque > 0 ? t.efficiency * this.heat.efficiency : 1;
+      const efficiency =
+        torque > 0 ? t.efficiency * this.heat.efficiency * lerp(t.damage.efficiency, 1, this.gearboxHealth) : 1;
       axleTorque = torque * ratio * efficiency;
       this.gearEnergy += (1 - efficiency) * Math.abs(torque * shaft) * dt;
       for (const w of wheels) w.spin += (axleTorque * this.share[w.index]! * dt) / w.tireConfig.inertia;
@@ -491,15 +567,21 @@ export class Drivetrain {
         this.differentialHarm[name] += time * (0.02 + hot / 600);
         if (this.differentialHarm[name] >= 1) this.breakDifferential(name, 'heat');
       }
-    if (!m.gears || this.ratio() === 0) return;
+    if (!(m.gears || m.gearbox) || this.ratio() === 0) return;
     const hot = this.heat.transmission - t.damage.temperature,
       dry = 1 - this.fluids.supply('transmissionFluid');
     if (hot <= 0 && dry <= 0) return;
     // Only teeth that carry load suffer.
     const load = Math.min(2, Math.abs(this.clutchTorque * this.shaftSpeed) / 50_000);
-    const harm = (this.gearHarm.get(this.gear) ?? 0) + time * load * (dry * 0.05 + (hot > 0 ? 0.02 + hot / 600 : 0));
-    this.gearHarm.set(this.gear, harm);
-    if (harm >= 1) this.breakGear(this.gear, dry > 0 ? 'fluid' : 'heat');
+    const harm = time * load * (dry * 0.05 + (hot > 0 ? 0.02 + hot / 600 : 0)),
+      cause = dry > 0 ? 'fluid' : 'heat';
+    if (m.gears) {
+      const all = (this.gearHarm.get(this.gear) ?? 0) + harm;
+      this.gearHarm.set(this.gear, all);
+      if (all >= 1) this.breakGear(this.gear, cause);
+    }
+    // A single gear goes first.
+    if (m.gearbox) this.damageGearbox(harm / 3, cause);
   }
 
   private lock(

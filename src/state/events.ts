@@ -9,6 +9,7 @@ import type {
   EngineCondition,
   Fluid,
   FuelLevel,
+  GearboxCondition,
   LightSwitch,
   LightSwitches,
   Wind,
@@ -48,6 +49,8 @@ export type LeakCause = 'impact' | 'command';
 export type EngineDamageCause = 'heat' | 'oil' | 'overRev' | 'impact' | 'command';
 /** What broke a gear: a gearbox that ran too hot or without fluid, or your own call. */
 export type GearBreakCause = 'heat' | 'fluid' | 'command';
+/** What harmed the gearbox: heat, missing fluid, a gear that broke inside, a crash, a botched shift, or your own call. */
+export type GearboxDamageCause = 'heat' | 'fluid' | 'gear' | 'impact' | 'shift' | 'command';
 /** What harmed the clutch: slipping while hot, slipping for a long time, or your own call. */
 export type ClutchDamageCause = 'heat' | 'wear' | 'command';
 /** What broke a differential: a wheel that spun until it overheated, or your own call. */
@@ -93,6 +96,8 @@ export interface CarEventMap {
   engineDamage: { readonly condition: Exclude<EngineCondition, 'healthy'>; readonly cause: EngineDamageCause };
   /** A gear broke. Selecting it now gives no drive. */
   gearBreak: { readonly gear: number; readonly cause: GearBreakCause };
+  /** The gearbox got worse. */
+  gearboxDamage: { readonly condition: Exclude<GearboxCondition, 'healthy'>; readonly cause: GearboxDamageCause };
   /** The clutch is worn, or burnt through. */
   clutchDamage: { readonly condition: Exclude<ClutchCondition, 'healthy'>; readonly cause: ClutchDamageCause };
   /** `car.load` put the car back into an earlier state. What changed shows in `car.state`. */

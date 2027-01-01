@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The gearbox as a whole can wear out, with `mechanicalDamage.gearbox`, off by default. Crashes, heat, missing fluid and botched shifts harm it. It gets slow, wasteful and noisy, and in the end gives no drive. `car.state` has `gearboxCondition`, the event is `gearboxDamage`, and `car.damageGearbox()` does it by command.
+- Broken gears and botched shifts can be heard.
+
 ## 0.2.0
 
 Try it at [opencarjs.vercel.app](https://opencarjs.vercel.app), or copy from the [examples](https://github.com/opencarjs/opencar#examples).

@@ -35,7 +35,7 @@ import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
 import { clamp, clamp01, DEG, ease, frameTime, lerp, noise3, sampleCurve, smoothstep } from './math.js';
 import { RigidBody } from './RigidBody.js';
-import { asFields, asList, loadFields, type Saved, saveFields } from './snapshot.js';
+import { asFields, asList, loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import { combinedMass, SoftBody } from './SoftBody.js';
 import { Surroundings } from './Surroundings.js';
 import { Wheel } from './Wheel.js';
@@ -119,6 +119,7 @@ const SAVED = [
   'brakePedal',
   'reversing',
   'engineHit',
+  'gearboxHit',
   'previousPosition',
   'previousQuaternion',
   'weighedFuel',
@@ -189,6 +190,7 @@ export class CarSimulation {
   private readonly fluidSystems = new Fluids(this.events);
   /** Fastest hit near the engine so far in this crash, and how long ago the last one was. */
   private readonly engineHit = { speed: 0, age: 0 };
+  private readonly gearboxHit = { speed: 0, age: 0 };
   /** Switches, lamps, gear, engine and tire conditions. Read it or subscribe to parts of it. */
   readonly state: ReadonlyStore<CarState> = this.events.store;
   private readonly centerOfMass = new Vector3();
@@ -321,6 +323,11 @@ export class CarSimulation {
     this.drivetrain.damageEngine(amount, 'command');
   }
 
+  /** Harms the gearbox by a share of its health: 1 breaks it. */
+  damageGearbox(amount = 1): void {
+    this.drivetrain.damageGearbox(amount, 'command');
+  }
+
   /** Breaks a forward gear, or reverse with -1. */
   breakGear(gear: number): void {
     this.drivetrain.breakGear(gear, 'command');
@@ -338,7 +345,7 @@ export class CarSimulation {
 
   /** What a hit does to the engine and to everything that holds a fluid. */
   private breakMechanics({ point, speed }: CollisionEvent): void {
-    const { leaks, engine, rate, leakSpeed } = this.config.mechanicalDamage,
+    const { leaks, engine, gearbox, rate, leakSpeed } = this.config.mechanicalDamage,
       { length, wheelbase } = this.config.chassis;
     if (rate === 0 || speed < leakSpeed) return;
     const at = this.toCar(point, this.tmp.a),
@@ -362,6 +369,15 @@ export class CarSimulation {
       this.engineHit.age = 0;
       this.engineHit.speed = Math.max(this.engineHit.speed, speed);
       callEach(new Set([harm]), (amount) => this.drivetrain.damageEngine(amount, 'impact'), errors);
+    }
+    // It sits behind the engine, or next to it with front-wheel drive. Through a crumpled nose it feels less.
+    const z = this.config.drivetrain.layout === 'fwd' ? wheelbase / 2 : wheelbase * 0.15,
+      share = near(0, 0.2, z, 1.2) ? 1 : near(0, 0.2, z, 2.4) ? 0.4 : 0;
+    if (gearbox && share > 0) {
+      const harm = (rate * share * (speed - Math.max(this.gearboxHit.speed, leakSpeed * 1.5))) / 40;
+      this.gearboxHit.age = 0;
+      this.gearboxHit.speed = Math.max(this.gearboxHit.speed, speed);
+      callEach(new Set([harm]), (amount) => this.drivetrain.damageGearbox(amount, 'impact'), errors);
     }
     if (errors.length > 0) throw errors[0];
   }
@@ -562,7 +578,7 @@ export class CarSimulation {
   load(save: CarSave): void {
     const before = this.save();
     try {
-      this.restore(save);
+      this.restore(upgrade(save));
     } catch (error) {
       this.restore(before);
       throw error;
@@ -792,7 +808,7 @@ export class CarSimulation {
       dry = this.fluidSystems.levels.fuel === 0;
     for (const fluid of fluidNames) this.fluidSystems.fill(fluid);
     this.drivetrain.repair();
-    this.engineHit.speed = 0;
+    this.engineHit.speed = this.gearboxHit.speed = 0;
     this.softBody?.repair();
     for (const w of this.wheels) {
       w.damage.set(0, 0, 0);
@@ -905,7 +921,7 @@ export class CarSimulation {
     this.fluidSystems.step(config, dt);
     drivetrain.updateDamage(dt);
     this.useFuel(dt);
-    if ((this.engineHit.age += dt) > 0.5) this.engineHit.speed = 0;
+    for (const hit of [this.engineHit, this.gearboxHit]) if ((hit.age += dt) > 0.5) hit.speed = 0;
     this.updateState(brake, dt);
     this.watchAttitude();
 
@@ -1413,4 +1429,18 @@ export class CarSimulation {
         .multiplyScalar(config.softBody.wheelDamage)
         .clampLength(0, 0.14);
   }
+}
+
+/** Saves from 0.2.0 know nothing about the health of the gearbox. */
+function upgrade(save: CarSave): CarSave {
+  // Not a save at all. Whoever reads it says so better.
+  if (typeof save !== 'object' || save === null) return save;
+  const fill = (part: Saved | undefined, missing: SavedFields): Saved | undefined =>
+    typeof part === 'object' && part !== null && !Array.isArray(part) ? { ...missing, ...(part as SavedFields) } : part;
+  return {
+    ...save,
+    car: fill(save['car'], { gearboxHit: { speed: 0, age: 0 } }),
+    drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0 }),
+    state: fill(save['state'], { gearboxCondition: 'healthy' }),
+  } as CarSave;
 }

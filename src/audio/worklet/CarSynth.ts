@@ -22,6 +22,7 @@ export class CarSynth {
     driveLoad: 0,
     straightCut: 0,
     roughness: 0,
+    grind: 0,
     rattle: 0,
     speed: 0,
     airSpeed: 0,
@@ -68,6 +69,9 @@ export class CarSynth {
   private readonly knockMode: Resonator;
   private readonly missing: Smooth;
   private crank = 0;
+  private readonly grind: Burst;
+  private readonly grindModes: readonly [Resonator, Resonator];
+  private readonly grindLevel: Smooth;
   private readonly rattleMode: Resonator;
   private readonly rattle: Burst;
 
@@ -117,6 +121,9 @@ export class CarSynth {
     this.knock = new Burst(0.004, rate);
     this.knockMode = new Resonator(430, 7, rate);
     this.missing = smooth(0.006);
+    this.grind = new Burst(0.003, rate);
+    this.grindModes = [new Resonator(690, 2.5, rate), new Resonator(2300, 3, rate)];
+    this.grindLevel = smooth(0.02);
     this.rattle = new Burst(0.0014, rate);
     this.rattleMode = new Resonator(1450, 5, rate);
     this.squeals = [0, 1, 2, 3].map(() => ({ amount: smooth(0.05), phase: 0, drift: new OnePole(9, rate) }));
@@ -280,10 +287,20 @@ export class CarSynth {
     if (s.rattle > 0 && noise.unit() < ((s.rpm / 60) * 6) / rate) this.rattle.hit(0.4 + 0.6 * noise.unit());
     const rattle = this.rattleMode.run(this.rattle.next() * noise.next()) * s.rattle * 0.5 * levels.rattle;
 
+    // Teeth that hit each other instead of meeting, faster the faster the gears turn.
+    this.grindLevel.target = s.grind;
+    const grinding = this.grindLevel.next();
+    if (grinding > 0.001 && noise.unit() < (60 + (s.rpm / 60) * 9) / rate) this.grind.hit(0.5 + 0.5 * noise.unit());
+    const teeth = this.grind.next() * noise.next(),
+      grind =
+        grinding > 0.001
+          ? (this.grindModes[0].run(teeth) * 1.1 + this.grindModes[1].run(teeth) * 0.7) * grinding * levels.shift
+          : 0;
+
     const hit = this.clunk.next() * (0.6 + 0.8 * noise.next());
     const [low, mid, high, top] = this.clunkModes as readonly [Resonator, Resonator, Resonator, Resonator];
     const clunk = (low.run(hit) * 3.2 + mid.run(hit) * 2 + high.run(hit) * 1.1 + top.run(hit) * 0.5) * levels.shift;
-    return whine + rattle + clunk;
+    return whine + rattle + clunk + grind;
   }
 
   /** Filter settings that only need to follow the car once per block. */

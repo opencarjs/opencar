@@ -228,6 +228,7 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
     driveLoad: peak > 0 ? clamp(d.clutchTorque / peak, -1, 1) : 0,
     straightCut: d.gear < 0 ? Math.max(0.8, t.straightCut) : t.straightCut,
     roughness: d.ignition ? clamp01((1 - d.health) * 1.25) : 0,
+    grind: d.grinding,
     rattle: d.ignition
       ? (1 - d.clutchEngagement) * (1 - smoothstep(config.engine.idleRpm * 1.2, config.engine.idleRpm * 2.2, d.rpm))
       : 0,
