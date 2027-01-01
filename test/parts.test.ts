@@ -211,7 +211,7 @@ describe('active aero', () => {
       const car = new Car({}, { parts });
       car.reset({ speed: 50 });
       drive(car, 1);
-      return car.simulation.wheels[2]!.load;
+      return car.simulation.wheels[2].load;
     };
     expect(rearLoad([activeAero()])).toBeGreaterThan(rearLoad([]) + 150);
     const car = new Car({}, { parts: [activeAero()] }),

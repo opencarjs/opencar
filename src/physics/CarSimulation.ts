@@ -62,15 +62,18 @@ export interface Pose {
   readonly speed?: number;
 }
 
+/** Front left, front right, rear left, rear right. */
+export type PerWheel<T> = readonly [T, T, T, T];
+
 export interface CarTemperatures {
   readonly air: number;
   /** Ground under each wheel. */
-  readonly road: readonly number[];
-  readonly tires: readonly number[];
+  readonly road: PerWheel<number>;
+  readonly tires: PerWheel<number>;
   /** Discs. */
-  readonly brakes: readonly number[];
+  readonly brakes: PerWheel<number>;
   /** Brake fluid at each wheel. */
-  readonly brakeLines: readonly number[];
+  readonly brakeLines: PerWheel<number>;
   /** Metal and oil. */
   readonly engine: number;
   readonly coolant: number;
@@ -146,7 +149,7 @@ export class CarSimulation {
   readonly input: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 };
   readonly body = new RigidBody();
   /** Front left, front right, rear left, rear right. */
-  readonly wheels: readonly Wheel[];
+  readonly wheels: PerWheel<Wheel>;
   readonly drivetrain: Drivetrain;
   softBody: SoftBody | null = null;
   /** Interpolated pose for rendering. */
@@ -241,7 +244,7 @@ export class CarSimulation {
     parts: readonly CarPart[] = [],
   ) {
     this.surroundings = new Surroundings(world);
-    this.wheels = ([0, 1, 2, 3] as const).map((i) => new Wheel(i, config));
+    this.wheels = [new Wheel(0, config), new Wheel(1, config), new Wheel(2, config), new Wheel(3, config)];
     this.drivetrain = new Drivetrain(config, this.events, this.fluidSystems);
     if (config.visuals.headlights) this.send('headlights.low');
     for (const { name, machine, breakage } of parts) {
@@ -741,7 +744,8 @@ export class CarSimulation {
 
   /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
   get temperatures(): CarTemperatures {
-    const each = (read: (w: Wheel) => number): readonly number[] => this.wheels.map(read);
+    const [fl, fr, rl, rr] = this.wheels;
+    const each = (read: (w: Wheel) => number): PerWheel<number> => [read(fl), read(fr), read(rl), read(rr)];
     const { engine, coolant, transmission, clutch, differentials } = this.drivetrain.heat;
     return {
       air: this.config.simulation.ambientTemperature,
@@ -886,20 +890,19 @@ export class CarSimulation {
   /** Everything a collision does besides denting the body. */
   takeHit(event: CollisionEvent): void {
     this.bendSuspension();
-    // Even if a listener throws.
-    try {
-      this.events.emit('collision', event);
-    } finally {
-      try {
-        this.breakMechanics(event);
-      } finally {
-        try {
-          this.breakBody(event);
-        } finally {
-          this.breakParts(event);
-        }
-      }
-    }
+    const errors: unknown[] = [];
+    // Listeners hear about the hit last, so that a repair in one of them is not undone by the same hit.
+    callEach(
+      new Set([
+        () => this.breakMechanics(event),
+        () => this.breakBody(event),
+        () => this.breakParts(event),
+        () => this.events.emit('collision', event),
+      ]),
+      (act) => act(),
+      errors,
+    );
+    if (errors.length > 0) throw errors[0];
   }
 
   /** Reads the pedals, swapping them while the car is being driven backwards. */
@@ -998,7 +1001,7 @@ export class CarSimulation {
       if (Math.abs(error) > 0.1) {
         const turningLeftTooMuch = error > 0;
         const oversteer = Math.abs(wanted + error) > Math.abs(wanted);
-        const target = oversteer ? wheels[turningLeftTooMuch ? 1 : 0]! : wheels[turningLeftTooMuch ? 3 : 2]!;
+        const target = oversteer ? wheels[turningLeftTooMuch ? 1 : 0] : wheels[turningLeftTooMuch ? 3 : 2];
         target.brakeTorque = Math.max(
           target.brakeTorque,
           Math.min(1, (Math.abs(error) - 0.1) * 3) *

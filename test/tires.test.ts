@@ -61,15 +61,15 @@ describe('flat spots', () => {
       let low = Infinity,
         high = 0;
       run(car, 1, () => {
-        low = Math.min(low, car.wheels[0]!.load);
-        high = Math.max(high, car.wheels[0]!.load);
+        low = Math.min(low, car.wheels[0].load);
+        high = Math.max(high, car.wheels[0].load);
       });
       return high - low;
     };
     const car = simulate({ surfaces: { asphalt: { roughness: 0 } } }, { speed: 20 });
     run(car, 2);
     const smooth = shake(car);
-    car.wheels[0]!.tire.flatSpots.grind(0, 0.004);
+    car.wheels[0].tire.flatSpots.grind(0, 0.004);
     expect(shake(car)).toBeGreaterThan(smooth + 200);
     car.repair();
     run(car, 1);
@@ -112,7 +112,7 @@ describe('driving on flat spots', () => {
     const pulse = (depth: number): number => {
       const car = simulate({}, { speed: 28 });
       run(car, 0.5);
-      if (depth > 0) car.wheels[0]!.tire.flatSpots.grind(0, depth);
+      if (depth > 0) car.wheels[0].tire.flatSpots.grind(0, depth);
       const felt: number[] = [];
       let step = 0;
       run(car, 1, () => {
@@ -135,7 +135,7 @@ describe('blowouts', () => {
     };
     const good = coast(false),
       bad = coast(true);
-    expect(bad.wheels[0]!.deflection).toBeGreaterThan(good.wheels[0]!.deflection + 0.04);
+    expect(bad.wheels[0].deflection).toBeGreaterThan(good.wheels[0].deflection + 0.04);
     expect(bad.body.position.x).toBeGreaterThan(good.body.position.x + 0.3);
     expect(bad.forwardSpeed).toBeLessThan(good.forwardSpeed - 0.25);
     expect(bad.state.getState().tires).toEqual(['blown', 'intact', 'intact', 'intact']);
@@ -148,17 +148,17 @@ describe('blowouts', () => {
     car.blowTire(2);
     run(car, 1);
     expect(events).toEqual([{ wheel: 2, cause: 'command' }]);
-    expect(car.wheels[2]!.tire.pressure).toBeLessThan(0.01);
+    expect(car.wheels[2].tire.pressure).toBeLessThan(0.01);
     car.repair();
     run(car, 1);
-    expect(car.wheels[2]!.tire.pressure).toBe(1);
+    expect(car.wheels[2].tire.pressure).toBe(1);
     expect(car.state.getState().tires[2]).toBe('intact');
   });
 
   it('do not come back right after a repair', () => {
     const car = simulate(damage),
       events = blowouts(car);
-    car.wheels[0]!.tire.temperature = 320;
+    car.wheels[0].tire.temperature = 320;
     run(car, 1);
     car.repair();
     run(car, 0.5);
@@ -170,8 +170,8 @@ describe('blowouts', () => {
     const hot = (config: CarConfigInput): CarEventMap['blowout'][] => {
       const car = simulate(config),
         events = blowouts(car);
-      car.wheels[1]!.tire.temperature = 320;
-      car.wheels[0]!.tire.wear = 1;
+      car.wheels[1].tire.temperature = 320;
+      car.wheels[0].tire.wear = 1;
       run(car, 1);
       return events;
     };
@@ -242,8 +242,8 @@ describe('tire damage', () => {
     car.repairTires(0);
     expect(car.state.getState().tires).toEqual(['intact', 'intact', 'intact', 'blown']);
     let hardest = 0;
-    run(car, 1, () => void (hardest = Math.max(hardest, car.wheels[0]!.load)));
-    expect(hardest).toBeLessThan(2 * car.wheels[0]!.staticLoad);
+    run(car, 1, () => void (hardest = Math.max(hardest, car.wheels[0].load)));
+    expect(hardest).toBeLessThan(2 * car.wheels[0].staticLoad);
     car.repairTires();
     expect(car.state.getState().tires).toEqual(['intact', 'intact', 'intact', 'intact']);
     expect(repaired).toEqual([0, 0, 1, 2, 3]);
@@ -254,7 +254,7 @@ describe('temperatures', () => {
   const tireAfter = (simulation: CarConfigInput['simulation'], ground = 'asphalt'): number => {
     const car = simulate({ simulation: simulation! }, { speed: 20 }, new FlatWorld(0, ground));
     run(car, 30);
-    return car.temperatures.tires[0]!;
+    return car.temperatures.tires[0];
   };
 
   it('of air and road pass to the tires', () => {
@@ -285,7 +285,7 @@ describe('ABS on ice', () => {
     run(car, 30, (time) => {
       const [wheel] = car.wheels;
       if (time > 1 && car.forwardSpeed > 4) {
-        turning += (wheel!.spin * wheel!.tireConfig.radius) / car.forwardSpeed;
+        turning += (wheel.spin * wheel.tireConfig.radius) / car.forwardSpeed;
         steps++;
       }
       return car.body.velocity.length() < 0.5;

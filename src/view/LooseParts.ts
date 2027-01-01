@@ -36,10 +36,11 @@ interface Flying {
 }
 interface Piece extends Flying {
   readonly object: Object3D;
-  readonly car: AnyCar;
+  /** Null once it is disposed. */
+  car: AnyCar | null;
   readonly part: BodyPart;
 }
-type AnyCar = Pick<Car, 'on' | 'state' | 'simulation' | 'view'>;
+type AnyCar = Pick<Car, 'on' | 'state' | 'simulation' | 'view' | 'disposed'>;
 
 const SHARDS_PER_WINDOW = 60;
 const GRAVITY = 9.81;
@@ -50,6 +51,8 @@ const DOWN = new Vector3(0, -1, 0);
  * the cars, `watch` them, and call `update` once per frame.
  */
 export class LooseParts extends Group {
+  /** Lets `MeshWorld` leave them out of the ground. */
+  readonly isOpenCar = true;
   private readonly pieces: Piece[] = [];
   private readonly glass: InstancedMesh<BufferGeometry, MeshStandardMaterial>;
   private readonly shards: (Flying & { size: number; car: AnyCar | null; part: BodyPart })[];
@@ -94,7 +97,17 @@ export class LooseParts extends Group {
     }));
   }
 
-  /** Catches what this car loses from now on. Returns the function that stops it. */
+  /** Undoes whatever transform the parent has, because everything in here is placed in the world. */
+  private standStill(): void {
+    this.matrixAutoUpdate = false;
+    if (this.parent) {
+      this.parent.updateWorldMatrix(true, false);
+      this.matrix.copy(this.parent.matrixWorld).invert();
+    } else this.matrix.identity();
+    this.matrixWorldNeedsUpdate = true;
+  }
+
+  /** Catches what this car loses from now on, until it is disposed. Returns the function that stops it earlier. */
   watch(car: AnyCar): () => void {
     const stop = this.watching.get(car);
     if (stop) return stop;
@@ -121,8 +134,10 @@ export class LooseParts extends Group {
   }
 
   private takeOff(car: AnyCar, part: BodyPart): void {
+    if (this.most <= 0) return;
     const object = car.view.copyPiece(part);
     if (!object) return;
+    this.standStill();
     if (this.pieces.length >= this.most) this.drop(this.pieces.shift()!);
     this.add(object);
     this.pieces.push({
@@ -185,6 +200,13 @@ export class LooseParts extends Group {
 
   /** Moves everything that has not come to rest. */
   update(dt: number): void {
+    this.standStill();
+    for (const [car, unwatch] of Array.from(this.watching))
+      if (car.disposed) {
+        unwatch();
+        // What lies around stays, but no longer holds on to the car.
+        for (const piece of [...this.pieces, ...this.shards]) if (piece.car === car) piece.car = null;
+      }
     const step = Math.min(dt, 1 / 20);
     for (const piece of this.pieces) {
       if (piece.still) continue;
@@ -240,13 +262,13 @@ export class LooseParts extends Group {
     object.quaternion.copy(quaternion);
   }
 
-  private forget(which: (car: AnyCar, part: BodyPart) => boolean): void {
+  private forget(which: (car: AnyCar | null, part: BodyPart) => boolean): void {
     for (const piece of this.pieces.filter((p) => which(p.car, p.part))) {
       this.pieces.splice(this.pieces.indexOf(piece), 1);
       this.drop(piece);
     }
     for (const shard of this.shards)
-      if (shard.car && which(shard.car, shard.part)) {
+      if (shard.size > 0 && which(shard.car, shard.part)) {
         Object.assign(shard, { car: null, size: 0, still: true });
         this.moving = Infinity;
       }

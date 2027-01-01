@@ -1,5 +1,5 @@
-import type { Material, Texture } from 'three';
-import { Box3, Color, Group, Mesh, type Object3D, Vector3 } from 'three';
+import type { BufferGeometry, Material, Texture } from 'three';
+import { Box3, Color, Group, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
 import { breakagePoint, type PartView } from '../parts/part.js';
@@ -40,6 +40,18 @@ export interface CarModel {
   readonly deformable?: (mesh: Mesh) => boolean;
 }
 
+/** What meshes of your own models looked like before any car changed them. */
+const originals = new WeakMap<Mesh, Mesh['material']>();
+
+/** Makes the faces of a mirrored copy look outwards again. */
+function turnInsideOut(geometry: BufferGeometry): void {
+  const index = geometry.getIndex(),
+    count = index?.count ?? geometry.getAttribute('position').count;
+  const order = Array.from({ length: count }, (_, i) => index?.getX(i) ?? i);
+  for (let i = 0; i + 2 < count; i += 3) [order[i + 1], order[i + 2]] = [order[i + 2]!, order[i + 1]!];
+  geometry.setIndex(order);
+}
+
 /** Draws a {@link CarSimulation}. */
 export class CarView extends Group {
   /** Bodywork. Bends with damage. */
@@ -55,6 +67,8 @@ export class CarView extends Group {
   private shownBody: CarState['body'] | null = null;
   private beams: Beams | null = null;
   private readonly ownedMaterials: Material[] = [];
+  /** The cracks. Textures of your own model are yours. */
+  private readonly ownTexture: Texture | null = null;
   /** Undoes what was done to your own model. */
   private readonly giveBack: (() => void)[] = [];
   private skin: SoftSkin | null = null;
@@ -81,6 +95,7 @@ export class CarView extends Group {
       this.bodywork = group;
       this.pieces = pieces;
       this.glassLooks = { intact: materials.glass, cracked: materials.cracked };
+      this.ownTexture = materials.cracked.map;
     }
     // A carrier keeps whatever transform the model's own root has.
     const carrier = new Group();
@@ -95,7 +110,7 @@ export class CarView extends Group {
       if (custom) {
         const hub = new Group(),
           spinner = new Group();
-        spinner.add(custom);
+        this.mount(custom, spinner);
         hub.add(spinner);
         built = { hub, spinner, tire: null, spokes: null, glowing: this.adoptDisc(model.brakeDiscs?.[i]) };
       } else {
@@ -120,6 +135,36 @@ export class CarView extends Group {
         );
     }
     this.update();
+  }
+
+  /**
+   * Puts a wheel of your own on the hub: where it is in the model does not matter, but how it is turned and scaled
+   * there does. That includes the objects above it.
+   */
+  private mount(wheel: Object3D, spinner: Group): void {
+    const { parent, position } = wheel,
+      place = position.clone(),
+      above = new Group();
+    if (parent) {
+      // Up to the root of the model, whose own transform the bodywork keeps as well.
+      const chain = new Matrix4();
+      for (let node: Object3D | null = parent; node; node = node.parent) {
+        node.updateMatrix();
+        chain.premultiply(node.matrix);
+        if (node === this.bodywork) break;
+      }
+      chain.decompose(new Vector3(), above.quaternion, above.scale);
+    }
+    above.add(wheel);
+    wheel.position.set(0, 0, 0);
+    spinner.add(above);
+    this.giveBack.push(() => {
+      // Unless another car has taken it.
+      if (wheel.parent !== above) return;
+      wheel.position.copy(place);
+      if (parent) parent.add(wheel);
+      else above.remove(wheel);
+    });
   }
 
   /** Gives a custom disc its own materials, because each one glows by itself and wheels often share them. */
@@ -177,10 +222,12 @@ export class CarView extends Group {
     group.position.copy(centre);
     for (const mesh of meshes) {
       const { material } = mesh,
-        copy = new Mesh(
-          mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).translate(-centre.x, -centre.y, -centre.z),
-          Array.isArray(material) ? material.map((each) => each.clone()) : material.clone(),
-        );
+        geometry = mesh.geometry.clone().applyMatrix4(mesh.matrixWorld).translate(-centre.x, -centre.y, -centre.z);
+      if (mesh.matrixWorld.determinant() < 0) turnInsideOut(geometry);
+      const copy = new Mesh(
+        geometry,
+        Array.isArray(material) ? material.map((each) => each.clone()) : material.clone(),
+      );
       copy.castShadow = copy.receiveShadow = true;
       group.add(copy);
     }
@@ -199,12 +246,16 @@ export class CarView extends Group {
 
   /** Swaps a mesh's materials for copies until this view is disposed, and returns those that can glow. */
   private ownCopies(mesh: Mesh): GlowMaterial[] {
-    const original = mesh.material;
+    // Another car that is still there may have put copies of its own on.
+    const original = originals.get(mesh) ?? mesh.material;
+    originals.set(mesh, original);
     const copies = (Array.isArray(original) ? original : [original]).map((material) => material.clone());
-    mesh.material = Array.isArray(original) ? copies : copies[0]!;
+    const worn = (mesh.material = Array.isArray(original) ? copies : copies[0]!);
     this.ownedMaterials.push(...copies);
     this.giveBack.push(() => {
+      if (mesh.material !== worn) return;
       mesh.material = original;
+      originals.delete(mesh);
     });
     return copies.filter(canGlow);
   }
@@ -286,10 +337,8 @@ export class CarView extends Group {
     this.skin?.dispose();
     for (const undo of this.giveBack) undo();
     for (const { tire } of this.wheelModels) tire?.dispose();
-    for (const material of this.ownedMaterials) {
-      if ('map' in material) (material.map as Texture | null)?.dispose();
-      material.dispose();
-    }
+    for (const material of this.ownedMaterials) material.dispose();
+    this.ownTexture?.dispose();
     const free = (root: Object3D): void =>
       root.traverse((object) => {
         if (isMesh(object)) object.geometry.dispose();

@@ -22,6 +22,10 @@
 - Clutch and differentials heat up when they slip. With `mechanicalDamage.clutch` and `mechanicalDamage.differentials`, both off by default, they also wear out, burn and break. `car.wearClutch()` and `car.breakDifferential()` do it by command.
 - ABS works on ice and other slippery ground, so the car still steers while braking. Stops on asphalt get a little shorter, those on snow a little longer.
 - Parts: add scripts and moving parts with `definePart`. `activeAero()` and `popUpLights()` are included, and break in crashes or by command.
+- `car.disableAudio()` turns sound off again.
+- Wheels of your own model keep the size and turn they have in the model, and textures of your own are never disposed.
+- `MeshWorld` leaves cars out, so it can read your whole scene.
+- Collision listeners are called after the damage is done, so a repair in one of them lasts.
 - `car.repair()` now also fits new tires, mends engine and gearbox, and fills up all fluids.
 - The spokes of the built-in wheels blur when they turn fast. They used to seem to stand still or roll slowly, which hid wheelspin.
 

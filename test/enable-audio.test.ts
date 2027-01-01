@@ -116,3 +116,35 @@ it('works, and can be cancelled, in browsers without the newer AbortSignal metho
     Object.defineProperty(prototype, 'throwIfAborted', throwing);
   }
 });
+
+it('can be turned off and on again', async () => {
+  const car = new Car(),
+    first = await car.enableAudio(listener());
+  car.disableAudio();
+  expect(car.audio).toBeNull();
+  expect(first.disposed).toBe(true);
+  const second = await car.enableAudio(listener());
+  expect(second).not.toBe(first);
+  // Somebody may dispose the sound itself.
+  second.dispose();
+  car.update(1 / 60);
+  expect(await car.enableAudio(listener())).not.toBe(second);
+  car.dispose();
+  await expect(car.enableAudio(listener())).rejects.toThrow('disposed');
+});
+
+it('can be asked for again right after it was cancelled', async () => {
+  const car = new Car(),
+    cancel = new AbortController(),
+    first = car.enableAudio(listener(), { signal: cancel.signal });
+  cancel.abort();
+  const second = car.enableAudio(listener());
+  await expect(first).rejects.toThrow();
+  expect(await second).toBe(car.audio!);
+  const third = new Car(),
+    loading = third.enableAudio(listener());
+  third.disableAudio();
+  await expect(loading).rejects.toThrow();
+  expect(third.audio).toBeNull();
+  for (const each of [car, third]) each.dispose();
+});

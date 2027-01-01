@@ -22,6 +22,7 @@ export {
   type CarSave,
   type CarInput,
   type CarTemperatures,
+  type PerWheel,
   type Headlamp,
   type Pose,
 } from './physics/CarSimulation.js';

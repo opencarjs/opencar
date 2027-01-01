@@ -39,7 +39,7 @@ import { Car, MeshWorld } from 'opencarjs';
 const car = new Car({}, { world: new MeshWorld(levelGroup) });
 ```
 
-`MeshWorld` reads any static meshes. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` if you move something.
+`MeshWorld` reads any static meshes, and leaves cars in the same scene out. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` if you move something.
 
 ## Configure it
 
@@ -116,17 +116,26 @@ Invalid car config:
 Engine sound comes from [firing-order](https://github.com/Meenic/firing-order), which simulates cylinders, valves and pressure waves in the pipes. opencar runs it as WebAssembly inside an AudioWorklet. Pick one of 44 engines (`engineModels` lists them) and change its parts:
 
 ```ts
-audio: {
-  engine: {
-    model: 'muscle-v8',
-    microphone: 'outside', // 'engineBay' or 'cabin'
-    overrides: { crackle: 0.9, rasp: 1.6, exhaust: [{ length: 1.2, diameter: 0.07 }, { length: 0.5, diameter: 0.15 }] },
+const car = new Car({
+  audio: {
+    engine: {
+      model: 'muscle-v8',
+      microphone: 'outside', // 'engineBay' or 'cabin'
+      overrides: {
+        crackle: 0.9,
+        rasp: 1.6,
+        exhaust: [
+          { length: 1.2, diameter: 0.07 },
+          { length: 0.5, diameter: 0.15 },
+        ],
+      },
+    },
+    transmission: { straightCut: 1, whineVolume: 1 },
   },
-  transmission: { straightCut: 1, whineVolume: 1 },
-}
+});
 ```
 
-- A six-cylinder uses roughly 15% of one desktop core and a V12 more. For traffic, turn sound on for the nearest cars only.
+- A six-cylinder uses roughly 15% of one desktop core and a V12 more. For traffic, turn sound on for the nearest cars only. `car.disableAudio()` turns it off again.
 - Changing the model or its parts rebuilds the engine, which blocks the main thread for 50 to 250 ms. Volumes and everything else change instantly.
 - The engine is loaded only when you call `enableAudio`.
 - If your Content-Security-Policy forbids `blob:` scripts, host `opencarjs/worklet.js` and pass `{ workletUrl }`. WebAssembly also needs `'wasm-unsafe-eval'`.
@@ -385,12 +394,14 @@ Leave out `machine` for a plain script. Read `context.state` when you need it in
 const car = new Car(config, {
   model: {
     body: gltf.scene, // +Z forward, origin on the ground midway between the axles
-    wheels: [fl, fr, rl, rr], // optional; each centred on its own origin, spinning around X
+    wheels: [fl, fr, rl, rr], // optional; each centred on its own origin, spinning around X. They may be part of body
     brakeDiscs: [dfl, dfr, drl, drr], // optional; these glow
     lamps: { tail: [tailL, tailR], brake: [tailL, tailR], left: blinkerL, right: blinkerR }, // optional
   },
 });
 ```
+
+The car moves the wheels to its own hubs, so where they are in the model does not matter. One model serves one car at a time: clone it for more, and look up its lamps, wheels and parts in the clone. `car.dispose()` hands everything back as it was.
 
 The body bends in crashes without any preparation. Set `chassis` and `tires` sizes to match your model. Return `false` from `deformable(mesh)` for parts that should stay rigid.
 

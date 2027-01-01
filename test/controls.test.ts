@@ -326,7 +326,7 @@ describe('camera', () => {
       rig.shake = on;
       car.reset({ speed: 20 });
       car.simulation.drivetrain.selectGear(0);
-      if (depth > 0) car.simulation.wheels[0]!.tire.flatSpots.grind(0, depth);
+      if (depth > 0) car.simulation.wheels[0].tire.flatSpots.grind(0, depth);
       const tilt: number[] = [];
       for (let i = 0; i < 90; i++) {
         car.update(FRAME);
