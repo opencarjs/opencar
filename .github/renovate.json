@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "schedule:weekly"],
+  "packageRules": [
+    {
+      "description": "The types follow three's releases, so update them together",
+      "groupName": "three",
+      "matchPackageNames": ["three", "@types/three"]
+    },
+    {
+      "description": "Keep Bun and its types on the same version",
+      "groupName": "bun",
+      "matchPackageNames": ["bun", "@types/bun"]
+    }
+  ]
+}
