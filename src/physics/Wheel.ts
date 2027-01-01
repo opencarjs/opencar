@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+
 import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
 import { defaultCarConfig } from '../config/index.js';
 import { RayHit } from '../world/VehicleWorld.js';
@@ -73,13 +74,15 @@ export class Wheel {
   }
 
   configure(config: CarConfig): void {
-    const { chassis, simulation } = config, front = this.axle === 'front';
+    const { chassis, simulation } = config,
+      front = this.axle === 'front';
     this.tireConfig = config.tires[this.axle];
     this.suspension = config.suspension[this.axle];
     this.brake = config.brakes[this.axle];
     this.tire.configure(this.tireConfig);
     const unsprung = 2 * (config.tires.front.mass + config.tires.rear.mass);
-    this.staticLoad = (chassis.mass - unsprung) * simulation.gravity * (front ? chassis.frontWeight : 1 - chassis.frontWeight) * 0.5;
+    this.staticLoad =
+      (chassis.mass - unsprung) * simulation.gravity * (front ? chassis.frontWeight : 1 - chassis.frontWeight) * 0.5;
     const squash = (this.staticLoad + this.tireConfig.mass * simulation.gravity) / this.tireConfig.verticalStiffness;
     this.restPosition.set(
       (this.side * (front ? chassis.trackFront : chassis.trackRear)) / 2,
@@ -100,12 +103,19 @@ export class Wheel {
 
   /** Spring, damper, bump stops and anti-roll bar. */
   strut(opposite: Wheel, shaftSpeed: number): number {
-    const s = this.suspension, travel = this.compression + s.rideHeight;
+    const s = this.suspension,
+      travel = this.compression + s.rideHeight;
     const low = shaftSpeed > 0 ? s.bumpDamping : s.reboundDamping;
-    const speed = Math.abs(shaftSpeed), knee = s.damperKnee;
+    const speed = Math.abs(shaftSpeed),
+      knee = s.damperKnee;
     const damping = Math.sign(shaftSpeed) * low * (speed < knee ? speed : knee + (speed - knee) * s.highSpeedDamping);
     const over = travel > s.bumpTravel ? travel - s.bumpTravel : travel < -s.droopTravel ? travel + s.droopTravel : 0;
-    return Math.max(0, this.staticLoad + s.springRate * travel) + damping + over * s.bumpStopRate + s.antiRollBar * (this.compression - opposite.compression);
+    return (
+      Math.max(0, this.staticLoad + s.springRate * travel) +
+      damping +
+      over * s.bumpStopRate +
+      s.antiRollBar * (this.compression - opposite.compression)
+    );
   }
 
   /** Brake and rolling resistance. Friction can stop the wheel but never reverse it. */
@@ -119,8 +129,10 @@ export class Wheel {
   }
 
   updateBrakeHeat(config: CarConfig, speed: number, dt: number): void {
-    const b = this.brake, ambient = config.simulation.ambientTemperature;
-    const kelvin = this.brakeTemperature + 273.15, room = ambient + 273.15;
+    const b = this.brake,
+      ambient = config.simulation.ambientTemperature;
+    const kelvin = this.brakeTemperature + 273.15,
+      room = ambient + 273.15;
     const radiated = STEFAN_BOLTZMANN * b.radiatingArea * (kelvin ** 4 - room ** 4);
     const convected = (b.coolingAtRest + b.coolingPerSpeed * speed) * (this.brakeTemperature - ambient);
     const change = (this.brakeEnergy - (radiated + convected) * dt) / (b.discMass * b.specificHeat);

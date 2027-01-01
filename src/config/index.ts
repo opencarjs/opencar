@@ -1,5 +1,5 @@
-import { carSchema, type CarConfig, type CarConfigInput } from './carSchema.js';
-import { defaultOf, resolveField, toJsonSchema, type ConfigIssue } from './schema.js';
+import { type CarConfig, type CarConfigInput, carSchema } from './carSchema.js';
+import { type ConfigIssue, defaultOf, resolveField, toJsonSchema } from './schema.js';
 
 export type * from './carSchema.js';
 export type { ConfigIssue, Curve, HexColor, Vec3 } from './schema.js';
@@ -15,17 +15,37 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
   const check = (ok: boolean, path: string, message: string): void => void (ok || issues.push({ path, message }));
   const { engine: e, transmission: t, tires, chassis, brakes } = c;
   check(e.idleRpm < e.limiterRpm, 'engine.idleRpm', 'must be below engine.limiterRpm');
-  check(e.limiterHysteresis < e.limiterRpm - e.idleRpm, 'engine.limiterHysteresis', 'must be smaller than the idle-to-limiter range');
+  check(
+    e.limiterHysteresis < e.limiterRpm - e.idleRpm,
+    'engine.limiterHysteresis',
+    'must be smaller than the idle-to-limiter range',
+  );
   check(e.stallRpm < e.idleRpm, 'engine.stallRpm', 'must be below engine.idleRpm');
   check(t.launchRpm > e.idleRpm, 'transmission.launchRpm', 'must be above engine.idleRpm');
-  check(t.downshiftRpmLight < t.upshiftRpmLight, 'transmission.downshiftRpmLight', 'must be below transmission.upshiftRpmLight');
-  check(t.downshiftRpmFull < t.upshiftRpmFull, 'transmission.downshiftRpmFull', 'must be below transmission.upshiftRpmFull');
+  check(
+    t.downshiftRpmLight < t.upshiftRpmLight,
+    'transmission.downshiftRpmLight',
+    'must be below transmission.upshiftRpmLight',
+  );
+  check(
+    t.downshiftRpmFull < t.upshiftRpmFull,
+    'transmission.downshiftRpmFull',
+    'must be below transmission.upshiftRpmFull',
+  );
   for (const axle of ['front', 'rear'] as const) {
-    check(tires[axle].rimRadius < tires[axle].radius, `tires.${axle}.rimRadius`, 'must be smaller than the tire radius');
+    check(
+      tires[axle].rimRadius < tires[axle].radius,
+      `tires.${axle}.rimRadius`,
+      'must be smaller than the tire radius',
+    );
     check(4 * tires[axle].mass < chassis.mass, `tires.${axle}.mass`, 'unsprung mass must be well below chassis.mass');
   }
   check(chassis.groundClearance < chassis.height, 'chassis.groundClearance', 'must be below chassis.height');
-  check(brakes.glow.startTemperature < brakes.glow.fullTemperature, 'brakes.glow.startTemperature', 'must be below brakes.glow.fullTemperature');
+  check(
+    brakes.glow.startTemperature < brakes.glow.fullTemperature,
+    'brakes.glow.startTemperature',
+    'must be below brakes.glow.fullTemperature',
+  );
 }
 
 function resolveUnknown(layers: readonly unknown[], base?: CarConfig): CarConfig {
@@ -48,7 +68,8 @@ export const defaultCarConfig = defaultOf(carSchema) as CarConfig;
 export const resolveCarConfig = (...layers: readonly CarConfigInput[]): CarConfig => resolveUnknown(layers);
 
 /** Layers a change over an existing complete config. */
-export const extendCarConfig = (base: CarConfig, ...layers: readonly CarConfigInput[]): CarConfig => resolveUnknown(layers, base);
+export const extendCarConfig = (base: CarConfig, ...layers: readonly CarConfigInput[]): CarConfig =>
+  resolveUnknown(layers, base);
 
 /** Like {@link resolveCarConfig}, for untyped data such as a fetched or imported `.json` file. */
 export const parseCarConfig = (json: unknown): CarConfig => resolveUnknown([json]);

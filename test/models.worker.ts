@@ -17,7 +17,9 @@ self.onmessage = ({ data: models }: MessageEvent<readonly EngineModelId[]>) => {
     const engine = new FiringOrder(module);
     engine.build(resolveCarConfig({ audio: { engine: { model } } }));
     engine.hold(5000, 1, false, true, 0);
-    let finite = true, energy = 0, count = 0;
+    let finite = true,
+      energy = 0,
+      count = 0;
     for (let i = 0; i < 24; i++) {
       for (const v of engine.render(512)) {
         finite &&= Number.isFinite(v);

@@ -1,12 +1,36 @@
 import { engineModelIds } from '../audio/engineModels.js';
-import { array, bool, color, curve, list, num, object, oneOf, optional, record, text, unit, vec3, type DeepInput, type Infer } from './schema.js';
+import {
+  array,
+  bool,
+  color,
+  curve,
+  type DeepInput,
+  type Infer,
+  list,
+  num,
+  object,
+  oneOf,
+  optional,
+  record,
+  text,
+  unit,
+  vec3,
+} from './schema.js';
 
 const volume = (value: number) => num(value, { min: 0, max: 4 });
 const positive = (value: number, u = '') => num(value, { min: 1e-6, unit: u });
 const nonNegative = (value: number, u = '') => num(value, { min: 0, unit: u });
 const degrees = (value: number, limit = 90) => num(value, { min: -limit, max: limit, unit: 'deg' });
 
-const suspension = (d: { spring: number; bump: number; rebound: number; arb: number; camber: number; toe: number; rollCenter: number }) =>
+const suspension = (d: {
+  spring: number;
+  bump: number;
+  rebound: number;
+  arb: number;
+  camber: number;
+  toe: number;
+  rollCenter: number;
+}) =>
   object({
     /** Wheel rate. Ride height is held constant when you change it. */
     springRate: positive(d.spring, 'N/m'),
@@ -86,13 +110,24 @@ const tire = (d: { width: number; radius: number; grip: number }) =>
       coolingAtRest: nonNegative(12, 'W/K'),
       coolingPerSpeed: nonNegative(2.2, 'W/K per m/s'),
       /** Grip multiplier against tread temperature. */
-      grip: curve('degC', 'multiplier', [[0, 0.82], [60, 0.97], [85, 1], [110, 1], [150, 0.88], [220, 0.65]]),
+      grip: curve('degC', 'multiplier', [
+        [0, 0.82],
+        [60, 0.97],
+        [85, 1],
+        [110, 1],
+        [150, 0.88],
+        [220, 0.65],
+      ]),
     }),
     wear: object({
       /** Tread fraction lost per megajoule of sliding. 0 disables wear. */
       rate: nonNegative(0, '1/MJ'),
       /** Grip multiplier against wear, from 0 (new) to 1 (gone). */
-      grip: curve('wear', 'multiplier', [[0, 1], [0.7, 0.95], [1, 0.6]]),
+      grip: curve('wear', 'multiplier', [
+        [0, 1],
+        [0.7, 0.95],
+        [1, 0.6],
+      ]),
     }),
   });
 
@@ -154,7 +189,16 @@ export const carSchema = object({
 
   engine: object({
     /** Full-throttle crank torque without boost. */
-    torqueCurve: curve('rpm', 'N*m', [[0, 90], [1000, 150], [2000, 195], [3500, 228], [5000, 236], [6500, 228], [7200, 208], [7900, 165]]),
+    torqueCurve: curve('rpm', 'N*m', [
+      [0, 90],
+      [1000, 150],
+      [2000, 195],
+      [3500, 228],
+      [5000, 236],
+      [6500, 228],
+      [7200, 208],
+      [7900, 165],
+    ]),
     idleRpm: num(850, { min: 100, max: 5000, unit: 'rpm' }),
     /** The limiter cuts ignition here. */
     limiterRpm: num(7600, { min: 500, max: 30_000, unit: 'rpm' }),
@@ -223,12 +267,34 @@ export const carSchema = object({
     /** 1 is perfect Ackermann geometry, 0 is parallel steer. */
     ackermann: unit(0.6),
     /** Fraction of full lock available against speed. */
-    speedLimit: curve('m/s', 'fraction', [[0, 1], [10, 0.75], [25, 0.34], [50, 0.17], [80, 0.11]]),
+    speedLimit: curve('m/s', 'fraction', [
+      [0, 1],
+      [10, 0.75],
+      [25, 0.34],
+      [50, 0.17],
+      [80, 0.11],
+    ]),
   }),
 
   suspension: object({
-    front: suspension({ spring: 36_000, bump: 2300, rebound: 3900, arb: 17_000, camber: -1.4, toe: 0.05, rollCenter: 0.06 }),
-    rear: suspension({ spring: 38_000, bump: 2300, rebound: 3900, arb: 9000, camber: -1.6, toe: 0.15, rollCenter: 0.1 }),
+    front: suspension({
+      spring: 36_000,
+      bump: 2300,
+      rebound: 3900,
+      arb: 17_000,
+      camber: -1.4,
+      toe: 0.05,
+      rollCenter: 0.06,
+    }),
+    rear: suspension({
+      spring: 38_000,
+      bump: 2300,
+      rebound: 3900,
+      arb: 9000,
+      camber: -1.6,
+      toe: 0.15,
+      rollCenter: 0.1,
+    }),
   }),
 
   tires: object({
@@ -244,7 +310,14 @@ export const carSchema = object({
     fade: object({
       enabled: bool(true),
       /** Brake torque multiplier against disc temperature. */
-      curve: curve('degC', 'multiplier', [[0, 0.88], [120, 1], [420, 1], [560, 0.82], [700, 0.55], [900, 0.32]]),
+      curve: curve('degC', 'multiplier', [
+        [0, 0.88],
+        [120, 1],
+        [420, 1],
+        [560, 0.82],
+        [700, 0.55],
+        [900, 0.32],
+      ]),
     }),
     glow: object({
       enabled: bool(true),

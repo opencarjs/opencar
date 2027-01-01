@@ -1,6 +1,8 @@
-import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'bun:test';
-import { presets, type PresetName } from '../src/config/presets.js';
+
+import { Quaternion, Vector3 } from 'three';
+
+import { type PresetName, presets } from '../src/config/presets.js';
 import { FlatWorld, type RayHit, type VehicleWorld } from '../src/world/VehicleWorld.js';
 import { kmh, run, simulate } from './helpers.js';
 
@@ -13,7 +15,12 @@ describe.each(names)('%s', (name) => {
     expect(car.body.velocity.length()).toBeLessThan(1e-3);
     const load = car.wheels.reduce((sum, w) => sum + w.load, 0);
     expect(load / (car.config.chassis.mass * 9.81)).toBeCloseTo(1, 1);
-    expect(Math.hypot(car.body.position.x, car.body.position.z - car.config.chassis.wheelbase * (car.config.chassis.frontWeight - 0.5))).toBeLessThan(0.01);
+    expect(
+      Math.hypot(
+        car.body.position.x,
+        car.body.position.z - car.config.chassis.wheelbase * (car.config.chassis.frontWeight - 0.5),
+      ),
+    ).toBeLessThan(0.01);
   });
 
   it('accelerates and brakes like a road car, in a straight line', () => {
@@ -82,7 +89,8 @@ describe('handling', () => {
   });
 
   it('shifts up through the gears and announces each one', () => {
-    const car = simulate(), gears: number[] = [];
+    const car = simulate(),
+      gears: number[] = [];
     car.on('shift', ({ to }) => void gears.push(to));
     car.input.throttle = 1;
     run(car, 14);
@@ -118,15 +126,23 @@ describe('handling', () => {
   it('retunes while driving without a jolt', () => {
     const car = simulate({}, { speed: 25 });
     run(car, 1);
-    const before = car.body.velocity.length(), y = car.body.position.y;
-    car.configure({ ...car.config, suspension: { ...car.config.suspension, front: { ...car.config.suspension.front, springRate: 70_000 } } });
+    const before = car.body.velocity.length(),
+      y = car.body.position.y;
+    car.configure({
+      ...car.config,
+      suspension: { ...car.config.suspension, front: { ...car.config.suspension.front, springRate: 70_000 } },
+    });
     run(car, 0.5);
     expect(Math.abs(car.body.velocity.length() - before)).toBeLessThan(1);
     expect(Math.abs(car.body.position.y - y)).toBeLessThan(0.02);
   });
 
   it('stays finite under absurd input', () => {
-    const car = simulate(presets.rally, { position: new Vector3(0, 6, 0), quaternion: new Quaternion(0.5, 0.5, 0.5, 0.5), speed: 90 });
+    const car = simulate(presets.rally, {
+      position: new Vector3(0, 6, 0),
+      quaternion: new Quaternion(0.5, 0.5, 0.5, 0.5),
+      speed: 90,
+    });
     Object.assign(car.input, { throttle: 9, steer: -40, brake: 3, handbrake: 2 });
     run(car, 6);
     expect(Number.isFinite(car.body.position.length() + car.body.angularVelocity.length())).toBe(true);

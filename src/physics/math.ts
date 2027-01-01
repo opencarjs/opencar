@@ -11,9 +11,11 @@ export const smoothstep = (lo: number, hi: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 /** Fraction of the remaining distance covered in `dt` by a first-order lag. */
-export const ease = (dt: number, timeConstant: number): number => (timeConstant <= 0 ? 1 : 1 - Math.exp(-dt / timeConstant));
+export const ease = (dt: number, timeConstant: number): number =>
+  timeConstant <= 0 ? 1 : 1 - Math.exp(-dt / timeConstant);
 /** Moves `value` towards zero by at most `amount`, never past it. */
-export const towardsZero = (value: number, amount: number): number => (Math.abs(value) <= amount ? 0 : value - Math.sign(value) * amount);
+export const towardsZero = (value: number, amount: number): number =>
+  Math.abs(value) <= amount ? 0 : value - Math.sign(value) * amount;
 
 export function sampleCurve(curve: Curve, x: number): number {
   let previous = curve[0]!;
@@ -34,9 +36,13 @@ const hash = (x: number, y: number, z: number): number => {
 
 /** Smooth value noise in -1..1. */
 export function noise3(x: number, y: number, z: number): number {
-  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const xi = Math.floor(x),
+    yi = Math.floor(y),
+    zi = Math.floor(z);
   const fade = (t: number): number => t * t * (3 - 2 * t);
-  const u = fade(x - xi), v = fade(y - yi), w = fade(z - zi);
+  const u = fade(x - xi),
+    v = fade(y - yi),
+    w = fade(z - zi);
   const row = (j: number, k: number): number => lerp(hash(xi, yi + j, zi + k), hash(xi + 1, yi + j, zi + k), u);
   return lerp(lerp(row(0, 0), row(1, 0), v), lerp(row(0, 1), row(1, 1), v), w);
 }

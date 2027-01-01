@@ -22,7 +22,10 @@ registerProcessor(
       };
     }
 
-    process(_inputs: readonly Float32Array[][], [engine, transmission, road]: readonly [Float32Array[], Float32Array[], Float32Array[]]): boolean {
+    process(
+      _inputs: readonly Float32Array[][],
+      [engine, transmission, road]: readonly [Float32Array[], Float32Array[], Float32Array[]],
+    ): boolean {
       this.synth.process(engine[0]!, engine[1]!, transmission[0]!, road[0]!);
       return this.running;
     }

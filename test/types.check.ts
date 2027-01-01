@@ -1,5 +1,5 @@
 // Compile-time checks: this file is type-checked, never run.
-import { defineCarConfig, type CarConfig, type CarConfigInput } from '../src/config/index.js';
+import { type CarConfig, type CarConfigInput, defineCarConfig } from '../src/config/index.js';
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const assert = <T extends true>(): T | void => undefined;
@@ -17,7 +17,9 @@ export const a: CarConfigInput = { engine: { idleRpm: '900' } };
 // @ts-expect-error unknown engine model
 export const b: CarConfigInput = { audio: { engine: { model: 'warp-drive' } } };
 
-export const c: CarConfigInput = { audio: { engine: { overrides: { exhaust: [{ length: 1.2 }, { diameter: 0.15 }] } } } };
+export const c: CarConfigInput = {
+  audio: { engine: { overrides: { exhaust: [{ length: 1.2 }, { diameter: 0.15 }] } } },
+};
 // @ts-expect-error unknown key inside a list item
 export const d: CarConfigInput = { audio: { engine: { overrides: { exhaust: [{ lenght: 1.2 }] } } } };
 // @ts-expect-error curve points are pairs

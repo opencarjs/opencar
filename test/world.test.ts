@@ -1,24 +1,44 @@
-import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Raycaster, SphereGeometry, TorusKnotGeometry, Vector3 } from 'three';
 import { describe, expect, it } from 'bun:test';
+
+import {
+  BoxGeometry,
+  DoubleSide,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Quaternion,
+  Raycaster,
+  SphereGeometry,
+  TorusKnotGeometry,
+  Vector3,
+} from 'three';
+
 import { MeshWorld } from '../src/world/MeshWorld.js';
 import { RayHit } from '../src/world/VehicleWorld.js';
-import { DoubleSide } from 'three';
 
 describe('MeshWorld', () => {
   it('agrees with three.js raycasting', () => {
-    const root = new Group(), material = new MeshBasicMaterial({ side: DoubleSide });
+    const root = new Group(),
+      material = new MeshBasicMaterial({ side: DoubleSide });
     const knot = new Mesh(new TorusKnotGeometry(2, 0.6, 90, 14), material);
     knot.position.set(1, 2, 3);
     knot.rotation.set(0.4, 1, 0.2);
     knot.scale.set(1, 1.5, 0.8);
     root.add(knot, new Mesh(new SphereGeometry(1, 20, 12), material));
-    const world = new MeshWorld(root), caster = new Raycaster(), hit = new RayHit();
-    let seed = 7, hits = 0;
+    const world = new MeshWorld(root),
+      caster = new Raycaster(),
+      hit = new RayHit();
+    let seed = 7,
+      hits = 0;
     const random = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
     for (let i = 0; i < 400; i++) {
-      const origin = new Vector3(random() * 8, random() * 8, random() * 8), direction = new Vector3(random() * 3, random() * 3, random() * 3).sub(origin).normalize();
+      const origin = new Vector3(random() * 8, random() * 8, random() * 8),
+        direction = new Vector3(random() * 3, random() * 3, random() * 3).sub(origin).normalize();
       caster.set(origin, direction);
-      const expected = caster.intersectObject(root)[0], found = world.raycast(origin, direction, 100, hit.reset());
+      const expected = caster.intersectObject(root)[0],
+        found = world.raycast(origin, direction, 100, hit.reset());
       expect(found).toBe(expected !== undefined);
       if (!expected) continue;
       hits++;
@@ -29,7 +49,10 @@ describe('MeshWorld', () => {
   });
 
   it('reads surfaces, instances and empty scenes', () => {
-    const root = new Group(), ice = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), 2), hit = new RayHit(), down = new Vector3(0, -1, 0);
+    const root = new Group(),
+      ice = new InstancedMesh(new BoxGeometry(1, 1, 1), new MeshBasicMaterial(), 2),
+      hit = new RayHit(),
+      down = new Vector3(0, -1, 0);
     ice.userData['surface'] = 'ice';
     ice.setMatrixAt(0, new Matrix4().makeTranslation(0, 0, 0));
     ice.setMatrixAt(1, new Matrix4().makeTranslation(10, 0, 0));

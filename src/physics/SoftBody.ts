@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+
 import type { CarConfig } from '../config/index.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import type { CollisionEvent } from './events.js';
@@ -82,22 +83,42 @@ export class SoftBody {
     this.velocity = new Float64Array(count * 3);
     this.planes = new Float64Array(count * 4);
     this.touching = new Uint8Array(count);
-    const surface: number[] = [], beams: number[] = [];
-    const dx = this.size.x / (nx - 1), dy = this.size.y / (ny - 1), dz = this.size.z / (nz - 1);
+    const surface: number[] = [],
+      beams: number[] = [];
+    const dx = this.size.x / (nx - 1),
+      dy = this.size.y / (ny - 1),
+      dz = this.size.z / (nz - 1);
     for (let k = 0; k < nz; k++)
       for (let j = 0; j < ny; j++)
         for (let i = 0; i < nx; i++) {
           const n = this.index(i, j, k);
           this.rest.set([this.min.x + i * dx, this.min.y + j * dy, this.min.z + k * dz], n * 3);
-          const ex = i === 0 || i === nx - 1, ey = j === 0 || j === ny - 1, ez = k === 0 || k === nz - 1;
-          const wx = ex ? dx / 2 : dx, wy = ey ? dy / 2 : dy, wz = ez ? dz / 2 : dz;
+          const ex = i === 0 || i === nx - 1,
+            ey = j === 0 || j === ny - 1,
+            ez = k === 0 || k === nz - 1;
+          const wx = ex ? dx / 2 : dx,
+            wy = ey ? dy / 2 : dy,
+            wz = ez ? dz / 2 : dz;
           this.patch.set([wy * wz, wx * wz, wx * wy], n * 3);
           if (ex || ey || ez) surface.push(n);
           const along = Math.abs((2 * k) / (nz - 1) - 1);
           this.strength[n] = 1 + (s.cabinStrength - 1) * (1 - smoothstep(0.3, 0.6, along));
           // Edges, face diagonals and one body diagonal towards higher indices.
-          for (const [a, b, c2] of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [0, 1, 1], [0, -1, 1], [1, 0, 1], [-1, 0, 1], [1, 1, 1]] as const) {
-            const i2 = i + a, j2 = j + b, k2 = k + c2;
+          for (const [a, b, c2] of [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [1, 1, 0],
+            [1, -1, 0],
+            [0, 1, 1],
+            [0, -1, 1],
+            [1, 0, 1],
+            [-1, 0, 1],
+            [1, 1, 1],
+          ] as const) {
+            const i2 = i + a,
+              j2 = j + b,
+              k2 = k + c2;
             if (i2 >= 0 && i2 < nx && j2 >= 0 && j2 < ny && k2 < nz) beams.push(n, this.index(i2, j2, k2));
           }
         }
@@ -115,9 +136,17 @@ export class SoftBody {
 
   /** Accepts new tuning. Returns false if the lattice itself must be rebuilt. */
   configure(config: CarConfig): boolean {
-    const a = this.config, b = config;
-    const same = (['width', 'height', 'length', 'groundClearance'] as const).every((k) => a.chassis[k] === b.chassis[k]);
-    if (!same || a.softBody.resolution.some((v, i) => v !== b.softBody.resolution[i]) || a.softBody.cabinStrength !== b.softBody.cabinStrength) return false;
+    const a = this.config,
+      b = config;
+    const same = (['width', 'height', 'length', 'groundClearance'] as const).every(
+      (k) => a.chassis[k] === b.chassis[k],
+    );
+    if (
+      !same ||
+      a.softBody.resolution.some((v, i) => v !== b.softBody.resolution[i]) ||
+      a.softBody.cabinStrength !== b.softBody.cabinStrength
+    )
+      return false;
     this.config = config;
     return true;
   }
@@ -136,7 +165,8 @@ export class SoftBody {
   private measureBeams(): void {
     const { beams, beamLength, rest } = this;
     for (let b = 0; b < beamLength.length; b++) {
-      const p = beams[b * 2]! * 3, q = beams[b * 2 + 1]! * 3;
+      const p = beams[b * 2]! * 3,
+        q = beams[b * 2 + 1]! * 3;
       beamLength[b] = Math.hypot(rest[p]! - rest[q]!, rest[p + 1]! - rest[q + 1]!, rest[p + 2]! - rest[q + 2]!);
     }
   }
@@ -144,11 +174,17 @@ export class SoftBody {
   /** Permanent displacement of a point given in the undamaged car's frame. */
   displacementAt(point: Vector3, out: Vector3): Vector3 {
     const { nx, ny, nz, min, size, anchors, rest } = this;
-    const fx = clamp01((point.x - min.x) / size.x) * (nx - 1), fy = clamp01((point.y - min.y) / size.y) * (ny - 1), fz = clamp01((point.z - min.z) / size.z) * (nz - 1);
-    const i = Math.min(nx - 2, Math.floor(fx)), j = Math.min(ny - 2, Math.floor(fy)), k = Math.min(nz - 2, Math.floor(fz));
+    const fx = clamp01((point.x - min.x) / size.x) * (nx - 1),
+      fy = clamp01((point.y - min.y) / size.y) * (ny - 1),
+      fz = clamp01((point.z - min.z) / size.z) * (nz - 1);
+    const i = Math.min(nx - 2, Math.floor(fx)),
+      j = Math.min(ny - 2, Math.floor(fy)),
+      k = Math.min(nz - 2, Math.floor(fz));
     out.set(0, 0, 0);
     for (let c = 0; c < 8; c++) {
-      const a = c & 1, b = (c >> 1) & 1, d = c >> 2;
+      const a = c & 1,
+        b = (c >> 1) & 1,
+        d = c >> 2;
       const w = (a ? fx - i : 1 - fx + i) * (b ? fy - j : 1 - fy + j) * (d ? fz - k : 1 - fz + k);
       const n = this.index(i + a, j + b, k + d) * 3;
       out.x += w * (anchors[n]! - rest[n]!);
@@ -159,8 +195,17 @@ export class SoftBody {
   }
 
   private readonly t = {
-    center: new Vector3(), half: new Vector3(), inverse: new Quaternion(), core: new Vector3(), anchor: new Vector3(), direction: new Vector3(),
-    local: new Vector3(), velocity: new Vector3(), force: new Vector3(), origin: new Vector3(), hit: new RayHit(),
+    center: new Vector3(),
+    half: new Vector3(),
+    inverse: new Quaternion(),
+    core: new Vector3(),
+    anchor: new Vector3(),
+    direction: new Vector3(),
+    local: new Vector3(),
+    velocity: new Vector3(),
+    force: new Vector3(),
+    origin: new Vector3(),
+    hit: new RayHit(),
   };
 
   /**
@@ -168,7 +213,8 @@ export class SoftBody {
    * Returns the hardest contact, or null. Call {@link resolveHardContacts} after integrating velocity.
    */
   step(body: RigidBody, centerOfMass: Vector3, world: VehicleWorld, dt: number): CollisionEvent | null {
-    const t = this.t, s = this.config.softBody;
+    const t = this.t,
+      s = this.config.softBody;
     this.hard.length = 0;
     const origin = t.origin.copy(centerOfMass).negate().applyQuaternion(body.quaternion).add(body.position);
     t.half.copy(this.size).multiplyScalar(0.5);
@@ -179,28 +225,51 @@ export class SoftBody {
     let event: CollisionEvent | null = null;
     if (near) event = this.collide(body, origin, world, dt);
     else if (this.awake) this.touching.fill(0);
-    if (this.contacts > 0) { this.awake = true; this.calm = 0; }
+    if (this.contacts > 0) {
+      this.awake = true;
+      this.calm = 0;
+    }
     if (this.awake) this.relax(dt, s);
     return event;
   }
 
   private collide(body: RigidBody, origin: Vector3, world: VehicleWorld, dt: number): CollisionEvent | null {
-    const t = this.t, s = this.config.softBody, { anchors, rest, patch, planes, found } = this;
+    const t = this.t,
+      s = this.config.softBody,
+      { anchors, rest, patch, planes, found } = this;
     t.inverse.copy(body.quaternion).invert();
-    const cx = this.min.x + this.size.x / 2, cy = this.min.y + this.size.y / 2, cz = this.min.z + this.size.z / 2;
+    const cx = this.min.x + this.size.x / 2,
+      cy = this.min.y + this.size.y / 2,
+      cz = this.min.z + this.size.z / 2;
 
     // First find every contact, because the load is shared between them.
     for (const n of this.surfaceNodes) {
       const p = n * 3;
       this.touching[n] = 0;
-      t.core.set(cx + (rest[p]! - cx) * CORE, cy + (rest[p + 1]! - cy) * CORE, cz + (rest[p + 2]! - cz) * CORE).applyQuaternion(body.quaternion).add(origin);
-      t.anchor.set(anchors[p]!, anchors[p + 1]!, anchors[p + 2]!).applyQuaternion(body.quaternion).add(origin);
+      t.core
+        .set(cx + (rest[p]! - cx) * CORE, cy + (rest[p + 1]! - cy) * CORE, cz + (rest[p + 2]! - cz) * CORE)
+        .applyQuaternion(body.quaternion)
+        .add(origin);
+      t.anchor
+        .set(anchors[p]!, anchors[p + 1]!, anchors[p + 2]!)
+        .applyQuaternion(body.quaternion)
+        .add(origin);
       t.direction.subVectors(t.anchor, t.core);
       const length = t.direction.length();
       if (length < 1e-6) continue;
       t.direction.divideScalar(length);
       if (!world.raycast(t.core, t.direction, length, t.hit.reset())) continue;
-      const contact = (found[this.contacts] ??= { node: 0, depth: 0, excess: 0, impulse: 0, point: new Vector3(), normal: new Vector3(), velocity: new Vector3(), surface: '', object: null });
+      const contact = (found[this.contacts] ??= {
+        node: 0,
+        depth: 0,
+        excess: 0,
+        impulse: 0,
+        point: new Vector3(),
+        normal: new Vector3(),
+        velocity: new Vector3(),
+        surface: '',
+        object: null,
+      });
       contact.normal.copy(t.hit.normal);
       if (contact.normal.dot(t.direction) > 0) contact.normal.negate();
       contact.depth = (length - t.hit.distance) * -contact.normal.dot(t.direction);
@@ -213,17 +282,29 @@ export class SoftBody {
       this.contacts++;
     }
 
-    let hardest = 0, closing = 0, impulse = 0, worst: Contact | null = null;
+    let hardest = 0,
+      closing = 0,
+      impulse = 0,
+      worst: Contact | null = null;
     for (let i = 0; i < this.contacts; i++) {
-      const contact = found[i]!, { node: n, normal, point, depth } = contact, p = n * 3;
+      const contact = found[i]!,
+        { node: n, normal, point, depth } = contact,
+        p = n * 3;
       this.touching[n] = 1;
       const local = t.local.copy(normal).applyQuaternion(t.inverse);
-      planes[n * 4] = local.x; planes[n * 4 + 1] = local.y; planes[n * 4 + 2] = local.z;
+      planes[n * 4] = local.x;
+      planes[n * 4 + 1] = local.y;
+      planes[n * 4 + 2] = local.z;
       planes[n * 4 + 3] = anchors[p]! * local.x + anchors[p + 1]! * local.y + anchors[p + 2]! * local.z + depth;
 
-      const crushed = Math.hypot(anchors[p]! - rest[p]!, anchors[p + 1]! - rest[p + 1]!, anchors[p + 2]! - rest[p + 2]!);
+      const crushed = Math.hypot(
+        anchors[p]! - rest[p]!,
+        anchors[p + 1]! - rest[p + 1]!,
+        anchors[p + 2]! - rest[p + 2]!,
+      );
       const hardening = 1 + s.hardening * clamp01(crushed / Math.max(s.maxDeformation, 1e-6)) ** 2;
-      const area = Math.abs(local.x) * patch[p]! + Math.abs(local.y) * patch[p + 1]! + Math.abs(local.z) * patch[p + 2]!;
+      const area =
+        Math.abs(local.x) * patch[p]! + Math.abs(local.y) * patch[p + 1]! + Math.abs(local.z) * patch[p + 2]!;
       const yieldForce = s.crushStrength * this.strength[n]! * area * hardening;
       const mass = body.effectiveMass(point, normal) / this.contacts;
       body.velocityAt(point, t.velocity).sub(contact.velocity);
@@ -231,11 +312,13 @@ export class SoftBody {
       // The explicit step is only stable up to a stiffness set by the mass being stopped.
       const stiffness = Math.min(yieldForce / s.elasticLimit, (0.4 * mass) / (dt * dt));
       const elastic = stiffness * Math.min(depth, s.elasticLimit);
-      let push = depth > s.elasticLimit ? Math.max(elastic, Math.min(yieldForce, (mass * Math.max(0, -vn)) / dt)) : elastic;
+      let push =
+        depth > s.elasticLimit ? Math.max(elastic, Math.min(yieldForce, (mass * Math.max(0, -vn)) / dt)) : elastic;
       // Only the elastic part springs back; crushed metal does not.
       if (vn > 0) push *= depth > 1.5 * s.elasticLimit ? 0 : s.restitution;
 
-      const tangent = t.velocity.addScaledVector(normal, -vn), slide = tangent.length();
+      const tangent = t.velocity.addScaledVector(normal, -vn),
+        slide = tangent.length();
       const drag = Math.min(s.friction * push, (0.5 * mass * slide) / dt);
       t.force.copy(normal).multiplyScalar(push);
       if (slide > 1e-6) t.force.addScaledVector(tangent, -drag / slide);
@@ -252,18 +335,31 @@ export class SoftBody {
         worst = contact;
       }
     }
-    return worst && { point: worst.point, normal: worst.normal, speed: closing, impulse, surface: worst.surface, object: worst.object };
+    return (
+      worst && {
+        point: worst.point,
+        normal: worst.normal,
+        speed: closing,
+        impulse,
+        surface: worst.surface,
+        object: worst.object,
+      }
+    );
   }
 
   /** Moves an anchor for good, up to the deformation limit. Returns the distance it could not move. */
   private yieldAnchor(p: number, x: number, y: number, z: number, distance: number, limit: number): number {
     const { anchors: a, rest: r } = this;
-    const ox = a[p]! - r[p]!, oy = a[p + 1]! - r[p + 1]!, oz = a[p + 2]! - r[p + 2]!;
+    const ox = a[p]! - r[p]!,
+      oy = a[p + 1]! - r[p + 1]!,
+      oz = a[p + 2]! - r[p + 2]!;
     // Largest step d with |o + d * n| <= limit.
     const along = ox * x + oy * y + oz * z;
     const room = -along + Math.sqrt(Math.max(0, along * along + limit * limit - (ox * ox + oy * oy + oz * oz)));
     const moved = clamp(distance, 0, Math.max(0, room));
-    a[p] = a[p]! + x * moved; a[p + 1] = a[p + 1]! + y * moved; a[p + 2] = a[p + 2]! + z * moved;
+    a[p] = a[p]! + x * moved;
+    a[p + 1] = a[p + 1]! + y * moved;
+    a[p + 2] = a[p + 2]! + z * moved;
     return distance - moved;
   }
 
@@ -281,19 +377,31 @@ export class SoftBody {
       if (this.contacts > 0) {
         for (let n = 0; n < touching.length; n++) {
           if (touching[n]) continue;
-          const hold = Math.min(0.9, 0.3 * this.strength[n]!), p = n * 3;
+          const hold = Math.min(0.9, 0.3 * this.strength[n]!),
+            p = n * 3;
           for (let i = p; i < p + 3; i++) x[i] = x[i]! + (a[i]! - x[i]!) * hold;
         }
       }
       for (let b = 0; b < beamLength.length; b++) {
-        const n = beams[b * 2]!, m = beams[b * 2 + 1]!, p = n * 3, q = m * 3;
-        const dx = x[q]! - x[p]!, dy = x[q + 1]! - x[p + 1]!, dz = x[q + 2]! - x[p + 2]!;
-        const length = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9, natural = beamLength[b]!;
+        const n = beams[b * 2]!,
+          m = beams[b * 2 + 1]!,
+          p = n * 3,
+          q = m * 3;
+        const dx = x[q]! - x[p]!,
+          dy = x[q + 1]! - x[p + 1]!,
+          dz = x[q + 2]! - x[p + 2]!;
+        const length = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-9,
+          natural = beamLength[b]!;
         const correction = ((length - natural) / length) * s.beamStiffness * 0.5;
         // A node held by an obstacle passes its share on to the free end.
-        const wp = touching[n] ? (touching[m] ? 1 : 0.2) : touching[m] ? 1.8 : 1, wq = 2 - wp;
-        x[p] = x[p]! + dx * correction * wp; x[p + 1] = x[p + 1]! + dy * correction * wp; x[p + 2] = x[p + 2]! + dz * correction * wp;
-        x[q] = x[q]! - dx * correction * wq; x[q + 1] = x[q + 1]! - dy * correction * wq; x[q + 2] = x[q + 2]! - dz * correction * wq;
+        const wp = touching[n] ? (touching[m] ? 1 : 0.2) : touching[m] ? 1.8 : 1,
+          wq = 2 - wp;
+        x[p] = x[p]! + dx * correction * wp;
+        x[p + 1] = x[p + 1]! + dy * correction * wp;
+        x[p + 2] = x[p + 2]! + dz * correction * wp;
+        x[q] = x[q]! - dx * correction * wq;
+        x[q + 1] = x[q + 1]! - dy * correction * wq;
+        x[q + 2] = x[q + 2]! - dz * correction * wq;
         if (iteration === BEAM_ITERATIONS - 1) {
           const stretch = Math.abs(length - natural) - natural * s.beamYieldStrain;
           if (stretch > 0) beamLength[b] = natural + Math.sign(length - natural) * stretch;
@@ -301,19 +409,29 @@ export class SoftBody {
       }
       for (const n of this.surfaceNodes) {
         if (!touching[n]) continue;
-        const p = n * 3, q = n * 4;
+        const p = n * 3,
+          q = n * 4;
         const gap = planes[q + 3]! - (x[p]! * planes[q]! + x[p + 1]! * planes[q + 1]! + x[p + 2]! * planes[q + 2]!);
-        if (gap > 0) { x[p] = x[p]! + planes[q]! * gap; x[p + 1] = x[p + 1]! + planes[q + 1]! * gap; x[p + 2] = x[p + 2]! + planes[q + 2]! * gap; }
+        if (gap > 0) {
+          x[p] = x[p]! + planes[q]! * gap;
+          x[p + 1] = x[p + 1]! + planes[q + 1]! * gap;
+          x[p + 2] = x[p + 2]! + planes[q + 2]! * gap;
+        }
       }
     }
     const keep = Math.exp(-s.damping * dt);
-    let fastest = 0, worst = 0, total = 0;
+    let fastest = 0,
+      worst = 0,
+      total = 0;
     for (let p = 0; p < x.length; p += 3) {
       for (let i = p; i < p + 3; i++) {
         v[i] = clamp(((x[i]! - before[i]!) / dt) * keep, -25, 25);
         fastest = Math.max(fastest, Math.abs(v[i]!));
       }
-      const ex = x[p]! - a[p]!, ey = x[p + 1]! - a[p + 1]!, ez = x[p + 2]! - a[p + 2]!, e = Math.hypot(ex, ey, ez);
+      const ex = x[p]! - a[p]!,
+        ey = x[p + 1]! - a[p + 1]!,
+        ez = x[p + 2]! - a[p + 2]!,
+        e = Math.hypot(ex, ey, ez);
       if (e > s.elasticLimit) this.yieldAnchor(p, ex / e, ey / e, ez / e, e - s.elasticLimit, s.maxDeformation);
       const bent = Math.hypot(a[p]! - r[p]!, a[p + 1]! - r[p + 1]!, a[p + 2]! - r[p + 2]!);
       worst = Math.max(worst, bent);
@@ -323,13 +441,17 @@ export class SoftBody {
     this.damage = s.maxDeformation > 0 ? total / (x.length / 3) / s.maxDeformation : 0;
     this.revision++;
     this.calm = this.contacts === 0 && fastest < 0.02 ? this.calm + 1 : 0;
-    if (this.calm > 30) { this.awake = false; v.fill(0); }
+    if (this.calm > 30) {
+      this.awake = false;
+      v.fill(0);
+    }
   }
 
   /** Stops the chassis where the crumple zone is used up. */
   resolveHardContacts(body: RigidBody): void {
     if (this.hard.length === 0) return;
-    const t = this.t, { friction } = this.config.softBody;
+    const t = this.t,
+      { friction } = this.config.softBody;
     for (const contact of this.hard) contact.impulse = 0;
     for (let iteration = 0; iteration < 12; iteration++) {
       for (const contact of this.hard) {
@@ -339,7 +461,8 @@ export class SoftBody {
         const total = Math.max(0, contact.impulse - vn * body.effectiveMass(point, normal));
         const j = total - contact.impulse;
         contact.impulse = total;
-        const tangent = t.velocity.addScaledVector(normal, -vn), slide = tangent.length();
+        const tangent = t.velocity.addScaledVector(normal, -vn),
+          slide = tangent.length();
         t.force.copy(normal).multiplyScalar(j);
         if (slide > 1e-6 && j > 0) {
           tangent.divideScalar(slide);

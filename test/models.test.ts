@@ -1,4 +1,5 @@
 import { expect, it } from 'bun:test';
+
 import { engineModelIds } from '../src/audio/engineModels.js';
 import type { ModelReport } from './models.worker.js';
 
@@ -15,6 +16,11 @@ it('builds and runs every engine model', async () => {
       }).finally(() => worker.terminate());
     }),
   );
-  expect(reports.flat().map((r) => r.model).sort()).toEqual([...engineModelIds].sort());
+  expect(
+    reports
+      .flat()
+      .map((r) => r.model)
+      .sort(),
+  ).toEqual([...engineModelIds].sort());
   expect(reports.flat().filter((r) => !r.finite || r.loudness < 0.01)).toEqual([]);
 }, 60_000);

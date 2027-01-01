@@ -1,6 +1,10 @@
 import { Quaternion, Vector3 } from 'three';
 
-const r = new Vector3(), a = new Vector3(), b = new Vector3(), spin = new Quaternion(), inverse = new Quaternion();
+const r = new Vector3(),
+  a = new Vector3(),
+  b = new Vector3(),
+  spin = new Quaternion(),
+  inverse = new Quaternion();
 
 /** A single rigid body. `position` is its centre of mass. */
 export class RigidBody {
@@ -36,7 +40,10 @@ export class RigidBody {
   }
 
   private applyInverseInertia(v: Vector3): Vector3 {
-    return v.applyQuaternion(inverse.copy(this.quaternion).invert()).divide(this.inertia).applyQuaternion(this.quaternion);
+    return v
+      .applyQuaternion(inverse.copy(this.quaternion).invert())
+      .divide(this.inertia)
+      .applyQuaternion(this.quaternion);
   }
 
   integrateVelocity(dt: number): void {
@@ -52,7 +59,8 @@ export class RigidBody {
 
   integratePosition(dt: number): void {
     this.position.addScaledVector(this.velocity, dt);
-    const w = this.angularVelocity, angle = w.length() * dt;
+    const w = this.angularVelocity,
+      angle = w.length() * dt;
     if (angle > 1e-12) this.quaternion.premultiply(spin.setFromAxisAngle(a.copy(w).normalize(), angle)).normalize();
   }
 }

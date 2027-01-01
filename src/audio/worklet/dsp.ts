@@ -9,7 +9,9 @@ export class Noise {
   /** 0..1 */
   unit(): number {
     let s = this.seed;
-    s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
     this.seed = s;
     return (s >>> 0) / 4294967296;
   }
@@ -50,7 +52,9 @@ export class Resonator {
   private z1 = 0;
   private z2 = 0;
   constructor(frequency: number, q: number, rate: number) {
-    const w = (2 * Math.PI * frequency) / rate, alpha = Math.sin(w) / (2 * q), a0 = 1 + alpha;
+    const w = (2 * Math.PI * frequency) / rate,
+      alpha = Math.sin(w) / (2 * q),
+      a0 = 1 + alpha;
     this.b = alpha / a0;
     this.a1 = (-2 * Math.cos(w)) / a0;
     this.a2 = (1 - alpha) / a0;
@@ -88,8 +92,9 @@ export class Ear {
   read(engine: FiringOrder, left: Float32Array, right: Float32Array): void {
     const frames = left.length;
     if (this.step === 1) {
-      for (let done = 0; done < frames; ) {
-        const n = Math.min(512, frames - done), samples = engine.render(n);
+      for (let done = 0; done < frames;) {
+        const n = Math.min(512, frames - done),
+          samples = engine.render(n);
         for (let i = 0; i < n; i++) {
           left[done + i] = samples[2 * i]!;
           right[done + i] = samples[2 * i + 1]!;
@@ -99,12 +104,19 @@ export class Ear {
       return;
     }
     // Render exactly what this block consumes; the fraction carries over.
-    let needed = Math.floor(this.position + this.step * (frames - 1)), chunk = needed > 0 ? engine.render(Math.min(1024, needed)) : null, used = 0;
+    let needed = Math.floor(this.position + this.step * (frames - 1)),
+      chunk = needed > 0 ? engine.render(Math.min(1024, needed)) : null,
+      used = 0;
     const { l, r } = this;
     for (let i = 0; i < frames; i++) {
       while (this.position >= 1) {
-        if (chunk && used * 2 >= chunk.length) { needed -= used; used = 0; chunk = engine.render(Math.max(1, Math.min(1024, needed))); }
-        l.shift(); r.shift();
+        if (chunk && used * 2 >= chunk.length) {
+          needed -= used;
+          used = 0;
+          chunk = engine.render(Math.max(1, Math.min(1024, needed)));
+        }
+        l.shift();
+        r.shift();
         l.push(chunk ? chunk[used * 2]! : 0);
         r.push(chunk ? chunk[used * 2 + 1]! : 0);
         used++;
@@ -118,6 +130,9 @@ export class Ear {
 }
 
 function cubic(h: readonly number[], t: number): number {
-  const a = h[0]!, b = h[1]!, c = h[2]!, d = h[3]!;
+  const a = h[0]!,
+    b = h[1]!,
+    c = h[2]!,
+    d = h[3]!;
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }

@@ -52,7 +52,14 @@ const car = new Car([
   {
     brakes: {
       front: { maxTorque: 3200, discMass: 7 },
-      fade: { curve: [[0, 0.9], [150, 1], [500, 1], [800, 0.4]] },
+      fade: {
+        curve: [
+          [0, 0.9],
+          [150, 1],
+          [500, 1],
+          [800, 0.4],
+        ],
+      },
       glow: { startTemperature: 400, intensity: 2 },
     },
     tires: { rear: { lateralGrip: 1.05, peakSlipAngle: 9, slidingGrip: 0.9 } },
@@ -64,20 +71,20 @@ const car = new Car([
 car.configure({ suspension: { front: { springRate: 60_000 } } }); // while driving
 ```
 
-| Section | What it covers |
-| --- | --- |
-| `chassis` | Mass, balance, size, inertia |
-| `engine` | Torque curve, limiter, inertia, turbo |
-| `transmission` | Gears, automatic or manual, clutch, shift points |
-| `drivetrain` | RWD, FWD or AWD, and each differential |
-| `steering`, `suspension` | Geometry, springs, dampers, bars, travel |
-| `tires` | Grip, slip curve, stiffness, heat, wear |
-| `brakes` | Torque, disc heat, fade curve, glow |
-| `aero`, `assists` | Drag, downforce, ABS, traction and stability control |
-| `softBody` | Crush strength, yield, lattice resolution, creasing |
-| `surfaces` | Grip and roughness by name. Add your own |
-| `audio` | Engine model and its parts, gearbox, tires, wind, impacts |
-| `visuals`, `simulation` | Colours, physics rate, gravity |
+| Section                  | What it covers                                            |
+| ------------------------ | --------------------------------------------------------- |
+| `chassis`                | Mass, balance, size, inertia                              |
+| `engine`                 | Torque curve, limiter, inertia, turbo                     |
+| `transmission`           | Gears, automatic or manual, clutch, shift points          |
+| `drivetrain`             | RWD, FWD or AWD, and each differential                    |
+| `steering`, `suspension` | Geometry, springs, dampers, bars, travel                  |
+| `tires`                  | Grip, slip curve, stiffness, heat, wear                   |
+| `brakes`                 | Torque, disc heat, fade curve, glow                       |
+| `aero`, `assists`        | Drag, downforce, ABS, traction and stability control      |
+| `softBody`               | Crush strength, yield, lattice resolution, creasing       |
+| `surfaces`               | Grip and roughness by name. Add your own                  |
+| `audio`                  | Engine model and its parts, gearbox, tires, wind, impacts |
+| `visuals`, `simulation`  | Colours, physics rate, gravity                            |
 
 [`src/config/carSchema.ts`](src/config/carSchema.ts) lists every option with its default.
 
@@ -89,6 +96,7 @@ car.configure({ suspension: { front: { springRate: 60_000 } } }); // while drivi
 
 ```ts
 import { Car, parseCarConfig } from 'opencar';
+
 import json from './my-car.json';
 
 const car = new Car(parseCarConfig(json));
@@ -163,16 +171,16 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-| | |
-| --- | --- |
-| `car.input` | `throttle`, `brake`, `steer`, `handbrake`, `clutch` |
-| `car.speed`, `rpm`, `gear` | m/s, rpm, and -1 for reverse |
-| `car.simulation.wheels` | Load, slip, temperatures and more per wheel, front left first |
-| `car.simulation.steeringTorque` | For force feedback |
-| `car.on(name, fn)` | `shift`, `collision`, `stall`, `repair`. Returns an unsubscribe function |
-| `car.shiftUp()`, `shiftDown()` | Manual gears |
-| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling |
-| `car.repair()`, `configure()`, `dispose()` | |
+|                                              |                                                                          |
+| -------------------------------------------- | ------------------------------------------------------------------------ |
+| `car.input`                                  | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                      |
+| `car.speed`, `rpm`, `gear`                   | m/s, rpm, and -1 for reverse                                             |
+| `car.simulation.wheels`                      | Load, slip, temperatures and more per wheel, front left first            |
+| `car.simulation.steeringTorque`              | For force feedback                                                       |
+| `car.on(name, fn)`                           | `shift`, `collision`, `stall`, `repair`. Returns an unsubscribe function |
+| `car.shiftUp()`, `shiftDown()`               | Manual gears                                                             |
+| `car.reset({ position, quaternion, speed })` | Move, repair, and optionally start rolling                               |
+| `car.repair()`, `configure()`, `dispose()`   |                                                                          |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 

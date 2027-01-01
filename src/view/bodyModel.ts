@@ -1,18 +1,93 @@
-import { BufferGeometry, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry, type Material } from 'three';
+import {
+  BufferGeometry,
+  CylinderGeometry,
+  DoubleSide,
+  Float32BufferAttribute,
+  Group,
+  type Material,
+  Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  SphereGeometry,
+} from 'three';
+
 import type { CarConfig } from '../config/index.js';
 import { clamp, lerp } from '../physics/math.js';
 import { TriangleBvh } from '../world/TriangleBvh.js';
 
 /** Keys run from the tail (-1) to the nose (+1). Heights are fractions of body height, widths of half the width. */
 type Keys = readonly (readonly [at: number, value: number])[];
-const ROOFLINE: Keys = [[-1, 0.7], [-0.93, 0.745], [-0.8, 0.742], [-0.64, 0.78], [-0.42, 0.905], [-0.22, 0.982], [-0.08, 1], [0.06, 0.975], [0.22, 0.85], [0.38, 0.69], [0.5, 0.655], [0.68, 0.615], [0.85, 0.54], [0.95, 0.45], [1, 0.38]];
-const BELT: Keys = [[-1, 0.64], [-0.8, 0.69], [-0.58, 0.7], [-0.25, 0.655], [0.1, 0.635], [0.38, 0.625], [0.62, 0.59], [0.85, 0.49], [0.95, 0.41], [1, 0.35]];
-const WIDTH: Keys = [[-1, 0.83], [-0.94, 0.9], [-0.8, 0.96], [-0.6, 1], [-0.35, 0.965], [0, 0.945], [0.3, 0.955], [0.6, 0.99], [0.78, 0.96], [0.92, 0.87], [1, 0.74]];
-const TOP_WIDTH: Keys = [[-1, 0.76], [-0.8, 0.79], [-0.6, 0.7], [-0.3, 0.6], [-0.05, 0.575], [0.1, 0.59], [0.38, 0.72], [0.6, 0.78], [0.85, 0.72], [1, 0.58]];
-const UNDERSIDE: Keys = [[-1, 0.2], [-0.9, 0.09], [-0.7, 0.02], [0, 0], [0.75, 0.01], [0.92, 0.04], [1, 0.1]];
+const ROOFLINE: Keys = [
+  [-1, 0.7],
+  [-0.93, 0.745],
+  [-0.8, 0.742],
+  [-0.64, 0.78],
+  [-0.42, 0.905],
+  [-0.22, 0.982],
+  [-0.08, 1],
+  [0.06, 0.975],
+  [0.22, 0.85],
+  [0.38, 0.69],
+  [0.5, 0.655],
+  [0.68, 0.615],
+  [0.85, 0.54],
+  [0.95, 0.45],
+  [1, 0.38],
+];
+const BELT: Keys = [
+  [-1, 0.64],
+  [-0.8, 0.69],
+  [-0.58, 0.7],
+  [-0.25, 0.655],
+  [0.1, 0.635],
+  [0.38, 0.625],
+  [0.62, 0.59],
+  [0.85, 0.49],
+  [0.95, 0.41],
+  [1, 0.35],
+];
+const WIDTH: Keys = [
+  [-1, 0.83],
+  [-0.94, 0.9],
+  [-0.8, 0.96],
+  [-0.6, 1],
+  [-0.35, 0.965],
+  [0, 0.945],
+  [0.3, 0.955],
+  [0.6, 0.99],
+  [0.78, 0.96],
+  [0.92, 0.87],
+  [1, 0.74],
+];
+const TOP_WIDTH: Keys = [
+  [-1, 0.76],
+  [-0.8, 0.79],
+  [-0.6, 0.7],
+  [-0.3, 0.6],
+  [-0.05, 0.575],
+  [0.1, 0.59],
+  [0.38, 0.72],
+  [0.6, 0.78],
+  [0.85, 0.72],
+  [1, 0.58],
+];
+const UNDERSIDE: Keys = [
+  [-1, 0.2],
+  [-0.9, 0.09],
+  [-0.7, 0.02],
+  [0, 0],
+  [0.75, 0.01],
+  [0.92, 0.04],
+  [1, 0.1],
+];
 
 /** Where glass starts and stops along the car. */
-const WINDSCREEN = [0.085, 0.365] as const, REAR_WINDOW = [-0.62, -0.25] as const, SIDE_WINDOWS = [[-0.5, -0.135], [-0.105, 0.27]] as const;
+const WINDSCREEN = [0.085, 0.365] as const,
+  REAR_WINDOW = [-0.62, -0.25] as const,
+  SIDE_WINDOWS = [
+    [-0.5, -0.135],
+    [-0.105, 0.27],
+  ] as const;
 
 /** Monotone cubic interpolation: smooth, and never overshoots its keys. */
 function spline(keys: Keys, x: number): number {
@@ -24,10 +99,14 @@ function spline(keys: Keys, x: number): number {
   const slope = (k: number): number => (keys[k + 1]![1] - keys[k]![1]) / (keys[k + 1]![0] - keys[k]![0]);
   const tangent = (k: number): number => {
     if (k === 0 || k === last) return slope(Math.min(k, last - 1));
-    const a = slope(k - 1), b = slope(k);
+    const a = slope(k - 1),
+      b = slope(k);
     return a * b <= 0 ? 0 : (2 * a * b) / (a + b);
   };
-  const [x0, y0] = keys[i]!, [x1, y1] = keys[i + 1]!, h = x1 - x0, t = (x - x0) / h;
+  const [x0, y0] = keys[i]!,
+    [x1, y1] = keys[i + 1]!,
+    h = x1 - x0,
+    t = (x - x0) / h;
   const a = t * t * (3 - 2 * t);
   return y0 * (1 - a) + y1 * a + h * (t * (1 - t) ** 2 * tangent(i) - t * t * (1 - t) * tangent(i + 1));
 }
@@ -37,24 +116,44 @@ const PARTS = { floor: 4, sill: 3, lower: 8, upper: 8, window: 9, roof: 9 } as c
 type Part = keyof typeof PARTS;
 const PART_NAMES = Object.keys(PARTS) as readonly Part[];
 
-interface Row { readonly part: Part; readonly step: number }
-const ROWS: readonly Row[] = PART_NAMES.flatMap((part) => Array.from({ length: PARTS[part] }, (_, step) => ({ part, step })));
+interface Row {
+  readonly part: Part;
+  readonly step: number;
+}
+const ROWS: readonly Row[] = PART_NAMES.flatMap((part) =>
+  Array.from({ length: PARTS[part] }, (_, step) => ({ part, step })),
+);
 
 class BodyShape {
-  readonly length: number; readonly half: number; readonly low: number; readonly tall: number;
+  readonly length: number;
+  readonly half: number;
+  readonly low: number;
+  readonly tall: number;
   constructor(readonly config: CarConfig) {
     const c = config.chassis;
-    this.length = c.length / 2; this.half = c.width / 2; this.low = c.groundClearance; this.tall = c.height - c.groundClearance;
+    this.length = c.length / 2;
+    this.half = c.width / 2;
+    this.low = c.groundClearance;
+    this.tall = c.height - c.groundClearance;
   }
   /** Outline of the left half at `s`, as x and y pairs, one more than there are rows. */
   section(s: number): readonly (readonly [number, number])[] {
-    const { half, low, tall } = this, y = (k: Keys): number => low + tall * spline(k, s);
-    const w = half * spline(WIDTH, s), top = y(ROOFLINE), belt = Math.min(y(BELT), top - 0.01), bottom = y(UNDERSIDE), topWidth = Math.min(w * 0.97, half * spline(TOP_WIDTH, s));
-    const crown = 0.035, edge = Math.max(belt + 0.004, top - crown);
+    const { half, low, tall } = this,
+      y = (k: Keys): number => low + tall * spline(k, s);
+    const w = half * spline(WIDTH, s),
+      top = y(ROOFLINE),
+      belt = Math.min(y(BELT), top - 0.01),
+      bottom = y(UNDERSIDE),
+      topWidth = Math.min(w * 0.97, half * spline(TOP_WIDTH, s));
+    const crown = 0.035,
+      edge = Math.max(belt + 0.004, top - crown);
     const middle = lerp(bottom, belt, 0.5);
     const corners: Record<Part, (t: number) => [number, number]> = {
       floor: (t) => [w * 0.9 * t, bottom],
-      sill: (t) => [w * (0.9 + 0.075 * Math.sin((t * Math.PI) / 2)), bottom + 0.075 * (1 - Math.cos((t * Math.PI) / 2))],
+      sill: (t) => [
+        w * (0.9 + 0.075 * Math.sin((t * Math.PI) / 2)),
+        bottom + 0.075 * (1 - Math.cos((t * Math.PI) / 2)),
+      ],
       // The flank tucks in low down and turns over towards the shoulder.
       lower: (t) => [w * (0.975 + 0.025 * Math.sin((t * Math.PI) / 2)), lerp(bottom + 0.075, middle, t)],
       upper: (t) => [w * (1 - 0.055 * t ** 2.6), lerp(middle, belt, t)],
@@ -69,7 +168,8 @@ type Skin = 'paint' | 'glass' | 'trim';
 
 /** Lofts the shell, leaves out the wheel openings and sorts faces by material. */
 function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
-  const { config, length } = shape, { chassis, tires } = config;
+  const { config, length } = shape,
+    { chassis, tires } = config;
   const arches = [1, -1].map((end) => {
     const t = end > 0 ? tires.front : tires.rear;
     return { z: (end * chassis.wheelbase) / 2, y: t.radius - 0.01, r: t.radius * 1.13 + 0.012 };
@@ -87,20 +187,33 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
   // Round both ends off and close them.
   const CAP = 9;
   const rings: { s: number; shrink: number; z: number }[] = [];
-  const cap = (end: -1 | 1): typeof rings => Array.from({ length: CAP }, (_, k) => {
-    const t = (k + 1) / CAP, a = Math.min(1, t * 1.6) * (Math.PI / 2);
-    return { s: end, shrink: t < 0.625 ? 1 - 0.16 * (1 - Math.cos(a)) : 0.84 * (1 - ((t - 0.625) / 0.375) ** 1.0), z: end * (length - 0.055 + 0.055 * Math.sin(a)) };
-  });
+  const cap = (end: -1 | 1): typeof rings =>
+    Array.from({ length: CAP }, (_, k) => {
+      const t = (k + 1) / CAP,
+        a = Math.min(1, t * 1.6) * (Math.PI / 2);
+      return {
+        s: end,
+        shrink: t < 0.625 ? 1 - 0.16 * (1 - Math.cos(a)) : 0.84 * (1 - ((t - 0.625) / 0.375) ** 1.0),
+        z: end * (length - 0.055 + 0.055 * Math.sin(a)),
+      };
+    });
   rings.push(...cap(-1).reverse(), ...stations.map((s) => ({ s, shrink: 1, z: s * (length - 0.055) })), ...cap(1));
 
-  const rows = ROWS.length + 1, position: number[] = [], inside: boolean[] = [];
+  const rows = ROWS.length + 1,
+    position: number[] = [],
+    inside: boolean[] = [];
   for (const side of [1, -1] as const)
     for (const ring of rings) {
-      const outline = shape.section(ring.s), middle = (outline[0]![1] + outline[rows - 1]![1]) / 2;
+      const outline = shape.section(ring.s),
+        middle = (outline[0]![1] + outline[rows - 1]![1]) / 2;
       outline.forEach(([x0, y0], j) => {
-        let y = middle + (y0 - middle) * ring.shrink, z = ring.z, within = false;
+        let y = middle + (y0 - middle) * ring.shrink,
+          z = ring.z,
+          within = false;
         for (const arch of arches) {
-          const dz = z - arch.z, dy = y - arch.y, d = Math.hypot(dz, dy);
+          const dz = z - arch.z,
+            dy = y - arch.y,
+            d = Math.hypot(dz, dy);
           if (d >= arch.r || j < PARTS.floor - 1) continue;
           within = true;
           // Push edge vertices out onto the circle for a clean opening.
@@ -115,16 +228,25 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
 
   const faces: Record<Skin, number[]> = { paint: [], glass: [], trim: [] };
   const between = (s: number, [a, b]: readonly [number, number]): boolean => s > a && s < b;
-  for (const [flip, base] of [[false, 0], [true, rings.length * rows]] as const)
+  for (const [flip, base] of [
+    [false, 0],
+    [true, rings.length * rows],
+  ] as const)
     for (let i = 0; i + 1 < rings.length; i++)
       for (let j = 0; j + 1 < rows; j++) {
-        const a = base + i * rows + j, b = a + 1, c = a + rows, d = c + 1;
+        const a = base + i * rows + j,
+          b = a + 1,
+          c = a + rows,
+          d = c + 1;
         if (inside[a] && inside[b] && inside[c] && inside[d]) continue;
-        const { part, step } = ROWS[j]!, shrink = Math.min(rings[i]!.shrink, rings[i + 1]!.shrink), s = (rings[i]!.s + rings[i + 1]!.s) / 2;
+        const { part, step } = ROWS[j]!,
+          shrink = Math.min(rings[i]!.shrink, rings[i + 1]!.shrink),
+          s = (rings[i]!.s + rings[i + 1]!.s) / 2;
         let skin: Skin = (part === 'floor' || part === 'sill') && shrink > 0.839 ? 'trim' : 'paint';
         if (shrink === 1) {
           if (part === 'roof' && (between(s, WINDSCREEN) || between(s, REAR_WINDOW))) skin = 'glass';
-          if (part === 'window' && step > 0 && step < PARTS.window - 1 && SIDE_WINDOWS.some((w) => between(s, w))) skin = 'glass';
+          if (part === 'window' && step > 0 && step < PARTS.window - 1 && SIDE_WINDOWS.some((w) => between(s, w)))
+            skin = 'glass';
         }
         const quad = flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c];
         faces[skin].push(...quad);
@@ -139,7 +261,9 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
   // Both halves meet in the middle: keep normals there free of a sideways part.
   for (let p = 0; p < position.length; p += 3) if (Math.abs(position[p]!) < 1e-6) normal[p] = 0;
   const pick = (index: readonly number[]): BufferGeometry => {
-    const seen = new Map<number, number>(), p: number[] = [], n: number[] = [];
+    const seen = new Map<number, number>(),
+      p: number[] = [],
+      n: number[] = [];
     const out = index.map((v) => {
       let id = seen.get(v);
       if (id === undefined) {
@@ -162,25 +286,47 @@ function shell(shape: BodyShape): Record<Skin, BufferGeometry> {
 class Projector {
   private readonly bvh: TriangleBvh;
   constructor(geometries: readonly BufferGeometry[]) {
-    this.bvh = new TriangleBvh(new Float32Array(geometries.flatMap((g) => Array.from(g.toNonIndexed().getAttribute('position').array))));
+    this.bvh = new TriangleBvh(
+      new Float32Array(geometries.flatMap((g) => Array.from(g.toNonIndexed().getAttribute('position').array))),
+    );
   }
   /** `outline` maps the unit square to the two coordinates across the projection axis. */
-  panel(axis: 'front' | 'rear' | 'left' | 'right', outline: (u: number, v: number) => readonly [number, number], columns: number, rows: number, lift = 0.004): BufferGeometry {
-    const sign = axis === 'front' || axis === 'left' ? 1 : -1, lengthwise = axis === 'front' || axis === 'rear', far = 20;
+  panel(
+    axis: 'front' | 'rear' | 'left' | 'right',
+    outline: (u: number, v: number) => readonly [number, number],
+    columns: number,
+    rows: number,
+    lift = 0.004,
+  ): BufferGeometry {
+    const sign = axis === 'front' || axis === 'left' ? 1 : -1,
+      lengthwise = axis === 'front' || axis === 'rear',
+      far = 20;
     const points: ([number, number, number] | null)[] = [];
     for (let j = 0; j <= rows; j++)
       for (let i = 0; i <= columns; i++) {
         const [a, y] = outline(i / columns, j / rows);
-        const hit = lengthwise ? this.bvh.raycast(a, y, sign * far, 0, 0, -sign, far) : this.bvh.raycast(sign * far, y, a, -sign, 0, 0, far);
+        const hit = lengthwise
+          ? this.bvh.raycast(a, y, sign * far, 0, 0, -sign, far)
+          : this.bvh.raycast(sign * far, y, a, -sign, 0, 0, far);
         const depth = sign * (far - this.bvh.distance + lift);
         points.push(hit < 0 ? null : lengthwise ? [a, y, depth] : [depth, y, a]);
       }
-    const g = new BufferGeometry(), index: number[] = [];
-    g.setAttribute('position', new Float32BufferAttribute(points.flatMap((p) => p ?? [0, 0, 0]), 3));
+    const g = new BufferGeometry(),
+      index: number[] = [];
+    g.setAttribute(
+      'position',
+      new Float32BufferAttribute(
+        points.flatMap((p) => p ?? [0, 0, 0]),
+        3,
+      ),
+    );
     const flip = axis === 'front' || axis === 'right';
     for (let j = 0; j < rows; j++)
       for (let i = 0; i < columns; i++) {
-        const a = j * (columns + 1) + i, b = a + 1, c = a + columns + 1, d = c + 1;
+        const a = j * (columns + 1) + i,
+          b = a + 1,
+          c = a + columns + 1,
+          d = c + 1;
         if ([a, b, c, d].some((k) => points[k] === null)) continue;
         index.push(...(flip ? [a, b, c, b, d, c] : [a, c, b, b, c, d]));
       }
@@ -202,19 +348,47 @@ export interface BodyMaterials {
 
 export function createBodyMaterials({ visuals: v }: CarConfig): BodyMaterials {
   return {
-    paint: new MeshPhysicalMaterial({ color: v.paint, metalness: v.paintMetalness, roughness: v.paintRoughness, clearcoat: 1, clearcoatRoughness: 0.06, side: DoubleSide }),
-    glass: new MeshPhysicalMaterial({ color: v.glass, metalness: 0.1, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, side: DoubleSide }),
+    paint: new MeshPhysicalMaterial({
+      color: v.paint,
+      metalness: v.paintMetalness,
+      roughness: v.paintRoughness,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      side: DoubleSide,
+    }),
+    glass: new MeshPhysicalMaterial({
+      color: v.glass,
+      metalness: 0.1,
+      roughness: 0.05,
+      clearcoat: 1,
+      clearcoatRoughness: 0.02,
+      side: DoubleSide,
+    }),
     trim: new MeshStandardMaterial({ color: v.trim, roughness: 0.7, metalness: 0.1, side: DoubleSide }),
-    headlight: new MeshStandardMaterial({ color: '#aab4be', roughness: 0.15, metalness: 0.2, emissive: '#fff3dc', side: DoubleSide }),
+    headlight: new MeshStandardMaterial({
+      color: '#aab4be',
+      roughness: 0.15,
+      metalness: 0.2,
+      emissive: '#fff3dc',
+      side: DoubleSide,
+    }),
     taillight: new MeshStandardMaterial({ color: '#5a0808', roughness: 0.25, emissive: '#ff0804', side: DoubleSide }),
-    reverseLight: new MeshStandardMaterial({ color: '#c9c9c9', roughness: 0.3, emissive: '#ffffff', emissiveIntensity: 0, side: DoubleSide }),
+    reverseLight: new MeshStandardMaterial({
+      color: '#c9c9c9',
+      roughness: 0.3,
+      emissive: '#ffffff',
+      emissiveIntensity: 0,
+      side: DoubleSide,
+    }),
     chrome: new MeshStandardMaterial({ color: '#c4c6c9', metalness: 1, roughness: 0.22, side: DoubleSide }),
   };
 }
 
 /** Builds the bodywork in the car's frame. Every part bends with the soft body. */
 export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
-  const group = new Group(), shape = new BodyShape(config), { chassis, tires } = config;
+  const group = new Group(),
+    shape = new BodyShape(config),
+    { chassis, tires } = config;
   const { length: L, half: W, low, tall } = shape;
   const add = (geometry: BufferGeometry, material: Material, name: string): void => {
     const mesh = new Mesh(geometry, material);
@@ -231,40 +405,106 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
   const y = (fraction: number): number => low + tall * fraction;
   for (const side of [1, -1] as const) {
     // Swept-back headlights and a full-width tail light.
-    add(project.panel('front', (u, v) => [side * W * lerp(0.42, 0.71, u), y(lerp(0.298, 0.335, v) + 0.03 * u ** 2)], 30, 8, 0.008), m.headlight, 'headlight');
-    add(project.panel('front', (u, v) => [side * W * lerp(0.47, 0.66 - 0.03 * v, u), y(lerp(0.165, 0.235 + 0.012 * u, v))], 14, 8, 0.006), m.trim, 'intake');
-    add(project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009), m.reverseLight, 'reverse light');
+    add(
+      project.panel(
+        'front',
+        (u, v) => [side * W * lerp(0.42, 0.71, u), y(lerp(0.298, 0.335, v) + 0.03 * u ** 2)],
+        30,
+        8,
+        0.008,
+      ),
+      m.headlight,
+      'headlight',
+    );
+    add(
+      project.panel(
+        'front',
+        (u, v) => [side * W * lerp(0.47, 0.66 - 0.03 * v, u), y(lerp(0.165, 0.235 + 0.012 * u, v))],
+        14,
+        8,
+        0.006,
+      ),
+      m.trim,
+      'intake',
+    );
+    add(
+      project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009),
+      m.reverseLight,
+      'reverse light',
+    );
     const flank = side > 0 ? 'left' : 'right';
     const gap = (from: readonly [number, number], to: readonly [number, number]): void => {
-      const across = Math.hypot(to[0] - from[0], to[1] - from[1]), nz = (-(to[1] - from[1]) / across) * 0.003, ny = ((to[0] - from[0]) / across) * 0.003;
-      add(project.panel(flank, (u, v) => [lerp(from[0], to[0], v) + nz * (u * 2 - 1), lerp(from[1], to[1], v) + ny * (u * 2 - 1)], 1, 16, 0.0015), m.trim, 'panel gap');
+      const across = Math.hypot(to[0] - from[0], to[1] - from[1]),
+        nz = (-(to[1] - from[1]) / across) * 0.003,
+        ny = ((to[0] - from[0]) / across) * 0.003;
+      add(
+        project.panel(
+          flank,
+          (u, v) => [lerp(from[0], to[0], v) + nz * (u * 2 - 1), lerp(from[1], to[1], v) + ny * (u * 2 - 1)],
+          1,
+          16,
+          0.0015,
+        ),
+        m.trim,
+        'panel gap',
+      );
     };
-    const front = L * 0.3, back = L * -0.215;
+    const front = L * 0.3,
+      back = L * -0.215;
     gap([front, y(0.13)], [front + 0.02, y(0.6)]);
     gap([back - 0.05, y(0.2)], [back, y(0.63)]);
     gap([back - 0.05, y(0.2)], [back + 0.05, y(0.125)]);
     gap([back + 0.05, y(0.125)], [front, y(0.13)]);
-    add(project.panel(flank, (u, v) => [back + lerp(0.07, 0.24, u), y(lerp(0.535, 0.558, v))], 6, 2, 0.012), m.paint, 'door handle');
+    add(
+      project.panel(flank, (u, v) => [back + lerp(0.07, 0.24, u), y(lerp(0.535, 0.558, v))], 6, 2, 0.012),
+      m.paint,
+      'door handle',
+    );
 
     const mirror = new SphereGeometry(1, 16, 12);
     mirror.scale(0.095, 0.055, 0.06).translate(side * W * 0.965, y(0.662), L * 0.25);
     add(mirror, m.paint, 'mirror');
-    for (const offset of [0.46, 0.57]) add(new CylinderGeometry(0.036, 0.036, 0.12, 24, 1, true).rotateX(Math.PI / 2).translate(side * W * offset, y(0.278), -L + 0.045), m.chrome, 'exhaust');
+    for (const offset of [0.46, 0.57])
+      add(
+        new CylinderGeometry(0.036, 0.036, 0.12, 24, 1, true)
+          .rotateX(Math.PI / 2)
+          .translate(side * W * offset, y(0.278), -L + 0.045),
+        m.chrome,
+        'exhaust',
+      );
 
     for (const axle of ['front', 'rear'] as const) {
-      const t = tires[axle], z = ((axle === 'front' ? 1 : -1) * chassis.wheelbase) / 2, r = t.radius * 1.13 + 0.012, centre = t.radius - 0.01;
-      const track = (axle === 'front' ? chassis.trackFront : chassis.trackRear) / 2, inner = track - t.width / 2 - 0.07;
-      const start = Math.asin(clamp((low + 0.055 - centre) / r, -1, 1)), well: number[] = [], index: number[] = [], lip: number[] = [], STEPS = 40;
+      const t = tires[axle],
+        z = ((axle === 'front' ? 1 : -1) * chassis.wheelbase) / 2,
+        r = t.radius * 1.13 + 0.012,
+        centre = t.radius - 0.01;
+      const track = (axle === 'front' ? chassis.trackFront : chassis.trackRear) / 2,
+        inner = track - t.width / 2 - 0.07;
+      const start = Math.asin(clamp((low + 0.055 - centre) / r, -1, 1)),
+        well: number[] = [],
+        index: number[] = [],
+        lip: number[] = [],
+        STEPS = 40;
       for (let i = 0; i <= STEPS; i++) {
-        const a = lerp(start, Math.PI - start, i / STEPS), pz = z + Math.cos(a) * r, py = centre + Math.sin(a) * r;
+        const a = lerp(start, Math.PI - start, i / STEPS),
+          pz = z + Math.cos(a) * r,
+          py = centre + Math.sin(a) * r;
         const outline = shape.section(clamp(pz / (L - 0.055), -1, 1));
         let x = W * 0.9;
         for (let j = PARTS.floor; j + 1 < outline.length; j++) {
-          const [x0, y0] = outline[j]!, [x1, y1] = outline[j + 1]!;
-          if (y0 <= py && y1 >= py) { x = lerp(x0, x1, (py - y0) / Math.max(1e-6, y1 - y0)); break; }
+          const [x0, y0] = outline[j]!,
+            [x1, y1] = outline[j + 1]!;
+          if (y0 <= py && y1 >= py) {
+            x = lerp(x0, x1, (py - y0) / Math.max(1e-6, y1 - y0));
+            break;
+          }
         }
         // Flare, its outer edge, and the lining behind it.
-        const out = (d: number, ox: number): number[] => [side * (x + ox), centre + Math.sin(a) * (r + d), z + Math.cos(a) * (r + d)];
+        const out = (d: number, ox: number): number[] => [
+          side * (x + ox),
+          centre + Math.sin(a) * (r + d),
+          z + Math.cos(a) * (r + d),
+        ];
         lip.push(...out(0.034, -0.002), ...out(0.016, 0.007), ...out(-0.003, 0.009), ...out(-0.008, -0.03));
         well.push(side * (x - 0.02), py, pz, side * inner, py, pz, side * inner, centre, z);
         if (i === STEPS) continue;
@@ -272,9 +512,15 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
         index.push(k, k + 3, k + 1, k + 1, k + 3, k + 4, k + 1, k + 4, k + 2);
       }
       const strip = (points: number[], width: number): BufferGeometry => {
-        const g = new BufferGeometry(), f: number[] = [];
+        const g = new BufferGeometry(),
+          f: number[] = [];
         g.setAttribute('position', new Float32BufferAttribute(points, 3));
-        for (let i = 0; i < STEPS; i++) for (let j = 0; j + 1 < width; j++) { const a = i * width + j, c = a + width; f.push(...(side > 0 ? [a, c, a + 1, a + 1, c, c + 1] : [a, a + 1, c, a + 1, c + 1, c])); }
+        for (let i = 0; i < STEPS; i++)
+          for (let j = 0; j + 1 < width; j++) {
+            const a = i * width + j,
+              c = a + width;
+            f.push(...(side > 0 ? [a, c, a + 1, a + 1, c, c + 1] : [a, a + 1, c, a + 1, c + 1, c]));
+          }
         g.setIndex(f);
         g.computeVertexNormals();
         return g;
@@ -287,8 +533,32 @@ export function createBodyModel(config: CarConfig, m: BodyMaterials): Group {
       add(strip(lip, 4), m.paint, 'arch');
     }
   }
-  add(project.panel('front', (u, v) => [W * lerp(-0.4, 0.4, u) * (1 - 0.12 * v), y(lerp(0.165, 0.262, v))], 40, 10, 0.006), m.trim, 'grille');
-  add(project.panel('rear', (u, v) => [W * lerp(-0.79, 0.79, u), y(lerp(0.53, 0.562, v) - 0.02 * (u * 2 - 1) ** 4)], 64, 4, 0.008), m.taillight, 'taillight');
-  add(project.panel('rear', (u, v) => [W * lerp(-0.64, 0.64, u) * (1 - 0.1 * v), y(lerp(0.232, 0.33, v))], 48, 10, 0.006), m.trim, 'diffuser');
+  add(
+    project.panel(
+      'front',
+      (u, v) => [W * lerp(-0.4, 0.4, u) * (1 - 0.12 * v), y(lerp(0.165, 0.262, v))],
+      40,
+      10,
+      0.006,
+    ),
+    m.trim,
+    'grille',
+  );
+  add(
+    project.panel(
+      'rear',
+      (u, v) => [W * lerp(-0.79, 0.79, u), y(lerp(0.53, 0.562, v) - 0.02 * (u * 2 - 1) ** 4)],
+      64,
+      4,
+      0.008,
+    ),
+    m.taillight,
+    'taillight',
+  );
+  add(
+    project.panel('rear', (u, v) => [W * lerp(-0.64, 0.64, u) * (1 - 0.1 * v), y(lerp(0.232, 0.33, v))], 48, 10, 0.006),
+    m.trim,
+    'diffuser',
+  );
   return group;
 }

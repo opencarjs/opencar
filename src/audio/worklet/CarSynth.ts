@@ -10,10 +10,34 @@ const PATIENCE = 0.35;
 export class CarSynth {
   private engine: FiringOrder | null = null;
   private state: SoundState = {
-    rpm: 0, throttle: 0, cut: false, ignition: false, interval: 1 / 60, gearMesh: 0, finalMesh: 0, shaftRate: 0, driveLoad: 0, straightCut: 0, rattle: 0,
-    speed: 0, squeal: [0, 0, 0, 0], load: [1, 1, 1, 1], contact: 1, looseness: 0,
+    rpm: 0,
+    throttle: 0,
+    cut: false,
+    ignition: false,
+    interval: 1 / 60,
+    gearMesh: 0,
+    finalMesh: 0,
+    shaftRate: 0,
+    driveLoad: 0,
+    straightCut: 0,
+    rattle: 0,
+    speed: 0,
+    squeal: [0, 0, 0, 0],
+    load: [1, 1, 1, 1],
+    contact: 1,
+    looseness: 0,
   };
-  private levels: SoundLevels = { engine: 1, whine: 1, shift: 1, rattle: 1, squeal: 1, squealPitch: 720, roll: 1, wind: 1, impact: 1 };
+  private levels: SoundLevels = {
+    engine: 1,
+    whine: 1,
+    shift: 1,
+    rattle: 1,
+    squeal: 1,
+    squealPitch: 720,
+    roll: 1,
+    wind: 1,
+    impact: 1,
+  };
   private silence = Infinity;
   private readonly presence: Smooth;
   private readonly noise = new Noise(0x1f123bb5);
@@ -57,18 +81,43 @@ export class CarSynth {
     const smooth = (seconds: number): Smooth => new Smooth(seconds, rate);
     this.presence = smooth(0.06);
     this.ear = new Ear(ENGINE_RATE / rate);
-    this.gearMesh = smooth(0.025); this.finalMesh = smooth(0.025); this.load = smooth(0.03);
-    this.speed = smooth(0.08); this.looseness = smooth(0.08); this.contact = smooth(0.02);
+    this.gearMesh = smooth(0.025);
+    this.finalMesh = smooth(0.025);
+    this.load = smooth(0.03);
+    this.speed = smooth(0.08);
+    this.looseness = smooth(0.08);
+    this.contact = smooth(0.02);
     this.clunk = new Burst(0.018, rate);
-    this.clunkModes = ([[165, 7], [410, 11], [980, 14], [2150, 12]] as const).map(([f, q]) => new Resonator(f, q, rate));
+    this.clunkModes = (
+      [
+        [165, 7],
+        [410, 11],
+        [980, 14],
+        [2150, 12],
+      ] as const
+    ).map(([f, q]) => new Resonator(f, q, rate));
     this.rattleMode = new Resonator(1450, 5, rate);
     this.squeals = [0, 1, 2, 3].map(() => ({ amount: smooth(0.05), phase: 0, drift: new OnePole(9, rate) }));
     this.scrub = new Resonator(950, 0.8, rate);
-    this.rollLow = new OnePole(400, rate); this.rollLower = new OnePole(90, rate);
+    this.rollLow = new OnePole(400, rate);
+    this.rollLower = new OnePole(90, rate);
     this.stones = new Resonator(2100, 1.6, rate);
-    this.windLow = new OnePole(600, rate); this.windHigh = new OnePole(140, rate); this.gust = new OnePole(1.2, rate);
-    this.thump = new Burst(0.085, rate); this.crunch = new Burst(0.11, rate); this.tinkle = new Burst(0.35, rate);
-    this.panel = ([[235, 9], [395, 12], [690, 14], [1180, 15], [1930, 12], [3100, 9]] as const).map(([f, q]) => new Resonator(f, q, rate));
+    this.windLow = new OnePole(600, rate);
+    this.windHigh = new OnePole(140, rate);
+    this.gust = new OnePole(1.2, rate);
+    this.thump = new Burst(0.085, rate);
+    this.crunch = new Burst(0.11, rate);
+    this.tinkle = new Burst(0.35, rate);
+    this.panel = (
+      [
+        [235, 9],
+        [395, 12],
+        [690, 14],
+        [1180, 15],
+        [1930, 12],
+        [3100, 9],
+      ] as const
+    ).map(([f, q]) => new Resonator(f, q, rate));
     this.glass = new Resonator(5200, 6, rate);
   }
 
@@ -117,11 +166,16 @@ export class CarSynth {
     }
     if (this.engine) this.ear.read(this.engine, engineLeft, engineRight);
     const s = this.state;
-    this.gearMesh.target = s.gearMesh; this.finalMesh.target = s.finalMesh; this.load.target = s.driveLoad;
-    this.speed.target = s.speed; this.looseness.target = s.looseness; this.contact.target = s.contact;
+    this.gearMesh.target = s.gearMesh;
+    this.finalMesh.target = s.finalMesh;
+    this.load.target = s.driveLoad;
+    this.speed.target = s.speed;
+    this.looseness.target = s.looseness;
+    this.contact.target = s.contact;
     this.tuneRoad();
     for (let i = 0; i < frames; i++) {
-      const presence = this.presence.next(), gain = presence * this.levels.engine;
+      const presence = this.presence.next(),
+        gain = presence * this.levels.engine;
       engineLeft[i] = engineLeft[i]! * gain;
       engineRight[i] = engineRight[i]! * gain;
       transmission[i] = this.gears() * presence;
@@ -131,7 +185,10 @@ export class CarSynth {
 
   private gears(): number {
     const { rate, levels, state: s, noise } = this;
-    const load = this.load.next(), pull = Math.min(1, Math.abs(load)), gearHz = this.gearMesh.next(), finalHz = this.finalMesh.next();
+    const load = this.load.next(),
+      pull = Math.min(1, Math.abs(load)),
+      gearHz = this.gearMesh.next(),
+      finalHz = this.finalMesh.next();
     this.gearPhase = (this.gearPhase + gearHz / rate) % 1;
     this.finalPhase = (this.finalPhase + finalHz / rate) % 1;
     this.shaftPhase = (this.shaftPhase + s.shaftRate / rate) % 1;
@@ -144,14 +201,17 @@ export class CarSynth {
     if (load !== 0) this.lastLoad = load;
 
     // Straight-cut teeth meet all at once, so they are louder and richer in harmonics than helical ones.
-    const cut = s.straightCut, g = TAU * this.gearPhase, f = TAU * this.finalPhase;
+    const cut = s.straightCut,
+      g = TAU * this.gearPhase,
+      f = TAU * this.finalPhase;
     const fade = (hz: number): number => Math.min(1, hz / 180) * (1 / (1 + (hz / 5200) ** 2));
     const wobble = 1 + 0.16 * Math.sin(TAU * this.shaftPhase);
     const gear = (Math.sin(g) + cut * (0.55 * Math.sin(2 * g + 0.4) + 0.3 * Math.sin(3 * g + 1.1))) * fade(gearHz);
     const final = (Math.sin(f) + (0.2 + 0.3 * cut) * Math.sin(2 * f + 0.7)) * fade(finalHz);
-    const whine = (gear * (0.035 + 0.2 * cut) + final * (0.028 + 0.05 * cut)) * (0.22 + 0.78 * pull) * wobble * levels.whine;
+    const whine =
+      (gear * (0.035 + 0.2 * cut) + final * (0.028 + 0.05 * cut)) * (0.22 + 0.78 * pull) * wobble * levels.whine;
 
-    if (s.rattle > 0 && noise.unit() < (s.rpm / 60) * 6 / rate) this.rattleHit = 0.4 + 0.6 * noise.unit();
+    if (s.rattle > 0 && noise.unit() < ((s.rpm / 60) * 6) / rate) this.rattleHit = 0.4 + 0.6 * noise.unit();
     this.rattleHit *= 0.985;
     const rattle = this.rattleMode.run(this.rattleHit * noise.next()) * s.rattle * 0.5 * levels.rattle;
 
@@ -169,14 +229,20 @@ export class CarSynth {
   }
 
   private road(): number {
-    const { noise, levels, rate } = this, loads = this.state.load, squeals = this.state.squeal;
-    const v = this.speed.next(), loose = this.looseness.next(), contact = this.contact.next();
+    const { noise, levels, rate } = this,
+      loads = this.state.load,
+      squeals = this.state.squeal;
+    const v = this.speed.next(),
+      loose = this.looseness.next(),
+      contact = this.contact.next();
 
-    let squeal = 0, rub = 0;
+    let squeal = 0,
+      rub = 0;
     for (let i = 0; i < 4; i++) {
       const q = this.squeals[i]!;
       q.amount.target = squeals[i]!;
-      const amount = q.amount.next(), drift = q.drift.low(noise.next());
+      const amount = q.amount.next(),
+        drift = q.drift.low(noise.next());
       if (amount < 1e-4) continue;
       rub += amount;
       // Stick-slip of the tread: the pitch sinks under load and wanders as the blocks let go.
@@ -196,7 +262,8 @@ export class CarSynth {
     const gravel = this.stones.run(this.stone * noise.next()) * 0.55 * Math.min(1, v / 8);
     const roll = (rumble * pace * (0.5 + 1.5 * loose) + gravel) * contact * levels.roll;
 
-    const air = noise.next(), body = this.windLow.low(air);
+    const air = noise.next(),
+      body = this.windLow.low(air);
     const gust = 1 + 9 * this.gust.low(noise.next());
     const wind = (body - this.windHigh.low(body)) * (v / 55) ** 2 * gust * 0.8 * levels.wind;
     return pavement + roll + wind;
@@ -204,7 +271,9 @@ export class CarSynth {
 
   private crash(): number {
     const { noise, levels, rate } = this;
-    const t = this.thump.next(), c = this.crunch.next(), g = this.tinkle.next();
+    const t = this.thump.next(),
+      c = this.crunch.next(),
+      g = this.tinkle.next();
     if (t + c + g < 1e-5) return 0;
     this.thumpPhase = (this.thumpPhase + (42 + 45 * t) / rate) % 1;
     const tearing = c * noise.next() * (noise.unit() < 0.3 ? 2.2 : 0.5);

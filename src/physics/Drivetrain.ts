@@ -74,13 +74,25 @@ export class Drivetrain {
     this.ignition = true;
     this.limiting = false;
     this.sinceShift = 10;
-    this.boost = this.throttle = this.shiftThrottle = this.limiterTime = this.starter = this.clutchTorque = this.engineTorque = 0;
+    this.boost =
+      this.throttle =
+      this.shiftThrottle =
+      this.limiterTime =
+      this.starter =
+      this.clutchTorque =
+      this.engineTorque =
+        0;
   }
 
   /** Picks a gear for the speed the wheels already have, and brings the revs up to it. */
   matchSpeed(wheels: readonly Wheel[]): void {
-    const { engine: e, transmission: t } = this.config, { gears } = t;
-    for (this.gear = 1; this.gear < gears.length && this.measureShaft(wheels) / RPM > (t.upshiftRpmLight + t.upshiftRpmFull) / 2; ) this.gear++;
+    const { engine: e, transmission: t } = this.config,
+      { gears } = t;
+    for (
+      this.gear = 1;
+      this.gear < gears.length && this.measureShaft(wheels) / RPM > (t.upshiftRpmLight + t.upshiftRpmFull) / 2;
+    )
+      this.gear++;
     this.engineSpeed = clamp(this.measureShaft(wheels), e.idleRpm * RPM, e.limiterRpm * RPM);
   }
 
@@ -110,16 +122,19 @@ export class Drivetrain {
 
   /** Decides on automatic gear changes. `speed` is road speed in m/s. */
   updateAutomatic(pedal: number, braking: boolean, speed: number, dt: number): void {
-    const t = this.config.transmission, { limiterRpm } = this.config.engine;
+    const t = this.config.transmission,
+      { limiterRpm } = this.config.engine;
     // Lifting off holds the gear for a while instead of shifting up at once.
     this.shiftThrottle += (pedal - this.shiftThrottle) * ease(dt, pedal > this.shiftThrottle ? 0.08 : 1.8);
     this.limiterTime = this.rpm > limiterRpm * 0.985 ? this.limiterTime + dt : 0;
     if (this.gear < 1 || this.shift || this.sinceShift < 0.35) return;
     const up = lerp(t.upshiftRpmLight, t.upshiftRpmFull, this.shiftThrottle);
     const down = lerp(t.downshiftRpmLight, t.downshiftRpmFull, this.shiftThrottle);
-    const rpmIn = (gear: number): number => (speed / this.config.tires.rear.radius) * this.ratio(gear) / RPM;
-    if (this.gear < t.gears.length && !braking && (rpmIn(this.gear) > up || this.limiterTime > 0.35)) this.selectGear(this.gear + 1);
-    else if (this.gear > 1 && rpmIn(this.gear) < down && rpmIn(this.gear - 1) < Math.min(up * 0.93, limiterRpm * 0.95)) this.selectGear(this.gear - 1);
+    const rpmIn = (gear: number): number => ((speed / this.config.tires.rear.radius) * this.ratio(gear)) / RPM;
+    if (this.gear < t.gears.length && !braking && (rpmIn(this.gear) > up || this.limiterTime > 0.35))
+      this.selectGear(this.gear + 1);
+    else if (this.gear > 1 && rpmIn(this.gear) < down && rpmIn(this.gear - 1) < Math.min(up * 0.93, limiterRpm * 0.95))
+      this.selectGear(this.gear - 1);
   }
 
   /** Runs once per physics step: shifting, boost and the throttle body. */
@@ -148,7 +163,8 @@ export class Drivetrain {
     this.boost += (available - this.boost) * ease(dt, available > this.boost ? b.spoolTime : 0.12);
 
     if (t.autoClutch) {
-      const shaftRpm = Math.abs(this.shaftSpeed) / RPM, low = e.idleRpm * 1.05;
+      const shaftRpm = Math.abs(this.shaftSpeed) / RPM,
+        low = e.idleRpm * 1.05;
       const launch = clamp01((this.rpm - low) / Math.max(1, t.launchRpm - low)) ** 3;
       const rolling = smoothstep(e.idleRpm * 0.9, e.idleRpm * 1.3, shaftRpm);
       const feed = t.clutchEngageTime > 0 ? clamp01((this.sinceShift - t.shiftTime) / t.clutchEngageTime) : 1;
@@ -210,11 +226,20 @@ export class Drivetrain {
     }
   }
 
-  private lock(c: DifferentialConfig, a: readonly Wheel[], b: readonly Wheel[], torque: number, coasting: boolean, dt: number): void {
+  private lock(
+    c: DifferentialConfig,
+    a: readonly Wheel[],
+    b: readonly Wheel[],
+    torque: number,
+    coasting: boolean,
+    dt: number,
+  ): void {
     if (c.type === 'open') return;
-    const capacity = c.type === 'locked' ? Infinity : c.preload + Math.abs(torque) * (coasting ? c.coastLock : c.powerLock);
+    const capacity =
+      c.type === 'locked' ? Infinity : c.preload + Math.abs(torque) * (coasting ? c.coastLock : c.powerLock);
     const mean = (side: readonly Wheel[]): number => side.reduce((sum, w) => sum + w.spin, 0) / side.length;
-    const give = (side: readonly Wheel[]): number => side.reduce((sum, w) => sum + 1 / (side.length ** 2 * w.tireConfig.inertia), 0);
+    const give = (side: readonly Wheel[]): number =>
+      side.reduce((sum, w) => sum + 1 / (side.length ** 2 * w.tireConfig.inertia), 0);
     const transfer = clamp((mean(a) - mean(b)) / ((give(a) + give(b)) * dt), -capacity, capacity);
     for (const w of a) w.spin -= (transfer * dt) / (a.length * w.tireConfig.inertia);
     for (const w of b) w.spin += (transfer * dt) / (b.length * w.tireConfig.inertia);

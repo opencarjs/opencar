@@ -1,4 +1,5 @@
-import { BufferAttribute, Matrix4, Mesh, Vector3, type BufferGeometry, type Object3D } from 'three';
+import { BufferAttribute, type BufferGeometry, Matrix4, Mesh, type Object3D, Vector3 } from 'three';
+
 import type { CarConfig } from '../config/index.js';
 import { clamp01, noise3, smoothstep } from '../physics/math.js';
 import type { SoftBody } from '../physics/SoftBody.js';
@@ -42,24 +43,50 @@ export class SoftSkin {
     const geometry = (mesh.geometry = mesh.geometry.clone());
     const source = geometry.getAttribute('position');
     if (!source) return;
-    const { body } = this, count = source.count, matrix = toCar.clone().multiply(mesh.matrixWorld);
-    const rest = new Float32Array(count * 3), cells = new Uint32Array(count), fractions = new Float32Array(count * 3), v = new Vector3();
+    const { body } = this,
+      count = source.count,
+      matrix = toCar.clone().multiply(mesh.matrixWorld);
+    const rest = new Float32Array(count * 3),
+      cells = new Uint32Array(count),
+      fractions = new Float32Array(count * 3),
+      v = new Vector3();
     for (let i = 0; i < count; i++) {
-      v.fromBufferAttribute(source, i).applyMatrix4(matrix).toArray(rest, i * 3);
+      v.fromBufferAttribute(source, i)
+        .applyMatrix4(matrix)
+        .toArray(rest, i * 3);
       const fx = clamp01((v.x - body.min.x) / body.size.x) * (body.nx - 1);
       const fy = clamp01((v.y - body.min.y) / body.size.y) * (body.ny - 1);
       const fz = clamp01((v.z - body.min.z) / body.size.z) * (body.nz - 1);
-      const cx = Math.min(body.nx - 2, Math.floor(fx)), cy = Math.min(body.ny - 2, Math.floor(fy)), cz = Math.min(body.nz - 2, Math.floor(fz));
+      const cx = Math.min(body.nx - 2, Math.floor(fx)),
+        cy = Math.min(body.ny - 2, Math.floor(fy)),
+        cz = Math.min(body.nz - 2, Math.floor(fz));
       cells[i] = body.index(cx, cy, cz);
       fractions.set([fx - cx, fy - cy, fz - cz], i * 3);
     }
     // Plain float buffers, whatever packing the source used.
-    geometry.setAttribute('position', new BufferAttribute(Float32Array.from({ length: count * 3 }, (_, i) => source.getComponent((i / 3) | 0, i % 3)), 3));
+    geometry.setAttribute(
+      'position',
+      new BufferAttribute(
+        Float32Array.from({ length: count * 3 }, (_, i) => source.getComponent((i / 3) | 0, i % 3)),
+        3,
+      ),
+    );
     const normal = geometry.getAttribute('normal');
-    const restNormals = normal ? Float32Array.from({ length: count * 3 }, (_, i) => normal.getComponent((i / 3) | 0, i % 3)) : null;
+    const restNormals = normal
+      ? Float32Array.from({ length: count * 3 }, (_, i) => normal.getComponent((i / 3) | 0, i % 3))
+      : null;
     if (restNormals) geometry.setAttribute('normal', new BufferAttribute(restNormals.slice(), 3));
     const faceNormals = restNormals && vertexNormals(geometry, new Float32Array(count * 3));
-    this.skins.push({ geometry, toMesh: matrix.clone().invert(), rest, cells, fractions, restNormals, faceNormals, creases: null });
+    this.skins.push({
+      geometry,
+      toMesh: matrix.clone().invert(),
+      rest,
+      cells,
+      fractions,
+      restNormals,
+      faceNormals,
+      creases: null,
+    });
   }
 
   /** Call once per frame. Does nothing while the body keeps its shape. */
@@ -72,23 +99,45 @@ export class SoftSkin {
   }
 
   private bend(skin: Skin, creaseDepth: number, creaseFrequency: number): void {
-    const { body: { nx, ny }, offsets } = this, { rest, cells, fractions, geometry, toMesh } = skin;
-    const position = geometry.getAttribute('position') as BufferAttribute, out = position.array as Float32Array, m = toMesh.elements;
-    const up = nx, along = nx * ny, corners = [0, 1, up, up + 1, along, along + 1, along + up, along + up + 1];
+    const {
+        body: { nx, ny },
+        offsets,
+      } = this,
+      { rest, cells, fractions, geometry, toMesh } = skin;
+    const position = geometry.getAttribute('position') as BufferAttribute,
+      out = position.array as Float32Array,
+      m = toMesh.elements;
+    const up = nx,
+      along = nx * ny,
+      corners = [0, 1, up, up + 1, along, along + 1, along + up, along + up + 1];
     for (let i = 0; i < cells.length; i++) {
-      const p = i * 3, x = fractions[p]!, y = fractions[p + 1]!, z = fractions[p + 2]!, cell = cells[i]!;
-      let dx = 0, dy = 0, dz = 0;
+      const p = i * 3,
+        x = fractions[p]!,
+        y = fractions[p + 1]!,
+        z = fractions[p + 2]!,
+        cell = cells[i]!;
+      let dx = 0,
+        dy = 0,
+        dz = 0;
       for (let c = 0; c < 8; c++) {
-        const w = (c & 1 ? x : 1 - x) * (c & 2 ? y : 1 - y) * (c & 4 ? z : 1 - z), n = (cell + corners[c]!) * 3;
-        dx += w * offsets[n]!; dy += w * offsets[n + 1]!; dz += w * offsets[n + 2]!;
+        const w = (c & 1 ? x : 1 - x) * (c & 2 ? y : 1 - y) * (c & 4 ? z : 1 - z),
+          n = (cell + corners[c]!) * 3;
+        dx += w * offsets[n]!;
+        dy += w * offsets[n + 1]!;
+        dz += w * offsets[n + 2]!;
       }
       const bent = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (bent > 0.02 && creaseDepth > 0) {
         // The lattice is smooth; torn sheet metal is not.
-        const creases = (skin.creases ??= makeCreases(rest, creaseFrequency)), k = creaseDepth * smoothstep(0.02, 0.28, bent);
-        dx += k * creases[p]!; dy += k * creases[p + 1]!; dz += k * creases[p + 2]!;
+        const creases = (skin.creases ??= makeCreases(rest, creaseFrequency)),
+          k = creaseDepth * smoothstep(0.02, 0.28, bent);
+        dx += k * creases[p]!;
+        dy += k * creases[p + 1]!;
+        dz += k * creases[p + 2]!;
       }
-      const cx = rest[p]! + dx, cy = rest[p + 1]! + dy, cz = rest[p + 2]! + dz;
+      const cx = rest[p]! + dx,
+        cy = rest[p + 1]! + dy,
+        cz = rest[p + 2]! + dz;
       out[p] = m[0]! * cx + m[4]! * cy + m[8]! * cz + m[12]!;
       out[p + 1] = m[1]! * cx + m[5]! * cy + m[9]! * cz + m[13]!;
       out[p + 2] = m[2]! * cx + m[6]! * cy + m[10]! * cz + m[14]!;
@@ -98,12 +147,17 @@ export class SoftSkin {
     const { restNormals, faceNormals } = skin;
     if (!restNormals || !faceNormals) return;
     // Add the change in shape to the authored normals, which keeps hard edges and baked shading.
-    const normal = geometry.getAttribute('normal') as BufferAttribute, n = normal.array as Float32Array;
+    const normal = geometry.getAttribute('normal') as BufferAttribute,
+      n = normal.array as Float32Array;
     vertexNormals(geometry, n);
     for (let p = 0; p < n.length; p += 3) {
-      const ax = restNormals[p]! + n[p]! - faceNormals[p]!, ay = restNormals[p + 1]! + n[p + 1]! - faceNormals[p + 1]!, az = restNormals[p + 2]! + n[p + 2]! - faceNormals[p + 2]!;
+      const ax = restNormals[p]! + n[p]! - faceNormals[p]!,
+        ay = restNormals[p + 1]! + n[p + 1]! - faceNormals[p + 1]!,
+        az = restNormals[p + 2]! + n[p + 2]! - faceNormals[p + 2]!;
       const length = Math.hypot(ax, ay, az) || 1;
-      n[p] = ax / length; n[p + 1] = ay / length; n[p + 2] = az / length;
+      n[p] = ax / length;
+      n[p + 1] = ay / length;
+      n[p + 2] = az / length;
     }
     normal.needsUpdate = true;
   }
@@ -124,26 +178,46 @@ function makeCreases(rest: Float32Array, frequency: number): Float32Array {
   // Folding |noise| gives sharp ridges between flat facets.
   const ridge = (x: number, y: number, z: number): number => 1 - 2.4 * Math.abs(noise3(x, y, z));
   for (let p = 0; p < rest.length; p += 3) {
-    const x = rest[p]! * frequency, y = rest[p + 1]! * frequency, z = rest[p + 2]! * frequency;
-    out[p] = ridge(x, y, z) * 0.7; out[p + 1] = ridge(x + 31.4, y + 7.7, z); out[p + 2] = ridge(x, y + 19.1, z + 53.3);
+    const x = rest[p]! * frequency,
+      y = rest[p + 1]! * frequency,
+      z = rest[p + 2]! * frequency;
+    out[p] = ridge(x, y, z) * 0.7;
+    out[p + 1] = ridge(x + 31.4, y + 7.7, z);
+    out[p + 2] = ridge(x, y + 19.1, z + 53.3);
   }
   return out;
 }
 
 /** Area-weighted vertex normals, written to `out`. */
 function vertexNormals(geometry: BufferGeometry, out: Float32Array): Float32Array {
-  const p = geometry.getAttribute('position').array, index = geometry.getIndex()?.array, corners = index ? index.length : p.length / 3;
+  const p = geometry.getAttribute('position').array,
+    index = geometry.getIndex()?.array,
+    corners = index ? index.length : p.length / 3;
   out.fill(0);
   for (let i = 0; i + 2 < corners; i += 3) {
-    const a = (index ? index[i]! : i) * 3, b = (index ? index[i + 1]! : i + 1) * 3, c = (index ? index[i + 2]! : i + 2) * 3;
-    const ux = p[b]! - p[a]!, uy = p[b + 1]! - p[a + 1]!, uz = p[b + 2]! - p[a + 2]!;
-    const vx = p[c]! - p[a]!, vy = p[c + 1]! - p[a + 1]!, vz = p[c + 2]! - p[a + 2]!;
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-    for (const q of [a, b, c]) { out[q] = out[q]! + nx; out[q + 1] = out[q + 1]! + ny; out[q + 2] = out[q + 2]! + nz; }
+    const a = (index ? index[i]! : i) * 3,
+      b = (index ? index[i + 1]! : i + 1) * 3,
+      c = (index ? index[i + 2]! : i + 2) * 3;
+    const ux = p[b]! - p[a]!,
+      uy = p[b + 1]! - p[a + 1]!,
+      uz = p[b + 2]! - p[a + 2]!;
+    const vx = p[c]! - p[a]!,
+      vy = p[c + 1]! - p[a + 1]!,
+      vz = p[c + 2]! - p[a + 2]!;
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx;
+    for (const q of [a, b, c]) {
+      out[q] = out[q]! + nx;
+      out[q + 1] = out[q + 1]! + ny;
+      out[q + 2] = out[q + 2]! + nz;
+    }
   }
   for (let q = 0; q < out.length; q += 3) {
     const length = Math.hypot(out[q]!, out[q + 1]!, out[q + 2]!) || 1;
-    out[q] = out[q]! / length; out[q + 1] = out[q + 1]! / length; out[q + 2] = out[q + 2]! / length;
+    out[q] = out[q]! / length;
+    out[q + 1] = out[q + 1]! / length;
+    out[q + 2] = out[q + 2]! / length;
   }
   return out;
 }

@@ -1,4 +1,16 @@
-import { BoxGeometry, CanvasTexture, CylinderGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, RepeatWrapping, SRGBColorSpace, type BufferGeometry, type Material } from 'three';
+import {
+  BoxGeometry,
+  type BufferGeometry,
+  CanvasTexture,
+  CylinderGeometry,
+  Group,
+  type Material,
+  Mesh,
+  MeshStandardMaterial,
+  PlaneGeometry,
+  RepeatWrapping,
+  SRGBColorSpace,
+} from 'three';
 
 function pavement(): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -25,7 +37,14 @@ function pavement(): CanvasTexture {
 /** A proving ground: everything here is plain three.js geometry that `MeshWorld` can read. */
 export function createTrack(): Group {
   const track = new Group();
-  const add = (geometry: BufferGeometry, material: Material, x: number, y: number, z: number, surface = 'concrete'): Mesh => {
+  const add = (
+    geometry: BufferGeometry,
+    material: Material,
+    x: number,
+    y: number,
+    z: number,
+    surface = 'concrete',
+  ): Mesh => {
     const mesh = new Mesh(geometry, material);
     mesh.position.set(x, y, z);
     mesh.userData['surface'] = surface;
@@ -36,7 +55,14 @@ export function createTrack(): Group {
   const concrete = new MeshStandardMaterial({ color: '#b9b5aa', roughness: 0.9 });
   const marker = new MeshStandardMaterial({ color: '#e2622f', roughness: 0.7 });
 
-  add(new PlaneGeometry(800, 800).rotateX(-Math.PI / 2), new MeshStandardMaterial({ map: pavement(), roughness: 0.95 }), 0, 0, 0, 'asphalt').castShadow = false;
+  add(
+    new PlaneGeometry(800, 800).rotateX(-Math.PI / 2),
+    new MeshStandardMaterial({ map: pavement(), roughness: 0.95 }),
+    0,
+    0,
+    0,
+    'asphalt',
+  ).castShadow = false;
   // Loose and slippery strips, laid just above the pavement.
   add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#8d7a5c', roughness: 1 }), 26, 0, 40, 'gravel');
   add(new BoxGeometry(14, 0.04, 70), new MeshStandardMaterial({ color: '#566b3a', roughness: 1 }), 42, 0, 40, 'grass');
@@ -47,7 +73,8 @@ export function createTrack(): Group {
   const ramp = add(new BoxGeometry(8, 0.5, 16), concrete, -30, 1.15, 20);
   ramp.rotation.x = -0.19;
   // Speed bumps and a washboard.
-  for (let i = 0; i < 3; i++) add(new CylinderGeometry(0.5, 0.5, 9, 20).rotateZ(Math.PI / 2), marker, 12, -0.4, 20 + i * 9);
+  for (let i = 0; i < 3; i++)
+    add(new CylinderGeometry(0.5, 0.5, 9, 20).rotateZ(Math.PI / 2), marker, 12, -0.4, 20 + i * 9);
   for (let i = 0; i < 20; i++) add(new BoxGeometry(5, 0.07, 0.35), concrete, -50, 0, i * 1.3);
   add(new BoxGeometry(1.5, 3, 60), concrete, -64, 1.5, 40);
   return track;

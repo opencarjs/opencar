@@ -25,9 +25,27 @@ interface Exports {
 
 /** Our option names against firing-order's field names. */
 const NUMBER_FIELDS = {
-  crossoverMix: 'crossMix', headerDiameter: 'headerDia', displacement: 'litres', boreStrokeRatio: 'boreStroke', compressionRatio: 'compression', breathing: 'breath',
-  combustionVariation: 'burnVar', intakeRunnerLength: 'runnerLen', intakeDuctLength: 'ductLen', plenumVolume: 'plenum', boostPressure: 'boostBar', spoolTime: 'spool',
-  whistle: 'whistle', rasp: 'steep', crackle: 'crackle', catalyst: 'catalyst', exhaustHiss: 'exNoise', intakeHiss: 'intakeHiss', exhaustLevel: 'exLevel', intakeLevel: 'inLevel', mechanicalLevel: 'mechLevel',
+  crossoverMix: 'crossMix',
+  headerDiameter: 'headerDia',
+  displacement: 'litres',
+  boreStrokeRatio: 'boreStroke',
+  compressionRatio: 'compression',
+  breathing: 'breath',
+  combustionVariation: 'burnVar',
+  intakeRunnerLength: 'runnerLen',
+  intakeDuctLength: 'ductLen',
+  plenumVolume: 'plenum',
+  boostPressure: 'boostBar',
+  spoolTime: 'spool',
+  whistle: 'whistle',
+  rasp: 'steep',
+  crackle: 'crackle',
+  catalyst: 'catalyst',
+  exhaustHiss: 'exNoise',
+  intakeHiss: 'intakeHiss',
+  exhaustLevel: 'exLevel',
+  intakeLevel: 'inLevel',
+  mechanicalLevel: 'mechLevel',
 } as const satisfies { readonly [K in keyof EngineSoundOverrides]?: string };
 
 const INDUCTION = { natural: 0, turbo: 1, supercharger: 2 } as const;
@@ -40,14 +58,17 @@ export class FiringOrder {
 
   constructor(module: WebAssembly.Module) {
     const nothing = (): number => 0;
-    const instance = new WebAssembly.Instance(module, { wasi_snapshot_preview1: { fd_close: nothing, fd_seek: nothing, fd_write: nothing } });
+    const instance = new WebAssembly.Instance(module, {
+      wasi_snapshot_preview1: { fd_close: nothing, fd_seek: nothing, fd_write: nothing },
+    });
     this.exports = instance.exports as unknown as Exports;
     this.exports._initialize();
   }
 
   /** Builds and calibrates the configured engine. Takes 50 to 250 ms, so never call it on the audio thread. */
   build(config: CarConfig, seed = 0): void {
-    const x = this.exports, { model, overrides: o } = config.audio.engine;
+    const x = this.exports,
+      { model, overrides: o } = config.audio.engine;
     this.text(model);
     if (!x.fo_begin()) throw new Error(`Unknown engine model "${model}"`);
     this.number('idle', config.engine.idleRpm);
@@ -98,7 +119,8 @@ export class FiringOrder {
   }
 
   restore(snapshot: ArrayBuffer): void {
-    const { memory } = this.exports, missing = snapshot.byteLength - memory.buffer.byteLength;
+    const { memory } = this.exports,
+      missing = snapshot.byteLength - memory.buffer.byteLength;
     if (missing > 0) memory.grow(missing / 65_536);
     new Uint8Array(memory.buffer).set(new Uint8Array(snapshot));
   }
@@ -109,7 +131,8 @@ export class FiringOrder {
   }
 
   private text(value: string): void {
-    const start = this.exports.fo_scratch(), memory = new Uint8Array(this.exports.memory.buffer);
+    const start = this.exports.fo_scratch(),
+      memory = new Uint8Array(this.exports.memory.buffer);
     for (let i = 0; i < value.length; i++) memory[start + i] = value.charCodeAt(i);
     memory[start + value.length] = 0;
   }

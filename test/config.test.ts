@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'bun:test';
+
 import { engineModelIds } from '../src/audio/engineModels.js';
-import { CarConfigError, carConfigJsonSchema, defaultCarConfig, extendCarConfig, parseCarConfig, resolveCarConfig } from '../src/config/index.js';
+import {
+  CarConfigError,
+  carConfigJsonSchema,
+  defaultCarConfig,
+  extendCarConfig,
+  parseCarConfig,
+  resolveCarConfig,
+} from '../src/config/index.js';
 import { presets } from '../src/config/presets.js';
 
 const issuesOf = (json: unknown): readonly { path: string; message: string }[] => {
@@ -30,13 +38,33 @@ describe('config', () => {
   });
 
   it('reports every problem at once, with paths and suggestions', () => {
-    const issues = issuesOf({ brakes: { front: { maxTorqe: 1 } }, engine: { idleRpm: 'fast' }, chassis: { mass: -5 }, drivetrain: { layout: 'fwdd' } });
-    expect(issues.map((i) => i.path).sort()).toEqual(['brakes.front.maxTorqe', 'chassis.mass', 'drivetrain.layout', 'engine.idleRpm']);
+    const issues = issuesOf({
+      brakes: { front: { maxTorqe: 1 } },
+      engine: { idleRpm: 'fast' },
+      chassis: { mass: -5 },
+      drivetrain: { layout: 'fwdd' },
+    });
+    expect(issues.map((i) => i.path).sort()).toEqual([
+      'brakes.front.maxTorqe',
+      'chassis.mass',
+      'drivetrain.layout',
+      'engine.idleRpm',
+    ]);
     expect(issues.find((i) => i.path.endsWith('maxTorqe'))!.message).toContain('maxTorque');
   });
 
   it.each([
-    [{ engine: { torqueCurve: [[0, 1], [0, 2]] } }, 'engine.torqueCurve'],
+    [
+      {
+        engine: {
+          torqueCurve: [
+            [0, 1],
+            [0, 2],
+          ],
+        },
+      },
+      'engine.torqueCurve',
+    ],
     [{ engine: { torqueCurve: [] } }, 'engine.torqueCurve'],
     [{ engine: { idleRpm: 9000 } }, 'engine.idleRpm'],
     [{ chassis: { mass: NaN } }, 'chassis.mass'],
@@ -65,7 +93,17 @@ describe('config', () => {
   });
 
   it('describes itself as JSON Schema', () => {
-    const schema = carConfigJsonSchema() as { properties: Record<string, { properties: Record<string, { default: unknown; enum?: unknown; properties: Record<string, { enum: unknown }> }> }> };
+    const schema = carConfigJsonSchema() as {
+      properties: Record<
+        string,
+        {
+          properties: Record<
+            string,
+            { default: unknown; enum?: unknown; properties: Record<string, { enum: unknown }> }
+          >;
+        }
+      >;
+    };
     expect(schema.properties['engine']!.properties['idleRpm']).toMatchObject({ type: 'number', default: 850 });
     expect(schema.properties['audio']!.properties['engine']!.properties['model']!.enum).toEqual(engineModelIds);
   });

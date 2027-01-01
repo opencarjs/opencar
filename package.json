@@ -42,9 +42,11 @@
     "build": "bun run gen && bun scripts/clean.ts && tsc -p tsconfig.build.json && bun scripts/postbuild.ts",
     "build:wasm": "bun scripts/build-wasm.ts",
     "build:playground": "bun run gen && bun build examples/playground/index.html --outdir examples/playground/dist --minify",
-    "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test",
+    "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p scripts",
     "test": "bun run gen && bun test --parallel",
-    "prepublishOnly": "bun run typecheck && bun run test && bun run build"
+    "prepublishOnly": "bun run format:check && bun run typecheck && bun run test && bun run build",
+    "format": "bun fmt --no-script",
+    "format:check": "bun fmt --no-script --check"
   },
   "peerDependencies": {
     "three": ">=0.160.0"

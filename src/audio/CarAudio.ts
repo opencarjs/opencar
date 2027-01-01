@@ -1,4 +1,5 @@
-import { Group, PositionalAudio, type AudioListener } from 'three';
+import { type AudioListener, Group, PositionalAudio } from 'three';
+
 import type { CarConfig } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp, clamp01, smoothstep } from '../physics/math.js';
@@ -29,7 +30,8 @@ function loadWorklet(context: BaseAudioContext, source: string, url?: string): P
 }
 
 /** Settings that need the engine rebuilt rather than adjusted. */
-const engineKey = ({ audio: { engine: e }, engine }: CarConfig): string => JSON.stringify([e.model, e.overrides, e.microphone, e.levelControl, engine.idleRpm, engine.limiterRpm]);
+const engineKey = ({ audio: { engine: e }, engine }: CarConfig): string =>
+  JSON.stringify([e.model, e.overrides, e.microphone, e.levelControl, engine.idleRpm, engine.limiterRpm]);
 
 /** The car's sound: exhaust, gearbox and road as three positional sources. */
 export class CarAudio extends Group {
@@ -41,7 +43,11 @@ export class CarAudio extends Group {
   private interval = 1 / 60;
 
   /** Loads the worklet and builds the engine. Sound starts once the audio context is allowed to run. */
-  static async create(simulation: CarSimulation, listener: AudioListener, options: CarAudioOptions = {}): Promise<CarAudio> {
+  static async create(
+    simulation: CarSimulation,
+    listener: AudioListener,
+    options: CarAudioOptions = {},
+  ): Promise<CarAudio> {
     // Loaded on demand: games that never turn sound on never download the engine.
     const { workletSource, wasmBase64 } = await import('./worklet.generated.js');
     await loadWorklet(listener.context, workletSource, options.workletUrl);
@@ -58,16 +64,31 @@ export class CarAudio extends Group {
   ) {
     super();
     const { context } = listener;
-    this.node = new AudioWorkletNode(context, 'opencar', { numberOfInputs: 0, numberOfOutputs: 3, outputChannelCount: [2, 1, 1] });
+    this.node = new AudioWorkletNode(context, 'opencar', {
+      numberOfInputs: 0,
+      numberOfOutputs: 3,
+      outputChannelCount: [2, 1, 1],
+    });
     this.sources = [0, 1, 2].map((output) => {
-      const gain = context.createGain(), source = new PositionalAudio(listener);
+      const gain = context.createGain(),
+        source = new PositionalAudio(listener);
       this.node.connect(gain, output);
       source.setNodeSource(gain as unknown as AudioScheduledSourceNode);
       this.add(source);
       return source;
     });
     this.unsubscribe = [
-      simulation.on('shift', ({ to }) => void (to !== 0 && this.send({ type: 'shift', strength: 0.55 + 0.45 * clamp01(Math.abs(simulation.drivetrain.engineTorque) / 200) }))),
+      simulation.on(
+        'shift',
+        ({ to }) =>
+          void (
+            to !== 0 &&
+            this.send({
+              type: 'shift',
+              strength: 0.55 + 0.45 * clamp01(Math.abs(simulation.drivetrain.engineTorque) / 200),
+            })
+          ),
+      ),
       simulation.on('collision', ({ speed, impulse }) => {
         const strength = Math.min(1.5, (speed / 13) ** 0.7) * clamp01(impulse / (simulation.body.mass * 0.25));
         // A crash reports contact on every step. Only a clearly harder hit gets its own sound.
@@ -84,7 +105,9 @@ export class CarAudio extends Group {
   }
 
   configure(config: CarConfig): void {
-    const { audio: a, chassis: c } = config, t = a.transmission, road = a.tires;
+    const { audio: a, chassis: c } = config,
+      t = a.transmission,
+      road = a.tires;
     const key = engineKey(config);
     if (key !== this.key) {
       // Building takes too long for the audio thread, so build here and ship the finished machine.
@@ -97,11 +120,22 @@ export class CarAudio extends Group {
     this.send({
       type: 'levels',
       levels: {
-        engine: a.engine.volume, whine: t.volume * t.whineVolume, shift: t.volume * t.shiftVolume, rattle: t.volume * t.rattleVolume,
-        squeal: road.volume * road.squealVolume, squealPitch: road.squealPitch, roll: road.volume * road.rollVolume, wind: road.volume * road.windVolume, impact: a.impactVolume,
+        engine: a.engine.volume,
+        whine: t.volume * t.whineVolume,
+        shift: t.volume * t.shiftVolume,
+        rattle: t.volume * t.rattleVolume,
+        squeal: road.volume * road.squealVolume,
+        squealPitch: road.squealPitch,
+        roll: road.volume * road.rollVolume,
+        wind: road.volume * road.windVolume,
+        impact: a.impactVolume,
       },
     });
-    const places = [[0.3, -c.length / 2], [0.4, c.wheelbase * 0.25], [0.2, 0]] as const;
+    const places = [
+      [0.3, -c.length / 2],
+      [0.4, c.wheelbase * 0.25],
+      [0.2, 0],
+    ] as const;
     this.sources.forEach((source, i) => {
       source.position.set(0, places[i]![0], places[i]![1]);
       source.setRefDistance(a.referenceDistance);
@@ -128,10 +162,14 @@ export class CarAudio extends Group {
 
 /** Translates the car's physical state into what its parts sound like. */
 export function describeSound(simulation: CarSimulation, interval: number): SoundState {
-  const { config, drivetrain: d, wheels } = simulation, { transmission: t } = config.audio;
-  const turns = Math.abs(d.shaftSpeed) / (2 * Math.PI), ratio = Math.abs(d.ratio());
+  const { config, drivetrain: d, wheels } = simulation,
+    { transmission: t } = config.audio;
+  const turns = Math.abs(d.shaftSpeed) / (2 * Math.PI),
+    ratio = Math.abs(d.ratio());
   const shaftRate = ratio > 0 ? (turns / ratio) * config.transmission.finalDrive : 0;
-  const peak = Math.max(...config.engine.torqueCurve.map((p) => p[1])) * (1 + (config.engine.turbo.enabled ? config.engine.turbo.torqueGain : 0));
+  const peak =
+    Math.max(...config.engine.torqueCurve.map((p) => p[1])) *
+    (1 + (config.engine.turbo.enabled ? config.engine.turbo.torqueGain : 0));
   const grounded = wheels.filter((w) => w.grounded);
   const loose = (w: (typeof wheels)[number]): number => w.surface.looseness;
   return {
@@ -145,13 +183,17 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
     shaftRate,
     driveLoad: clamp(d.clutchTorque / peak, -1, 1),
     straightCut: d.gear < 0 ? Math.max(0.8, t.straightCut) : t.straightCut,
-    rattle: d.ignition ? (1 - d.clutchEngagement) * (1 - smoothstep(config.engine.idleRpm * 1.2, config.engine.idleRpm * 2.2, d.rpm)) : 0,
+    rattle: d.ignition
+      ? (1 - d.clutchEngagement) * (1 - smoothstep(config.engine.idleRpm * 1.2, config.engine.idleRpm * 2.2, d.rpm))
+      : 0,
     speed: simulation.body.velocity.length(),
     squeal: wheels.map((w) => {
       if (!w.grounded || w.load <= 0) return 0;
       // Needs both a sliding tread and real sliding speed, or parking would squeal.
       const slidingSpeed = w.tire.slidingPower / (w.load * Math.max(0.1, w.surface.grip));
-      return smoothstep(0.75, 1.7, w.tire.slip) * smoothstep(0.35, 3, slidingSpeed) * Math.min(1.2, w.load / w.staticLoad);
+      return (
+        smoothstep(0.75, 1.7, w.tire.slip) * smoothstep(0.35, 3, slidingSpeed) * Math.min(1.2, w.load / w.staticLoad)
+      );
     }),
     load: wheels.map((w) => w.load / w.staticLoad),
     contact: grounded.length / 4,

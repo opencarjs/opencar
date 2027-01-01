@@ -1,8 +1,9 @@
 import { Quaternion, Vector3 } from 'three';
+
 import type { CarConfig } from '../config/index.js';
 import type { VehicleWorld } from '../world/VehicleWorld.js';
 import { Drivetrain } from './Drivetrain.js';
-import { Emitter, type CarEventListener, type CarEventName } from './events.js';
+import { type CarEventListener, type CarEventName, Emitter } from './events.js';
 import { clamp, clamp01, DEG, lerp, noise3, sampleCurve } from './math.js';
 import { RigidBody } from './RigidBody.js';
 import { SoftBody } from './SoftBody.js';
@@ -70,9 +71,29 @@ export class CarSimulation {
   private readonly forward = new Vector3();
   private readonly left = new Vector3();
   private readonly origin = new Vector3();
-  private readonly tmp = { a: new Vector3(), b: new Vector3(), c: new Vector3(), ray: new Vector3(), down: new Vector3(), v: new Vector3() };
+  private readonly tmp = {
+    a: new Vector3(),
+    b: new Vector3(),
+    c: new Vector3(),
+    ray: new Vector3(),
+    down: new Vector3(),
+    v: new Vector3(),
+  };
   private readonly corners = Array.from({ length: 4 }, () => ({
-    mount: new Vector3(), heading: new Vector3(), leftward: new Vector3(), mountSpeed: 0, groundSpeed: 0, reach: 0, tilt: 1, vx: 0, vy: 0, lean: 0, lift: 0, fx: 0, fy: 0, power: 0,
+    mount: new Vector3(),
+    heading: new Vector3(),
+    leftward: new Vector3(),
+    mountSpeed: 0,
+    groundSpeed: 0,
+    reach: 0,
+    tilt: 1,
+    vx: 0,
+    vy: 0,
+    lean: 0,
+    lift: 0,
+    fx: 0,
+    fy: 0,
+    power: 0,
   }));
 
   constructor(
@@ -99,7 +120,8 @@ export class CarSimulation {
     this.sprungRatio = (c.mass - unsprung) / c.mass;
     this.body.mass = c.mass - unsprung;
     this.centerOfMass.set(0, c.centerOfMassHeight, c.wheelbase * (c.frontWeight - 0.5));
-    const tall = c.height - c.groundClearance, k = this.body.mass / 12;
+    const tall = c.height - c.groundClearance,
+      k = this.body.mass / 12;
     this.body.inertia.set(
       k * (tall ** 2 + c.length ** 2) * c.inertiaScale[0],
       k * (c.width ** 2 + c.length ** 2) * c.inertiaScale[1],
@@ -181,17 +203,21 @@ export class CarSimulation {
     const { gas, brake } = this.pedals();
     this.steer(dt);
     this.controlTraction(dt);
-    if (config.transmission.mode === 'automatic') drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
+    if (config.transmission.mode === 'automatic')
+      drivetrain.updateAutomatic(gas, brake > 0.05, Math.max(0, this.forwardSpeed), dt);
     drivetrain.update(gas, clamp01(this.input.clutch), this.tractionLimit, dt);
     this.brake(brake, dt);
     for (const w of wheels) this.findGround(w, dt);
 
-    const substeps = config.simulation.tireSubsteps, h = dt / substeps;
+    const substeps = config.simulation.tireSubsteps,
+      h = dt / substeps;
     for (let i = 0; i < substeps; i++) {
       for (const w of wheels) this.stepCorner(w, h);
       drivetrain.step(wheels, h);
       for (const w of wheels) {
-        const resistance = w.grounded ? (w.tireConfig.rollingResistance + w.surface.rollingResistance) * w.load * w.tireConfig.radius : 0;
+        const resistance = w.grounded
+          ? (w.tireConfig.rollingResistance + w.surface.rollingResistance) * w.load * w.tireConfig.radius
+          : 0;
         w.applyFriction(resistance, h);
       }
     }
@@ -211,7 +237,8 @@ export class CarSimulation {
   /** Reads the pedals, swapping them while the car is being driven backwards. */
   private pedals(): { gas: number; brake: number } {
     const { config, drivetrain, forwardSpeed } = this;
-    const gas = clamp01(this.input.throttle), brake = clamp01(this.input.brake);
+    const gas = clamp01(this.input.throttle),
+      brake = clamp01(this.input.brake);
     if (config.transmission.mode !== 'automatic' || !config.assists.autoReverse) {
       this.reversing = false;
       return { gas, brake };
@@ -226,15 +253,24 @@ export class CarSimulation {
   private steer(dt: number): void {
     const { steering: s, chassis: c } = this.config;
     const limit = s.maxAngle * DEG * clamp01(sampleCurve(s.speedLimit, Math.abs(this.forwardSpeed)));
-    const target = -clamp(this.input.steer, -1, 1) * limit, rate = s.rate * DEG * dt;
+    const target = -clamp(this.input.steer, -1, 1) * limit,
+      rate = s.rate * DEG * dt;
     this.steerAngle += clamp(target - this.steerAngle, -rate, rate);
     const tan = Math.tan(this.steerAngle);
     for (const w of this.wheels) {
-      const ackermann = w.axle === 'front' ? Math.atan((c.wheelbase * tan) / Math.max(0.1, c.wheelbase - (w.side * c.trackFront * tan) / 2)) : 0;
+      const ackermann =
+        w.axle === 'front'
+          ? Math.atan((c.wheelbase * tan) / Math.max(0.1, c.wheelbase - (w.side * c.trackFront * tan) / 2))
+          : 0;
       const base = w.axle === 'front' ? lerp(this.steerAngle, ackermann, s.ackermann) : 0;
       // A mount knocked backwards drags the wheel out of line.
-      w.steerAngle = base - w.side * w.suspension.toe * DEG + w.side * clamp(w.damage.z * 0.9 - w.damage.x * w.side * 0.5, -0.25, 0.25);
-      w.camber = (w.suspension.camber + w.suspension.camberGain * (w.compression + w.suspension.rideHeight)) * DEG + clamp(w.damage.x * w.side * 0.8, -0.2, 0.2);
+      w.steerAngle =
+        base -
+        w.side * w.suspension.toe * DEG +
+        w.side * clamp(w.damage.z * 0.9 - w.damage.x * w.side * 0.5, -0.25, 0.25);
+      w.camber =
+        (w.suspension.camber + w.suspension.camberGain * (w.compression + w.suspension.rideHeight)) * DEG +
+        clamp(w.damage.x * w.side * 0.8, -0.2, 0.2);
     }
   }
 
@@ -244,7 +280,10 @@ export class CarSimulation {
     const road = Math.max(Math.abs(this.forwardSpeed), 7);
     for (const w of this.wheels) {
       if (!this.drivetrain.isDriven(w) || !w.grounded) continue;
-      slip = Math.max(slip, (Math.abs(w.spin) * w.tireConfig.radius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio));
+      slip = Math.max(
+        slip,
+        (Math.abs(w.spin) * w.tireConfig.radius - Math.abs(this.forwardSpeed)) / (road * w.tireConfig.peakSlipRatio),
+      );
     }
     // Integrate towards peak slip, cutting faster than it gives back.
     const error = this.config.assists.tractionControl ? 0.9 - slip : 1;
@@ -252,7 +291,8 @@ export class CarSimulation {
   }
 
   private brake(pedal: number, dt: number): void {
-    const { config, wheels } = this, speed = Math.abs(this.forwardSpeed);
+    const { config, wheels } = this,
+      speed = Math.abs(this.forwardSpeed);
     for (const w of wheels) {
       w.updateAbs(config.assists.abs, speed, dt);
       const hand = w.axle === 'rear' ? clamp01(this.input.handbrake) * config.brakes.handbrakeTorque : 0;
@@ -261,23 +301,33 @@ export class CarSimulation {
     if (config.assists.stabilityControl && this.forwardSpeed > 5) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
       const limit = (config.tires.front.lateralGrip * 9.81) / speed;
-      const wanted = clamp((speed * Math.tan(this.steerAngle)) / (config.chassis.wheelbase * (1 + (speed / 28) ** 2)), -limit, limit);
+      const wanted = clamp(
+        (speed * Math.tan(this.steerAngle)) / (config.chassis.wheelbase * (1 + (speed / 28) ** 2)),
+        -limit,
+        limit,
+      );
       const error = this.body.angularVelocity.dot(this.up) - wanted;
       if (Math.abs(error) > 0.1) {
         const turningLeftTooMuch = error > 0;
         const oversteer = Math.abs(wanted + error) > Math.abs(wanted);
         const target = oversteer ? wheels[turningLeftTooMuch ? 1 : 0]! : wheels[turningLeftTooMuch ? 3 : 2]!;
-        target.brakeTorque = Math.max(target.brakeTorque, Math.min(1, (Math.abs(error) - 0.1) * 3) * target.brake.maxTorque * 0.7 * target.absRelease);
+        target.brakeTorque = Math.max(
+          target.brakeTorque,
+          Math.min(1, (Math.abs(error) - 0.1) * 3) * target.brake.maxTorque * 0.7 * target.absRelease,
+        );
       }
     }
   }
 
   /** Casts rays down from the hub and prepares the contact frame for the sub-steps. */
   private findGround(w: Wheel, dt: number): void {
-    const { body, up, forward, left, tmp: t } = this, c = this.corners[w.index]!;
-    const { radius } = w.tireConfig, rays = this.config.simulation.wheelRays;
+    const { body, up, forward, left, tmp: t } = this,
+      c = this.corners[w.index]!;
+    const { radius } = w.tireConfig,
+      rays = this.config.simulation.wheelRays;
     c.mount.copy(w.restPosition).add(w.damage).applyQuaternion(body.quaternion).add(this.origin);
-    const sin = Math.sin(w.steerAngle), cos = Math.cos(w.steerAngle);
+    const sin = Math.sin(w.steerAngle),
+      cos = Math.cos(w.steerAngle);
     const heading = t.a.copy(forward).multiplyScalar(cos).addScaledVector(left, sin);
     const lift = w.suspension.bumpTravel + radius * 0.6;
     const range = lift + radius + w.suspension.droopTravel + Math.abs(w.suspension.rideHeight) + 0.1;
@@ -324,14 +374,18 @@ export class CarSimulation {
   }
 
   private stepCorner(w: Wheel, h: number): void {
-    const c = this.corners[w.index]!, tire = w.tireConfig;
+    const c = this.corners[w.index]!,
+      tire = w.tireConfig;
     c.reach += (c.mountSpeed - c.groundSpeed) * h;
     w.deflection = w.grounded ? Math.max(0, tire.radius - c.reach - w.compression) : 0;
     w.load = 0;
     if (w.deflection > 0) {
       const sidewall = (tire.radius - tire.rimRadius) * 0.75;
       const rim = Math.max(0, w.deflection - sidewall) * tire.verticalStiffness * 5;
-      w.load = Math.max(0, tire.verticalStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed));
+      w.load = Math.max(
+        0,
+        tire.verticalStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed),
+      );
     }
     w.tire.update(w.load, c.vx, c.vy, w.spin * tire.radius - c.vx, c.lean, w.surface, h);
     w.spin -= (w.tire.forceX * tire.radius * h) / tire.inertia;
@@ -349,7 +403,9 @@ export class CarSimulation {
   }
 
   private applyWheelForces(substeps: number, dt: number): void {
-    const { body, up, tmp: t } = this, speed = body.velocity.length(), { ambientTemperature } = this.config.simulation;
+    const { body, up, tmp: t } = this,
+      speed = body.velocity.length(),
+      { ambientTemperature } = this.config.simulation;
     this.steeringTorque = 0;
     for (const w of this.wheels) {
       const c = this.corners[w.index]!;
@@ -357,7 +413,10 @@ export class CarSimulation {
       if (w.grounded) {
         // The body carries only its sprung mass, so scale road forces to keep the whole car's acceleration.
         const k = this.sprungRatio / substeps;
-        t.a.copy(c.heading).multiplyScalar(c.fx * k).addScaledVector(c.leftward, c.fy * k);
+        t.a
+          .copy(c.heading)
+          .multiplyScalar(c.fx * k)
+          .addScaledVector(c.leftward, c.fy * k);
         body.addForceAt(t.a, w.contactPoint);
       }
       w.tire.updateCondition(c.power / substeps, w.load, speed, ambientTemperature, dt);
@@ -367,13 +426,20 @@ export class CarSimulation {
   }
 
   private applyBodyForces(): void {
-    const { body, up, tmp: t } = this, { aero, chassis, simulation } = this.config;
+    const { body, up, tmp: t } = this,
+      { aero, chassis, simulation } = this.config;
     body.force.y -= body.mass * simulation.gravity;
     const pressure = 0.5 * aero.airDensity * body.velocity.length();
     body.force.addScaledVector(body.velocity, -pressure * aero.dragArea);
     const dynamic = 0.5 * aero.airDensity * this.forwardSpeed ** 2;
-    for (const [area, end] of [[aero.downforceAreaFront, 0.5], [aero.downforceAreaRear, -0.5]] as const) {
-      t.b.set(0, this.centerOfMass.y, chassis.wheelbase * end).applyQuaternion(body.quaternion).add(this.origin);
+    for (const [area, end] of [
+      [aero.downforceAreaFront, 0.5],
+      [aero.downforceAreaRear, -0.5],
+    ] as const) {
+      t.b
+        .set(0, this.centerOfMass.y, chassis.wheelbase * end)
+        .applyQuaternion(body.quaternion)
+        .add(this.origin);
       body.addForceAt(t.a.copy(up).multiplyScalar(-dynamic * area), t.b);
     }
   }
@@ -381,6 +447,10 @@ export class CarSimulation {
   private bendSuspension(): void {
     const { softBody, config } = this;
     if (!softBody) return;
-    for (const w of this.wheels) softBody.displacementAt(w.restPosition, w.damage).multiplyScalar(config.softBody.wheelDamage).clampLength(0, 0.14);
+    for (const w of this.wheels)
+      softBody
+        .displacementAt(w.restPosition, w.damage)
+        .multiplyScalar(config.softBody.wheelDamage)
+        .clampLength(0, 0.14);
   }
 }

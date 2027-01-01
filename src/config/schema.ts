@@ -145,18 +145,42 @@ const numeric = (o: NumericOptions) => ({
   integer: o.integer ?? false,
 });
 
-export const num = (value: number, options: NumericOptions = {}): NumberField => ({ kind: 'number', default: value, ...numeric(options) });
+export const num = (value: number, options: NumericOptions = {}): NumberField => ({
+  kind: 'number',
+  default: value,
+  ...numeric(options),
+});
 /** A number in 0..1. */
 export const unit = (value: number): NumberField => num(value, { min: 0, max: 1 });
 export const bool = (value: boolean): BooleanField => ({ kind: 'boolean', default: value });
 export const text = (value: string): TextField => ({ kind: 'text', default: value });
 export const color = (value: HexColor): ColorField => ({ kind: 'color', default: value });
-export const oneOf = <const T extends string>(values: readonly T[], value: NoInfer<T>): EnumField<T> => ({ kind: 'enum', default: value, values });
-export const vec3 = (value: Vec3, options: NumericOptions = {}): Vec3Field => ({ kind: 'vec3', default: value, ...numeric(options) });
-export const list = (value: readonly number[], options: NumericOptions = {}): NumberListField => ({ kind: 'list', default: value, ...numeric(options) });
-export const curve = (xUnit: string, yUnit: string, value: Curve): CurveField => ({ kind: 'curve', default: value, xUnit, yUnit });
+export const oneOf = <const T extends string>(values: readonly T[], value: NoInfer<T>): EnumField<T> => ({
+  kind: 'enum',
+  default: value,
+  values,
+});
+export const vec3 = (value: Vec3, options: NumericOptions = {}): Vec3Field => ({
+  kind: 'vec3',
+  default: value,
+  ...numeric(options),
+});
+export const list = (value: readonly number[], options: NumericOptions = {}): NumberListField => ({
+  kind: 'list',
+  default: value,
+  ...numeric(options),
+});
+export const curve = (xUnit: string, yUnit: string, value: Curve): CurveField => ({
+  kind: 'curve',
+  default: value,
+  xUnit,
+  yUnit,
+});
 export const object = <S extends Shape>(shape: S): ObjectField<S> => ({ kind: 'object', shape });
-export const record = <S extends Shape>(item: ObjectField<S>, value: Readonly<Record<string, { readonly [K in keyof NoInfer<S>]?: Leaf<NoInfer<S>[K]> }>>): RecordField<ObjectField<S>> => ({
+export const record = <S extends Shape>(
+  item: ObjectField<S>,
+  value: Readonly<Record<string, { readonly [K in keyof NoInfer<S>]?: Leaf<NoInfer<S>[K]> }>>,
+): RecordField<ObjectField<S>> => ({
   kind: 'record',
   item,
   default: value,
@@ -171,15 +195,23 @@ export interface ConfigIssue {
   readonly message: string;
 }
 
-const isPlainObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const show = (v: unknown): string => (typeof v === 'string' ? `"${v}"` : Array.isArray(v) ? 'an array' : isPlainObject(v) ? 'an object' : String(v));
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const show = (v: unknown): string =>
+  typeof v === 'string' ? `"${v}"` : Array.isArray(v) ? 'an array' : isPlainObject(v) ? 'an object' : String(v);
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
     for (let j = 1; j <= b.length; j++) {
-      next.push(Math.min(row[j]! + 1, next[j - 1]! + 1, row[j - 1]! + (a[i - 1]!.toLowerCase() === b[j - 1]!.toLowerCase() ? 0 : 1)));
+      next.push(
+        Math.min(
+          row[j]! + 1,
+          next[j - 1]! + 1,
+          row[j - 1]! + (a[i - 1]!.toLowerCase() === b[j - 1]!.toLowerCase() ? 0 : 1),
+        ),
+      );
     }
     row = next;
   }
@@ -209,7 +241,13 @@ export function defaultOf(field: Field): unknown {
  * Layers `input` over `base` (or the schema defaults), validating as it goes.
  * Every problem is appended to `issues`; the walk never stops at the first.
  */
-export function resolveField(field: Field, base: unknown, input: unknown, path: string, issues: ConfigIssue[]): unknown {
+export function resolveField(
+  field: Field,
+  base: unknown,
+  input: unknown,
+  path: string,
+  issues: ConfigIssue[],
+): unknown {
   const at = (key: string | number): string => (path ? `${path}.${key}` : String(key));
   const fail = (message: string, where = path): void => void issues.push({ path: where || '(root)', message });
 
@@ -219,7 +257,8 @@ export function resolveField(field: Field, base: unknown, input: unknown, path: 
     const over = isPlainObject(input) ? input : {};
     const known = Object.keys(field.shape);
     for (const key of Object.keys(over)) {
-      if (!Object.hasOwn(field.shape, key) && !(path === '' && key === '$schema')) fail(`unknown option.${suggestion(key, known)}`, at(key));
+      if (!Object.hasOwn(field.shape, key) && !(path === '' && key === '$schema'))
+        fail(`unknown option.${suggestion(key, known)}`, at(key));
     }
     const out: Record<string, unknown> = {};
     for (const key of known) out[key] = resolveField(field.shape[key]!, from[key], over[key], at(key), issues);
@@ -244,7 +283,8 @@ export function resolveField(field: Field, base: unknown, input: unknown, path: 
   }
   if (field.kind === 'array') {
     if (input === undefined) return base ?? [];
-    if (!Array.isArray(input) || input.length === 0) return fail(`expected a non-empty array, got ${show(input)}`), base ?? [];
+    if (!Array.isArray(input) || input.length === 0)
+      return (fail(`expected a non-empty array, got ${show(input)}`), base ?? []);
     return Object.freeze(input.map((v: unknown, i) => resolveField(field.item, undefined, v, at(i), issues)));
   }
 
@@ -262,7 +302,9 @@ export function resolveField(field: Field, base: unknown, input: unknown, path: 
     case 'text':
       return typeof input === 'string' ? input : reject(`expected a string, got ${show(input)}`);
     case 'color':
-      return typeof input === 'string' && /^#[0-9a-f]{6}$/i.test(input) ? input : reject(`expected a "#rrggbb" color, got ${show(input)}`);
+      return typeof input === 'string' && /^#[0-9a-f]{6}$/i.test(input)
+        ? input
+        : reject(`expected a "#rrggbb" color, got ${show(input)}`);
     case 'enum':
       return typeof input === 'string' && field.values.includes(input)
         ? input
@@ -280,9 +322,12 @@ export function resolveField(field: Field, base: unknown, input: unknown, path: 
       return issues.length > before ? fallback : Object.freeze([...input]);
     }
     case 'curve': {
-      const ok = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
-      if (!Array.isArray(input) || input.length === 0 || !input.every(ok)) return reject('expected a non-empty array of [x, y] number pairs');
-      if (input.some((p, i) => i > 0 && p[0] <= input[i - 1]![0])) return reject('x values must be strictly increasing');
+      const ok = (p: unknown): p is [number, number] =>
+        Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n));
+      if (!Array.isArray(input) || input.length === 0 || !input.every(ok))
+        return reject('expected a non-empty array of [x, y] number pairs');
+      if (input.some((p, i) => i > 0 && p[0] <= input[i - 1]![0]))
+        return reject('x values must be strictly increasing');
       return Object.freeze(input.map((p) => Object.freeze([p[0], p[1]])));
     }
   }

@@ -1,4 +1,5 @@
-import { InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Object3D } from 'three';
+import { InstancedMesh, Matrix4, Mesh, type Object3D, Quaternion, Vector3 } from 'three';
+
 import { TriangleBvh } from './TriangleBvh.js';
 import type { RayHit, VehicleWorld } from './VehicleWorld.js';
 
@@ -28,10 +29,15 @@ export class MeshWorld implements VehicleWorld {
   }
 
   rebuild(): void {
-    const { filter = () => true, surface = (m: Mesh) => (typeof m.userData['surface'] === 'string' ? m.userData['surface'] : 'asphalt') } = this.options;
+    const {
+      filter = () => true,
+      surface = (m: Mesh) => (typeof m.userData['surface'] === 'string' ? m.userData['surface'] : 'asphalt'),
+    } = this.options;
     const out: number[] = [];
     const owners: { firstTriangle: number; mesh: Mesh; surface: string }[] = [];
-    const matrix = new Matrix4(), instance = new Matrix4(), p = new Vector3();
+    const matrix = new Matrix4(),
+      instance = new Matrix4(),
+      p = new Vector3();
     this.root.updateWorldMatrix(true, true);
     this.root.traverse((object) => {
       if (!(object instanceof Mesh) || !filter(object)) return;
@@ -62,13 +68,21 @@ export class MeshWorld implements VehicleWorld {
   raycast(origin: Vector3, direction: Vector3, maxDistance: number, hit: RayHit): boolean {
     const triangle = this.bvh.raycast(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, maxDistance);
     if (triangle < 0) return false;
-    const t = this.triangles, p = triangle * 9;
-    const ax = t[p]!, ay = t[p + 1]!, az = t[p + 2]!;
-    const bx = t[p + 3]! - ax, by = t[p + 4]! - ay, bz = t[p + 5]! - az;
-    const cx = t[p + 6]! - ax, cy = t[p + 7]! - ay, cz = t[p + 8]! - az;
+    const t = this.triangles,
+      p = triangle * 9;
+    const ax = t[p]!,
+      ay = t[p + 1]!,
+      az = t[p + 2]!;
+    const bx = t[p + 3]! - ax,
+      by = t[p + 4]! - ay,
+      bz = t[p + 5]! - az;
+    const cx = t[p + 6]! - ax,
+      cy = t[p + 7]! - ay,
+      cz = t[p + 8]! - az;
     hit.distance = this.bvh.distance;
     hit.normal.set(by * cz - bz * cy, bz * cx - bx * cz, bx * cy - by * cx).normalize();
-    let lo = 0, hi = this.owners.length - 1;
+    let lo = 0,
+      hi = this.owners.length - 1;
     while (lo < hi) {
       const middle = (lo + hi + 1) >> 1;
       if (this.owners[middle]!.firstTriangle <= triangle) lo = middle;
@@ -82,22 +96,41 @@ export class MeshWorld implements VehicleWorld {
   mayOverlap(center: Vector3, half: Vector3, rotation: Quaternion): boolean {
     const { toLocal, v, triangles } = this;
     const { x, y, z, w } = rotation;
-    const row = (a: number, b: number, c: number): number => Math.abs(a) * half.x + Math.abs(b) * half.y + Math.abs(c) * half.z;
+    const row = (a: number, b: number, c: number): number =>
+      Math.abs(a) * half.x + Math.abs(b) * half.y + Math.abs(c) * half.z;
     const ex = row(1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w));
     const ey = row(2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w));
     const ez = row(2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y));
     toLocal.copy(rotation).invert();
     // The world-space box is loose around a tilted car, so confirm each candidate in the car's own axes.
-    return this.bvh.overlapsBox(center.x - ex, center.y - ey, center.z - ez, center.x + ex, center.y + ey, center.z + ez, (triangle) => {
-      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-      for (let i = 0; i < 9; i += 3) {
-        const p = triangle * 9 + i;
-        v.set(triangles[p]!, triangles[p + 1]!, triangles[p + 2]!).sub(center).applyQuaternion(toLocal);
-        x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
-        y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
-        z0 = Math.min(z0, v.z); z1 = Math.max(z1, v.z);
-      }
-      return x0 <= half.x && x1 >= -half.x && y0 <= half.y && y1 >= -half.y && z0 <= half.z && z1 >= -half.z;
-    });
+    return this.bvh.overlapsBox(
+      center.x - ex,
+      center.y - ey,
+      center.z - ez,
+      center.x + ex,
+      center.y + ey,
+      center.z + ez,
+      (triangle) => {
+        let x0 = Infinity,
+          y0 = Infinity,
+          z0 = Infinity,
+          x1 = -Infinity,
+          y1 = -Infinity,
+          z1 = -Infinity;
+        for (let i = 0; i < 9; i += 3) {
+          const p = triangle * 9 + i;
+          v.set(triangles[p]!, triangles[p + 1]!, triangles[p + 2]!)
+            .sub(center)
+            .applyQuaternion(toLocal);
+          x0 = Math.min(x0, v.x);
+          x1 = Math.max(x1, v.x);
+          y0 = Math.min(y0, v.y);
+          y1 = Math.max(y1, v.y);
+          z0 = Math.min(z0, v.z);
+          z1 = Math.max(z1, v.z);
+        }
+        return x0 <= half.x && x1 >= -half.x && y0 <= half.y && y1 >= -half.y && z0 <= half.z && z1 >= -half.z;
+      },
+    );
   }
 }

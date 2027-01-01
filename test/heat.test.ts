@@ -1,6 +1,8 @@
-import { Color } from 'three';
 import { describe, expect, it } from 'bun:test';
-import { resolveCarConfig, type CarConfigInput } from '../src/config/index.js';
+
+import { Color } from 'three';
+
+import { type CarConfigInput, resolveCarConfig } from '../src/config/index.js';
 import { brakeGlow } from '../src/view/glow.js';
 import { run, simulate } from './helpers.js';
 
@@ -19,14 +21,18 @@ describe('brakes', () => {
     const energy = 0.5 * car.config.chassis.mass * 30 ** 2;
     car.input.brake = 1;
     run(car, 8, () => car.forwardSpeed < 0.3);
-    const heat = car.wheels.reduce((sum, w) => sum + (w.brakeTemperature - 22) * w.brake.discMass * w.brake.specificHeat, 0);
+    const heat = car.wheels.reduce(
+      (sum, w) => sum + (w.brakeTemperature - 22) * w.brake.discMass * w.brake.specificHeat,
+      0,
+    );
     expect(heat / energy).toBeGreaterThan(0.5);
     expect(heat / energy).toBeLessThan(1);
   });
 
   it('fade when hot, unless fade is off', () => {
     // The brakes have torque to spare over the tires, so only severe fade lengthens the stop.
-    const cool = stop({}, 200), hot = stop({}, 950);
+    const cool = stop({}, 200),
+      hot = stop({}, 950);
     expect(hot).toBeGreaterThan(cool * 1.3);
     expect(stop({ brakes: { fade: { enabled: false } } }, 950)).toBeLessThan(cool * 1.1);
   });
@@ -43,9 +49,12 @@ describe('brakes', () => {
   });
 
   it('glow from dark red towards yellow', () => {
-    const { glow } = resolveCarConfig().brakes, a = new Color(), b = new Color();
+    const { glow } = resolveCarConfig().brakes,
+      a = new Color(),
+      b = new Color();
     expect(brakeGlow(glow.startTemperature - 1, glow, a)).toBe(0);
-    const dim = brakeGlow(600, glow, a), bright = brakeGlow(1000, glow, b);
+    const dim = brakeGlow(600, glow, a),
+      bright = brakeGlow(1000, glow, b);
     expect(bright).toBeGreaterThan(dim);
     expect(b.g / b.r).toBeGreaterThan(a.g / a.r);
   });

@@ -1,9 +1,10 @@
 import { Color, Group, Mesh, MeshStandardMaterial, type Object3D } from 'three';
+
 import type { CarConfig } from '../config/index.js';
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
-import { createBodyMaterials, createBodyModel, type BodyMaterials } from './bodyModel.js';
+import { type BodyMaterials, createBodyMaterials, createBodyModel } from './bodyModel.js';
 import { brakeGlow } from './glow.js';
 import { SoftSkin } from './SoftSkin.js';
 import { createWheelMaterials, createWheelModel, type WheelModel } from './wheelModel.js';
@@ -60,12 +61,18 @@ export class CarView extends Group {
       const custom = model?.wheels?.[i];
       let built: WheelModel;
       if (custom) {
-        const hub = new Group(), spinner = new Group();
+        const hub = new Group(),
+          spinner = new Group();
         spinner.add(custom);
         hub.add(spinner);
         const disc = model.brakeDiscs?.[i];
         if (disc) disc.material = (Array.isArray(disc.material) ? disc.material[0]! : disc.material).clone();
-        built = { hub, spinner, tire: null, disc: disc?.material instanceof MeshStandardMaterial ? (disc as WheelModel['disc']) : null };
+        built = {
+          hub,
+          spinner,
+          tire: null,
+          disc: disc?.material instanceof MeshStandardMaterial ? (disc as WheelModel['disc']) : null,
+        };
       } else built = createWheelModel(wheel, wheelMaterials);
       if (built.disc) this.ownedMaterials.push(built.disc.material);
       built.hub.rotation.order = 'YZX';
@@ -78,7 +85,8 @@ export class CarView extends Group {
 
   /** Call once per rendered frame, after the simulation has advanced. */
   update(): void {
-    const { simulation } = this, { config, softBody } = simulation;
+    const { simulation } = this,
+      { config, softBody } = simulation;
     if (softBody !== this.skinned) {
       // Un-bend before measuring against a new lattice.
       this.skin?.restore();
@@ -107,7 +115,12 @@ export class CarView extends Group {
       const deform = config.visuals.tireDeformation && wheel.grounded;
       // The road pushes the contact patch sideways; the rim carries on.
       const shear = deform ? clamp(wheel.tire.forceY / (wheel.tireConfig.verticalStiffness * 0.55), -0.045, 0.045) : 0;
-      tire.pose(deform ? Math.min(wheel.deflection, (wheel.tireConfig.radius - wheel.tireConfig.rimRadius) * 0.85) : 0, shear, lean, wheel.rotation);
+      tire.pose(
+        deform ? Math.min(wheel.deflection, (wheel.tireConfig.radius - wheel.tireConfig.rimRadius) * 0.85) : 0,
+        shear,
+        lean,
+        wheel.rotation,
+      );
     }
     const { index } = wheel;
     if (disc) {

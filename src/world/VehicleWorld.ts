@@ -1,4 +1,4 @@
-import { Vector3, type Quaternion } from 'three';
+import { type Quaternion, Vector3 } from 'three';
 
 /** Filled in by {@link VehicleWorld.raycast}. Every field except `distance` and `normal` has a usable default. */
 export class RayHit {

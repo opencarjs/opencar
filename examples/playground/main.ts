@@ -1,7 +1,30 @@
-import { AudioListener, Color, DirectionalLight, Fog, HemisphereLight, PCFShadowMap, PerspectiveCamera, PMREMGenerator, Scene, Timer, Vector3, WebGLRenderer, ACESFilmicToneMapping } from 'three';
+import {
+  ACESFilmicToneMapping,
+  AudioListener,
+  Color,
+  DirectionalLight,
+  Fog,
+  HemisphereLight,
+  PCFShadowMap,
+  PerspectiveCamera,
+  PMREMGenerator,
+  Scene,
+  Timer,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
-import { Car, engineModels, MeshWorld, presets, type CarConfigInput, type EngineModelId, type PresetName } from '../../src/index.js';
+
+import {
+  Car,
+  type CarConfigInput,
+  type EngineModelId,
+  engineModels,
+  MeshWorld,
+  type PresetName,
+  presets,
+} from '../../src/index.js';
 import { createTrack } from './track.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
@@ -24,7 +47,8 @@ sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
 scene.add(sun, sun.target);
 
-const camera = new PerspectiveCamera(50, 1, 0.05, 800), listener = new AudioListener();
+const camera = new PerspectiveCamera(50, 1, 0.05, 800),
+  listener = new AudioListener();
 camera.add(listener);
 
 const track = createTrack();
@@ -67,29 +91,72 @@ let gui: GUI | null = null;
 function buildGui(): void {
   gui?.destroy();
   gui = new GUI({ title: 'Car config' });
-  gui.add(choice, 'preset', Object.keys(presets) as PresetName[]).onChange((name: PresetName) => void choosePreset(name));
-  gui.add(choice, 'engine', Object.fromEntries(Object.entries(engineModels).map(([id, name]) => [name, id])) as Record<string, EngineModelId>).name('engine sound').onChange((model: EngineModelId) => car.configure({ audio: { engine: { model } } }));
-  const slider = (folder: GUI, name: string, value: number, min: number, max: number, change: (v: number) => CarConfigInput): void =>
-    void folder.add({ value }, 'value', min, max).name(name).onChange((v: number) => car.configure(change(v)));
+  gui
+    .add(choice, 'preset', Object.keys(presets) as PresetName[])
+    .onChange((name: PresetName) => void choosePreset(name));
+  gui
+    .add(
+      choice,
+      'engine',
+      Object.fromEntries(Object.entries(engineModels).map(([id, name]) => [name, id])) as Record<string, EngineModelId>,
+    )
+    .name('engine sound')
+    .onChange((model: EngineModelId) => car.configure({ audio: { engine: { model } } }));
+  const slider = (
+    folder: GUI,
+    name: string,
+    value: number,
+    min: number,
+    max: number,
+    change: (v: number) => CarConfigInput,
+  ): void =>
+    void folder
+      .add({ value }, 'value', min, max)
+      .name(name)
+      .onChange((v: number) => car.configure(change(v)));
   const c = car.config;
   const tires = gui.addFolder('Tires');
-  slider(tires, 'front grip', c.tires.front.lateralGrip, 0.2, 2, (v) => ({ tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.04 } } }));
-  slider(tires, 'rear grip', c.tires.rear.lateralGrip, 0.2, 2, (v) => ({ tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.04 } } }));
-  slider(tires, 'sliding grip', c.tires.rear.slidingGrip, 0.4, 0.98, (v) => ({ tires: { front: { slidingGrip: v }, rear: { slidingGrip: v } } }));
+  slider(tires, 'front grip', c.tires.front.lateralGrip, 0.2, 2, (v) => ({
+    tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.04 } },
+  }));
+  slider(tires, 'rear grip', c.tires.rear.lateralGrip, 0.2, 2, (v) => ({
+    tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.04 } },
+  }));
+  slider(tires, 'sliding grip', c.tires.rear.slidingGrip, 0.4, 0.98, (v) => ({
+    tires: { front: { slidingGrip: v }, rear: { slidingGrip: v } },
+  }));
   const suspension = gui.addFolder('Suspension');
-  slider(suspension, 'springs', c.suspension.front.springRate, 12_000, 120_000, (v) => ({ suspension: { front: { springRate: v }, rear: { springRate: v } } }));
-  slider(suspension, 'ride height', c.suspension.front.rideHeight, -0.06, 0.2, (v) => ({ suspension: { front: { rideHeight: v }, rear: { rideHeight: v } } }));
+  slider(suspension, 'springs', c.suspension.front.springRate, 12_000, 120_000, (v) => ({
+    suspension: { front: { springRate: v }, rear: { springRate: v } },
+  }));
+  slider(suspension, 'ride height', c.suspension.front.rideHeight, -0.06, 0.2, (v) => ({
+    suspension: { front: { rideHeight: v }, rear: { rideHeight: v } },
+  }));
   const brakes = gui.addFolder('Brakes');
-  slider(brakes, 'disc mass', c.brakes.front.discMass, 0.5, 15, (v) => ({ brakes: { front: { discMass: v }, rear: { discMass: v } } }));
-  slider(brakes, 'glow starts at', c.brakes.glow.startTemperature, 50, 800, (v) => ({ brakes: { glow: { startTemperature: v } } }));
-  brakes.add({ fade: c.brakes.fade.enabled }, 'fade').onChange((enabled: boolean) => car.configure({ brakes: { fade: { enabled } } }));
+  slider(brakes, 'disc mass', c.brakes.front.discMass, 0.5, 15, (v) => ({
+    brakes: { front: { discMass: v }, rear: { discMass: v } },
+  }));
+  slider(brakes, 'glow starts at', c.brakes.glow.startTemperature, 50, 800, (v) => ({
+    brakes: { glow: { startTemperature: v } },
+  }));
+  brakes
+    .add({ fade: c.brakes.fade.enabled }, 'fade')
+    .onChange((enabled: boolean) => car.configure({ brakes: { fade: { enabled } } }));
   const body = gui.addFolder('Soft body');
-  slider(body, 'crush strength', c.softBody.crushStrength, 30_000, 800_000, (v) => ({ softBody: { crushStrength: v } }));
+  slider(body, 'crush strength', c.softBody.crushStrength, 30_000, 800_000, (v) => ({
+    softBody: { crushStrength: v },
+  }));
   slider(body, 'creases', c.softBody.creaseDepth, 0, 0.15, (v) => ({ softBody: { creaseDepth: v } }));
   const assists = gui.addFolder('Assists');
-  for (const key of ['abs', 'tractionControl', 'stabilityControl'] as const) assists.add({ [key]: c.assists[key] }, key).onChange((v: boolean) => car.configure({ assists: { [key]: v } }));
-  assists.add({ manual: c.transmission.mode === 'manual' }, 'manual').name('manual gearbox').onChange((v: boolean) => car.configure({ transmission: { mode: v ? 'manual' : 'automatic' } }));
-  gui.addColor({ paint: c.visuals.paint }, 'paint').onFinishChange((paint: `#${string}`) => car.configure({ visuals: { paint } }));
+  for (const key of ['abs', 'tractionControl', 'stabilityControl'] as const)
+    assists.add({ [key]: c.assists[key] }, key).onChange((v: boolean) => car.configure({ assists: { [key]: v } }));
+  assists
+    .add({ manual: c.transmission.mode === 'manual' }, 'manual')
+    .name('manual gearbox')
+    .onChange((v: boolean) => car.configure({ transmission: { mode: v ? 'manual' : 'automatic' } }));
+  gui
+    .addColor({ paint: c.visuals.paint }, 'paint')
+    .onFinishChange((paint: `#${string}`) => car.configure({ visuals: { paint } }));
   gui.folders.forEach((f) => f.close());
 }
 buildGui();
@@ -111,8 +178,10 @@ addEventListener('blur', () => held.clear());
 function readControls(dt: number): void {
   const key = (...codes: string[]): number => +codes.some((c) => held.has(c));
   const pad = navigator.getGamepads().find((p) => p?.mapping === 'standard');
-  const towards = (now: number, target: number, rate: number): number => now + Math.max(-rate * dt, Math.min(rate * dt, target - now));
-  const { input } = car, stick = pad && Math.abs(pad.axes[0]!) > 0.08 ? pad.axes[0]! : 0;
+  const towards = (now: number, target: number, rate: number): number =>
+    now + Math.max(-rate * dt, Math.min(rate * dt, target - now));
+  const { input } = car,
+    stick = pad && Math.abs(pad.axes[0]!) > 0.08 ? pad.axes[0]! : 0;
   // Keys are on or off, so ease them like a foot would.
   input.throttle = towards(input.throttle, Math.max(key('KeyW', 'ArrowUp'), pad?.buttons[7]?.value ?? 0), 6);
   input.brake = towards(input.brake, Math.max(key('KeyS', 'ArrowDown'), pad?.buttons[6]?.value ?? 0), 7);
@@ -120,7 +189,9 @@ function readControls(dt: number): void {
   input.handbrake = Math.max(key('Space'), +(pad?.buttons[0]?.pressed ?? false));
 }
 
-const eye = new Vector3(0, 2.2, -7), goal = new Vector3(), look = new Vector3();
+const eye = new Vector3(0, 2.2, -7),
+  goal = new Vector3(),
+  look = new Vector3();
 function moveCamera(dt: number): void {
   if (view === 1) {
     camera.position.copy(car.localToWorld(goal.set(0, 1.05, 0.9)));
@@ -129,7 +200,11 @@ function moveCamera(dt: number): void {
     return;
   }
   const heading = look.set(0, 0, 1).applyQuaternion(car.quaternion).setY(0).normalize();
-  if (view === 0) goal.copy(car.position).addScaledVector(heading, -6.4).setY(car.position.y + 2.1);
+  if (view === 0)
+    goal
+      .copy(car.position)
+      .addScaledVector(heading, -6.4)
+      .setY(car.position.y + 2.1);
   else goal.copy(car.position).add(look.set(-4.2, 1.1, 3.4));
   eye.lerp(goal, 1 - Math.exp(-dt * 7));
   camera.position.copy(eye);
@@ -147,7 +222,8 @@ function drawDash(): void {
   const share = car.rpm / car.config.engine.limiterRpm;
   $('revs').className = share > 0.93 ? 'red' : '';
   ($('revs').firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, share)})`;
-  $('damage').textContent = softBody && softBody.maxDamage > 0.005 ? `crushed ${(softBody.maxDamage * 100).toFixed(0)} cm` : 'no damage';
+  $('damage').textContent =
+    softBody && softBody.maxDamage > 0.005 ? `crushed ${(softBody.maxDamage * 100).toFixed(0)} cm` : 'no damage';
   wheels.forEach((w, i) => {
     table.load[i]!.textContent = (w.load / 1000).toFixed(1);
     table.slip[i]!.textContent = w.tire.slip.toFixed(1);
@@ -186,4 +262,18 @@ renderer.setAnimationLoop((time) => {
 });
 
 // For the browser console and the screenshot script.
-Object.assign(window, { opencar: { get car() { return car; }, choosePreset, hooks, frame, camera, renderer, scene, listener, Vector3 } });
+Object.assign(window, {
+  opencar: {
+    get car() {
+      return car;
+    },
+    choosePreset,
+    hooks,
+    frame,
+    camera,
+    renderer,
+    scene,
+    listener,
+    Vector3,
+  },
+});

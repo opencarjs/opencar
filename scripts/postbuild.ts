@@ -2,4 +2,6 @@
 import { carConfigJsonSchema } from '../src/config/index.js';
 
 await Bun.$`bun scripts/build-worklet.ts --dist`.cwd(Bun.fileURLToPath(new URL('..', import.meta.url)));
-await Bun.file(new URL('../dist/schema.json', import.meta.url)).write(`${JSON.stringify(carConfigJsonSchema(), null, 2)}\n`);
+await Bun.file(new URL('../dist/schema.json', import.meta.url)).write(
+  `${JSON.stringify(carConfigJsonSchema(), null, 2)}\n`,
+);

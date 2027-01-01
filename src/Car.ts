@@ -1,9 +1,10 @@
-import { Group, type AudioListener, type Quaternion, type Vector3 } from 'three';
+import { type AudioListener, Group, type Quaternion, type Vector3 } from 'three';
+
 import { CarAudio, type CarAudioOptions } from './audio/CarAudio.js';
-import { extendCarConfig, resolveCarConfig, type CarConfig, type CarConfigInput } from './config/index.js';
-import { CarSimulation, type CarInput, type Pose } from './physics/CarSimulation.js';
+import { type CarConfig, type CarConfigInput, extendCarConfig, resolveCarConfig } from './config/index.js';
+import { type CarInput, CarSimulation, type Pose } from './physics/CarSimulation.js';
 import type { CarEventListener, CarEventName } from './physics/events.js';
-import { CarView, type CarModel } from './view/CarView.js';
+import { type CarModel, CarView } from './view/CarView.js';
 import { FlatWorld, type VehicleWorld } from './world/VehicleWorld.js';
 
 export interface CarOptions {
@@ -16,7 +17,19 @@ export interface CarOptions {
 }
 
 /** Changes to these sections need new geometry or materials. */
-const looks = (c: CarConfig): string => JSON.stringify([c.visuals, c.chassis, c.tires.front.radius, c.tires.front.width, c.tires.front.rimRadius, c.tires.rear.radius, c.tires.rear.width, c.tires.rear.rimRadius, c.brakes.front.discRadius, c.brakes.rear.discRadius]);
+const looks = (c: CarConfig): string =>
+  JSON.stringify([
+    c.visuals,
+    c.chassis,
+    c.tires.front.radius,
+    c.tires.front.width,
+    c.tires.front.rimRadius,
+    c.tires.rear.radius,
+    c.tires.rear.width,
+    c.tires.rear.rimRadius,
+    c.brakes.front.discRadius,
+    c.brakes.rear.discRadius,
+  ]);
 
 /**
  * A complete car. Add it to a scene, write to `input` and call `update` every frame.
@@ -42,7 +55,10 @@ export class Car extends Group {
     const layers = (Array.isArray(config) ? config : [config]) as readonly CarConfigInput[];
     this.simulation = new CarSimulation(resolveCarConfig(...layers), options.world ?? new FlatWorld());
     this.model = options.model;
-    this.simulation.reset({ ...(options.position && { position: options.position }), ...(options.quaternion && { quaternion: options.quaternion }) });
+    this.simulation.reset({
+      ...(options.position && { position: options.position }),
+      ...(options.quaternion && { quaternion: options.quaternion }),
+    });
     this.view = new CarView(this.simulation, this.model);
     this.add(this.view);
     this.syncPose();
@@ -86,7 +102,8 @@ export class Car extends Group {
 
   /** Retunes the running car. Only what you pass changes. */
   configure(...changes: readonly CarConfigInput[]): void {
-    const before = this.config, next = extendCarConfig(before, ...changes);
+    const before = this.config,
+      next = extendCarConfig(before, ...changes);
     this.simulation.configure(next);
     if (looks(before) !== looks(next)) {
       this.view.dispose();
