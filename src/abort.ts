@@ -1,8 +1,11 @@
 // Cancelling without AbortSignal.any() and throwIfAborted(), which arrived years after AbortController.
 
 export function throwIfAborted(signal: AbortSignal | undefined): void {
-  // oxlint-disable-next-line typescript/only-throw-error -- callers may abort with any reason, and get that one back
-  if (signal?.aborted) throw (signal.reason as unknown) ?? new DOMException('Loading was cancelled', 'AbortError');
+  if (!signal?.aborted) return;
+  const reason: unknown = signal.reason;
+  // Only old browsers leave the reason undefined. Anything else, even null, was the caller's choice.
+  // oxlint-disable-next-line typescript/only-throw-error -- so it goes back to the caller as it came
+  throw reason === undefined ? new DOMException('Loading was cancelled', 'AbortError') : reason;
 }
 
 /** A signal that aborts as soon as either of two does. */
