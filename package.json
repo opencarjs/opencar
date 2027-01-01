@@ -37,30 +37,28 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "gen": "node scripts/build-worklet.mjs",
-    "dev": "npm run gen && vite examples/playground",
-    "build": "npm run gen && node scripts/clean.mjs && tsc -p tsconfig.build.json && node scripts/postbuild.mjs",
-    "build:wasm": "node scripts/build-wasm.mjs",
-    "build:playground": "npm run gen && vite build examples/playground --base ./",
-    "typecheck": "npm run gen && tsc --noEmit",
-    "test": "npm run gen && vitest run",
-    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+    "gen": "bun scripts/build-worklet.ts",
+    "dev": "bun run gen && bun examples/playground/index.html",
+    "build": "bun run gen && bun scripts/clean.ts && tsc -p tsconfig.build.json && bun scripts/postbuild.ts",
+    "build:wasm": "bun scripts/build-wasm.ts",
+    "build:playground": "bun run gen && bun build examples/playground/index.html --outdir examples/playground/dist --minify",
+    "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test",
+    "test": "bun run gen && bun test --parallel",
+    "prepublishOnly": "bun run typecheck && bun run test && bun run build"
   },
   "peerDependencies": {
     "three": ">=0.160.0"
   },
   "devDependencies": {
+    "@types/bun": "^1.5.0",
     "@types/three": "^0.188.0",
-    "esbuild": "^0.28.2",
-    "playwright-core": "^1.66.1",
     "three": "^0.188.0",
-    "typescript": "^7.1.2",
-    "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "typescript": "^7.1.2"
   },
   "homepage": "https://github.com/opencarjs/opencar#readme",
   "bugs": "https://github.com/opencarjs/opencar/issues",
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "packageManager": "bun@1.5.0"
 }

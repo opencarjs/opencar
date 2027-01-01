@@ -1,5 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { presets, type PresetName } from '../src/config/presets.js';
 import { FlatWorld, type RayHit, type VehicleWorld } from '../src/world/VehicleWorld.js';
 import { kmh, run, simulate } from './helpers.js';

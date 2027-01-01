@@ -1,5 +1,5 @@
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import type { CarSimulation } from '../src/physics/CarSimulation.js';
 import { Car } from '../src/Car.js';
 import { MeshWorld } from '../src/world/MeshWorld.js';

@@ -1,5 +1,5 @@
 import { BoxGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Raycaster, SphereGeometry, TorusKnotGeometry, Vector3 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { MeshWorld } from '../src/world/MeshWorld.js';
 import { RayHit } from '../src/world/VehicleWorld.js';
 import { DoubleSide } from 'three';

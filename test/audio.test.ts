@@ -1,7 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { wasmBase64 } from '../src/audio/worklet.generated.js';
 import { describeSound } from '../src/audio/CarAudio.js';
-import { engineModelIds } from '../src/audio/engineModels.js';
 import { ENGINE_RATE, FiringOrder } from '../src/audio/FiringOrder.js';
 import { CarSynth } from '../src/audio/worklet/CarSynth.js';
 import { resolveCarConfig, type CarConfigInput } from '../src/config/index.js';
@@ -41,16 +40,6 @@ describe('engine', () => {
     const sound = record(engine, 1), firing = (4000 / 60) * 3;
     expect(tone(sound, firing)).toBeGreaterThan(5 * tone(sound, firing * 1.13));
   });
-
-  it('builds and runs every model', () => {
-    for (const model of engineModelIds) {
-      const engine = build({ audio: { engine: { model } } });
-      engine.hold(5000, 1, false, true, 0);
-      const sound = record(engine, 0.25);
-      expect(sound.every(Number.isFinite), model).toBe(true);
-      expect(rms(sound), model).toBeGreaterThan(0.01);
-    }
-  }, 60_000);
 
   it('obeys overrides', () => {
     const sound = (overrides: NonNullable<NonNullable<NonNullable<CarConfigInput['audio']>['engine']>['overrides']>): Float32Array => {

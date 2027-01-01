@@ -187,12 +187,14 @@ Hold the brake at a standstill to reverse. Turn that off with `assists.autoRever
 
 ## Development
 
+Needs [Bun](https://bun.com) 1.5 or later.
+
 ```sh
-npm install
-npm run dev        # playground
-npm test
-npm run build
-npm run build:wasm # only after changing native/; needs Zig (pip install ziglang)
+bun install
+bun run dev        # playground
+bun run test
+bun run build
+bun run build:wasm # only after changing native/; needs Zig (pip install ziglang)
 ```
 
 ## Licence

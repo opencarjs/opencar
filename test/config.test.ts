@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { engineModelIds } from '../src/audio/engineModels.js';
 import { CarConfigError, carConfigJsonSchema, defaultCarConfig, extendCarConfig, parseCarConfig, resolveCarConfig } from '../src/config/index.js';
 import { presets } from '../src/config/presets.js';

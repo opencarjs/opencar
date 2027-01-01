@@ -1,5 +1,5 @@
 import { Color } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'bun:test';
 import { resolveCarConfig, type CarConfigInput } from '../src/config/index.js';
 import { brakeGlow } from '../src/view/glow.js';
 import { run, simulate } from './helpers.js';
