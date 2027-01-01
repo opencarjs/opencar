@@ -1,5 +1,7 @@
 # opencar
 
+[![A red concept car leads others on a race track](https://opencarjs.vercel.app/card.jpg)](https://opencarjs.vercel.app)
+
 A complete car for three.js: tire, suspension, drivetrain and soft-body physics, a model, and simulated engine and gearbox sound. No assets to download, no physics engine to set up, and every property is typed config. On npm it is called `opencarjs`.
 
 > **v0.1.** It works and is tested, but the API may still change between minor versions.
