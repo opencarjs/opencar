@@ -20,6 +20,28 @@ export function absWorks({ simulation, input, config }: Car): boolean {
   });
 }
 
+/** A lamp seen from the side with rays in front of it: level for the high beam, falling for the others. */
+const beamSign = (fall: number, rays: number): string =>
+  'M-1-5C-9-5-9 5-1 5Z' + Array.from({ length: rays }, (_, i) => `M2 ${-4 + (i * 8) / (rays - 1)}l7 ${fall}`).join('');
+const fogSign = (way: 1 | -1): string =>
+  `M${-way} -5C${-9 * way} -5 ${-9 * way} 5 ${-way} 5Z` +
+  [-4, 0, 4].map((y) => `M${2 * way} ${y}h${7 * way}`).join('') +
+  `M${5.5 * way} -6.5q-2.4 2.2 0 4.3t0 4.3t0 4.3`;
+/** Warning symbols above the gear, drawn about their own middle. */
+const SIGNS = {
+  left: { at: [-30, -38], path: 'M-7 0 0-6v3.4h6.5v5.2H0V6Z' },
+  right: { at: [30, -38], path: 'M7 0 0-6v3.4h-6.5v5.2H0V6Z' },
+  low: { at: [0, -38], path: beamSign(2.4, 4) },
+  high: { at: [0, -38], path: beamSign(0, 4) },
+  frontFog: { at: [-22, -57], path: fogSign(1) },
+  rearFog: { at: [22, -57], path: fogSign(-1) },
+  tire: {
+    at: [0, -57],
+    path: 'M-4.5-6C-8-1-7 3-5 5.5h10C7 3 8-1 4.5-6M-4.5 5.5v2M-1.5 5.5v2M1.5 5.5v2M4.5 5.5v2M0-5v5M0 2.2v.6',
+  },
+} as const;
+type SignName = keyof typeof SIGNS;
+
 /** Rev counter with gear, speed and warning lights. */
 export class Dial {
   readonly element: SVGSVGElement;
@@ -33,6 +55,10 @@ export class Dial {
   private readonly lights = (['ABS', 'TCS', 'HBK'] as const).map((name, i) =>
     svg('text', { class: 'light', x: -48, y: -7 + i * 13 }, name),
   );
+  private readonly signs = (Object.keys(SIGNS) as SignName[]).map((name) => {
+    const { at, path } = SIGNS[name];
+    return [name, svg('path', { class: `sign ${name}`, d: path, transform: `translate(${at[0]} ${at[1]})` })] as const;
+  });
   private limiter = 0;
 
   constructor() {
@@ -41,6 +67,7 @@ export class Dial {
       { id: 'dial', viewBox: '-104 -104 208 208', role: 'img', 'aria-label': 'Rev counter, gear and speed' },
       this.scale,
       ...this.lights,
+      ...this.signs.map(([, sign]) => sign),
       this.boost,
       this.needle,
       this.gearbox,
@@ -82,6 +109,18 @@ export class Dial {
     this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
     this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
     const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
+    const { lamps, tires } = car.state.getState();
+    const shown: Readonly<Record<SignName, boolean>> = {
+      left: lamps.left,
+      right: lamps.right,
+      low: lamps.lowBeam && !lamps.highBeam,
+      high: lamps.highBeam,
+      frontFog: lamps.frontFog,
+      rearFog: lamps.rearFog,
+      tire: tires.some((t) => t !== 'intact'),
+    };
+    for (const [name, sign] of this.signs) sign.classList.toggle('on', shown[name]);
+    this.element.classList.toggle('burst', tires.includes('blown'));
     this.lights.forEach((light, i) => light.classList.toggle('on', working[i]));
   }
 }

@@ -1,4 +1,4 @@
-import type { CarInput } from '../../src/index.js';
+import type { CarCommand, CarInput } from '../../src/index.js';
 
 /** Keyboard and gamepad, laid out like the defaults of Forza Horizon. Shown as it is in the menu. */
 export const BINDINGS: readonly { readonly name: string; readonly keys: string; readonly pad: string }[] = [
@@ -10,6 +10,11 @@ export const BINDINGS: readonly { readonly name: string; readonly keys: string; 
   { name: 'Switch camera', keys: 'Tab', pad: 'RB' },
   { name: 'Shift up and down', keys: 'E Q', pad: 'B X' },
   { name: 'Clutch', keys: 'Shift', pad: 'LB' },
+  { name: 'Headlights: off, low, high', keys: 'L', pad: 'D-pad up' },
+  { name: 'Indicators', keys: 'Z C', pad: 'D-pad left, right' },
+  { name: 'Hazard lights', keys: 'X', pad: 'D-pad down' },
+  { name: 'Fog lamps, front and rear', keys: 'G B', pad: 'In the menu' },
+  { name: 'Day or night', keys: 'N', pad: 'In the menu' },
   { name: 'Back to the start', keys: 'R', pad: 'Y' },
   { name: 'Repair', keys: 'F', pad: 'In the menu' },
   { name: 'Telemetry', keys: 'T', pad: 'In the menu' },
@@ -26,11 +31,19 @@ export type Action =
   | 'telemetry'
   | 'telemetryNext'
   | 'telemetryPrevious'
+  | 'night'
   | 'menu';
 export type Step = 'up' | 'down' | 'left' | 'right' | 'accept' | 'back' | 'nextTab' | 'previousTab';
 export type Device = 'keyboard' | 'gamepad';
 
-const KEY_ACTIONS: Readonly<Record<string, Action>> = {
+const KEY_ACTIONS: Readonly<Record<string, Action | CarCommand>> = {
+  KeyL: 'headlights.next',
+  KeyZ: 'indicators.left',
+  KeyC: 'indicators.right',
+  KeyX: 'indicators.hazard',
+  KeyG: 'frontFog.toggle',
+  KeyB: 'rearFog.toggle',
+  KeyN: 'night',
   KeyE: 'shiftUp',
   KeyQ: 'shiftDown',
   Tab: 'camera',
@@ -85,12 +98,16 @@ const PAD = {
   left: 14,
   right: 15,
 } as const;
-const PAD_ACTIONS: readonly (readonly [button: number, action: Action])[] = [
+const PAD_ACTIONS: readonly (readonly [button: number, action: Action | CarCommand])[] = [
   [PAD.b, 'shiftUp'],
   [PAD.x, 'shiftDown'],
   [PAD.rb, 'camera'],
   [PAD.y, 'reset'],
   [PAD.menu, 'menu'],
+  [PAD.up, 'headlights.next'],
+  [PAD.left, 'indicators.left'],
+  [PAD.right, 'indicators.right'],
+  [PAD.down, 'indicators.hazard'],
 ];
 const PAD_STEPS: readonly (readonly [button: number, step: Step])[] = [
   [PAD.a, 'accept'],
@@ -124,7 +141,8 @@ export interface ControlsOptions {
   /** Where key events arrive. */
   readonly keys: EventTarget;
   readonly gamepads: () => readonly (Gamepad | null)[];
-  readonly onAction: (action: Action) => void;
+  /** Light switches arrive as the command for `car.send`. */
+  readonly onAction: (action: Action | CarCommand) => void;
   /** Called instead of `onAction` while `inMenu` is set. */
   readonly onStep?: (step: Step) => void;
   /** Called when the player switches between keyboard and gamepad. */

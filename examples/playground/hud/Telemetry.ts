@@ -22,6 +22,12 @@ function heatColor(value: number, cold: number, good: number, hot: number): stri
   return `#${mixed.getHexString()}`;
 }
 
+/** With a note on the tire, if something is wrong with it. */
+const wheelName = (car: Car, i: number): string => {
+  const condition = car.state.getState().tires[i];
+  return WHEELS[i]! + (condition === 'blown' ? ', burst' : condition === 'flatSpotted' ? ', flat spot' : '');
+};
+
 /** What the car feels, one page at a time. */
 export class Telemetry {
   readonly element = document.createElement('section');
@@ -123,7 +129,7 @@ export class Telemetry {
       c.arc(x + dx * radius, y + dy * radius, 5, 0, 2 * Math.PI);
       c.fillStyle = '#fff';
       c.fill();
-      this.text(WHEELS[i]!, x + 57, y - 22, 14, DIM);
+      this.text(wheelName(car, i), x + 57, y - 22, 14, DIM);
       this.text(w.tire.slip.toFixed(1), x + 57, y + 8, 28, sliding ? PINK : '#fff');
       this.text('slip', x + 96, y + 8, 14, DIM);
       this.text(`${(w.load / 1000).toFixed(1)} kN`, x + 57, y + 28, 15);
@@ -147,7 +153,7 @@ export class Telemetry {
       c.fillRect(x, at(travel), 14, y + height - at(travel));
       c.fillStyle = '#fff';
       c.fillRect(x - 4, at(0) - 1, 22, 2);
-      this.text(WHEELS[i]!, x + 32, y + 12, 14, DIM);
+      this.text(wheelName(car, i), x + 32, y + 12, 14, DIM);
       this.text((travel * 100).toFixed(1), x + 32, y + 46, 28, atStop ? PINK : '#fff');
       this.text('cm', x + 86, y + 46, 14, DIM);
       this.text(w.grounded ? `${(w.load / 1000).toFixed(1)} kN` : 'in the air', x + 32, y + 68, 15);
@@ -167,7 +173,7 @@ export class Telemetry {
       c.fillStyle =
         w.brakeTemperature > glow.startTemperature ? '#ff8a3c' : heatColor(w.brakeTemperature, 20, 250, 700);
       c.fillRect(x + 31, y + 18, 6, 48);
-      this.text(WHEELS[i]!, x + 50, y + 12, 14, DIM);
+      this.text(wheelName(car, i), x + 50, y + 12, 14, DIM);
       this.text(`${w.tire.temperature.toFixed(0)}°`, x + 50, y + 42, 28);
       this.text('tire', x + 92, y + 42, 14, DIM);
       this.text(`${w.brakeTemperature.toFixed(0)}°`, x + 50, y + 72, 28);

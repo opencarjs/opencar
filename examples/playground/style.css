@@ -166,6 +166,33 @@ body.showroom #dial {
   text-anchor: middle;
   fill: rgb(255 255 255 / 0.4);
 }
+#dial .sign {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  visibility: hidden;
+}
+#dial .sign.on {
+  visibility: visible;
+}
+#dial :is(.left, .right) {
+  color: var(--green);
+  fill: currentcolor;
+}
+#dial :is(.low, .frontFog) {
+  color: var(--green);
+}
+#dial .high {
+  color: #5aa2ff;
+}
+#dial :is(.rearFog, .tire) {
+  color: #ffc43d;
+}
+#dial.burst .tire {
+  color: var(--red);
+}
 #dial .light.on {
   fill: #ffc43d;
 }
@@ -286,7 +313,7 @@ body[data-device='gamepad'] .keyboard {
 }
 #menu[open] {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template: auto auto 1fr auto / minmax(0, 1fr);
   animation: enter 0.4s var(--out);
 }
 @keyframes enter {
@@ -324,18 +351,19 @@ body[data-device='gamepad'] .keyboard {
 }
 [role='tablist'] {
   display: flex;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
 [role='tab'] {
   flex: none;
-  padding: 6px 13px 8px;
+  padding: 6px 10px 8px;
   border: 0;
   background: none;
   color: var(--quiet);
   font: inherit;
   font-weight: 700;
-  font-size: 24px;
+  font-size: 22px;
   cursor: pointer;
 }
 [role='tab']:hover {

@@ -41,6 +41,8 @@ export class SkidEffects extends Group {
   /** Where each wheel's mark goes on from: left and right edge, and how strong it was. */
   private readonly ends: ({ left: Vector3; right: Vector3; middle: Vector3; alpha: number } | null)[] = [];
   private readonly owed = [0, 0, 0, 0];
+  /** Neither marks nor smoke are lit by the scene, so this dims them at night. */
+  brightness = 1;
   private nextMark = 0;
   private nextPuff = 0;
 
@@ -138,7 +140,7 @@ export class SkidEffects extends Group {
     if (!last || moved >= 3) return;
     const position = this.marks.getAttribute('position'),
       color = this.marks.getAttribute('color'),
-      tint = new Color((LOOKS[w.surfaceName] ?? PAVEMENT).mark),
+      tint = new Color((LOOKS[w.surfaceName] ?? PAVEMENT).mark).multiplyScalar(this.brightness),
       at = this.nextMark * 4;
     [last.left, last.right, end.left, end.right].forEach((p, k) => {
       position.setXYZ(at + k, p.x, p.y, p.z);
@@ -164,8 +166,13 @@ export class SkidEffects extends Group {
     this.flight[n]!.age = 0;
     const { x, y, z } = w.contactPoint;
     this.puffs.getAttribute('position').setXYZ(n, x + some() * 0.2, y + 0.08, z + some() * 0.2);
-    const tint = new Color((LOOKS[w.surfaceName] ?? PAVEMENT).puff);
+    const tint = new Color((LOOKS[w.surfaceName] ?? PAVEMENT).puff).multiplyScalar(this.brightness);
     this.puffs.getAttribute('color').setXYZW(n, tint.r, tint.g, tint.b, 0.13 * amount);
+  }
+
+  /** The cloud from a bursting tire. */
+  burst(car: Car, wheel: number): void {
+    for (let n = 0; n < 40; n++) this.puff(car, wheel, 1);
   }
 
   private fly(dt: number): void {
