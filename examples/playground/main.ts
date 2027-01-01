@@ -32,6 +32,7 @@ import { CameraRig } from './CameraRig.js';
 import { type Action, Controls } from './controls.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
+import { Rivals } from './Rivals.js';
 import { createTabs, type Stunt } from './settings.js';
 import { SkidEffects } from './SkidEffects.js';
 import { createSky, createTrack } from './track.js';
@@ -118,6 +119,9 @@ const buildCar = (config: CarConfigInput | readonly CarConfigInput[], options: C
   new Car(config, { ...options, world, parts: buildParts() });
 let car = buildCar([presets[preset], DEMO]);
 scene.add(car);
+const rivals = new Rivals(car, world);
+rivals.amount = 1;
+scene.add(rivals);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track);
 const WHEEL_NAMES = ['Front left', 'Front right', 'Rear left', 'Rear right'] as const;
@@ -165,6 +169,7 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
     { lights, wind, draft } = car.state.getState();
   car.dispose();
   car = buildCar(config);
+  rivals.replacePlayer(car);
   car.reset({ position, quaternion, speed });
   scene.add(car);
   listen();
@@ -211,6 +216,7 @@ const rig = new CameraRig(camera);
 rig.shake = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const reset = (): void => {
   car.reset({ position: new Vector3(), quaternion: new Quaternion() });
+  rivals.reset();
   rig.snap();
 };
 const repair = (): void => {
@@ -230,7 +236,11 @@ function stunt(kind: Stunt): void {
     // The gravel runs along z, so the car slides along it sideways.
     rollover: [new Vector3(26, 0.05, 6), turned(0, 1, Math.PI / 2), new Vector3(0, 0, 30)],
     kerb: [new Vector3(-3, 0, 20), turned(0, 1, 0), new Vector3(-20, 0, 0)],
+    headOn: [new Vector3(0, 0, -30), turned(0, 1, 0), new Vector3(0, 0, 16)],
+    sideOn: [new Vector3(0, 0, -30), turned(0, 1, 0), new Vector3(0, 0, 20)],
   }[kind] as [Vector3, Quaternion, Vector3];
+  if (kind === 'headOn') rivals.stage(0.5, 0, Math.PI, 16);
+  if (kind === 'sideOn') rivals.stage(-7, -12, Math.PI / 2, 7);
   car.reset({ position, quaternion });
   car.simulation.body.velocity.copy(velocity);
   rig.snap();
@@ -296,6 +306,7 @@ const menu = new Menu(
       switchNight(on);
     },
     extras,
+    rivals,
     refit,
     rig,
     hud,
@@ -362,7 +373,8 @@ timer.connect(document);
 const hooks = { paused: false };
 function frame(dt: number): void {
   const passed = menu.open && frozen ? 0 : dt;
-  if (passed > 0) car.update(passed);
+  // Moves the player's car too, because they can hit each other.
+  if (passed > 0) rivals.update(passed);
   // The menu shows the car from the front, except where you choose the camera.
   const showroom = menu.open && menu.current !== 'View' && rig.view < 2;
   document.body.classList.toggle('showroom', showroom);
@@ -371,7 +383,7 @@ function frame(dt: number): void {
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).add(SUN_OFFSET);
   skids.update(car, passed);
-  hud.update(car, passed);
+  hud.update(car, passed, rivals.cars);
   renderer.render(scene, camera);
 }
 renderer.setAnimationLoop((time) => {
@@ -389,6 +401,7 @@ Object.assign(window, {
     get car() {
       return car;
     },
+    rivals,
     choosePreset,
     setNight: switchNight,
     menu,

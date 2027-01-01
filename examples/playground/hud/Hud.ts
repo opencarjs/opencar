@@ -31,9 +31,9 @@ export class Hud {
     this.messageTimer = setTimeout(() => this.message.classList.remove('shown'), 2600);
   }
 
-  update(car: Car, dt: number): void {
+  update(car: Car, dt: number, others: readonly Car[] = []): void {
     this.dial.update(car, this.units);
-    this.map.update(car);
+    this.map.update(car, others);
     this.telemetry.update(car, dt);
     // Whoever gets this fast has found the pedals.
     if (Math.abs(car.speed) > 12) this.help.classList.add('done');

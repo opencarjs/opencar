@@ -52,7 +52,7 @@ export class RoundMap {
     this.element.setAttribute('aria-label', 'Map of the surroundings');
   }
 
-  update(car: Car): void {
+  update(car: Car, others: readonly Car[] = []): void {
     const { element, context: c } = this;
     const size = Math.round(element.clientWidth * Math.min(devicePixelRatio, 2));
     if (size === 0) return;
@@ -99,6 +99,16 @@ export class RoundMap {
       // Keeps thin poles and bumps visible.
       c.lineWidth = (kind === 'ground' ? 0 : 1.6) / scale;
       if (kind === 'obstacle') c.stroke();
+    }
+    for (const other of others) {
+      c.beginPath();
+      c.arc(other.position.x, other.position.z, (size * 0.026) / scale, 0, 2 * Math.PI);
+      c.fillStyle = other.config.visuals.paint;
+      c.strokeStyle = 'rgb(13 17 23 / 0.9)';
+      c.lineWidth = (size * 0.008) / scale;
+      c.globalAlpha = 1;
+      c.fill();
+      c.stroke();
     }
     c.restore();
 
