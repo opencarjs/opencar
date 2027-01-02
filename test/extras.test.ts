@@ -22,12 +22,14 @@ import { Clouds } from '../src/extras/Clouds.js';
 import { DriverControls } from '../src/extras/DriverControls.js';
 import type { PadInput } from '../src/extras/gamepad.js';
 import { padButtons } from '../src/extras/gamepad.js';
+import { Pieces } from '../src/extras/Pieces.js';
 import { Ring } from '../src/extras/Ring.js';
 import { mixRumble, Rumble, type RumbleFeel } from '../src/extras/Rumble.js';
 import { SkidMarks } from '../src/extras/SkidMarks.js';
 import { SurfaceLooks } from '../src/extras/surfaceLooks.js';
 import { TireEffects, type TireEffectsOptions } from '../src/extras/TireEffects.js';
 import { Rewind } from '../src/Rewind.js';
+import { HeightWorld } from '../src/world/HeightWorld.js';
 import { MeshWorld } from '../src/world/MeshWorld.js';
 import { FlatWorld, type VehicleWorld } from '../src/world/VehicleWorld.js';
 import { simulate } from './helpers.js';
@@ -222,6 +224,77 @@ describe('TireEffects', () => {
     const loose = marks.filter((a) => !marks.some((b) => a !== b && a.from.distanceTo(b.to) < 1e-4));
     // Only the first one of each wheel begins at nothing. A front tire may let go more than once.
     expect(loose.length).toBeLessThan(10);
+  });
+
+  /** Everything solid that lies or flies around, as how high it is above some ground. */
+  const heights = (effects: TireEffects, ground: (x: number, z: number) => number) => {
+    const inside = of(effects, Pieces) as unknown as Record<
+        'bits' | 'torn',
+        { position: Vector3; age: number; life: number }[]
+      >,
+      above = (list: { position: Vector3; age: number; life: number }[]): number[] =>
+        list.filter(({ age, life }) => age < life).map(({ position: p }) => p.y - ground(p.x, p.z));
+    return { bits: above(inside.bits), tires: above(inside.torn) };
+  };
+
+  /** Tells everybody that what is left of a burst tire has come off. */
+  const comeOff = ({ simulation }: Car, wheel: 1 | 2 | 3): void => {
+    const { events } = simulation as unknown as { events: { emit(name: 'tireLost', event: { wheel: number }): void } };
+    events.emit('tireLost', { wheel });
+  };
+
+  it('let pieces and torn tires fall to the ground that is below them', () => {
+    // A ramp with a sheer end, a slope downwards, and hills.
+    const grounds: ((x: number, z: number) => number)[] = [
+      (_, z) => (z < 20 ? 0 : z < 45 ? ((z - 20) / 25) ** 2 * 2.5 : 0),
+      (_, z) => -0.2 * Math.max(0, z - 20),
+      (x, z) => 3 * Math.sin(z / 14) + 0.5 * Math.sin(x / 9),
+    ];
+    for (const ground of grounds) {
+      const car = new Car(presets.rally, { world: new HeightWorld(ground, { surface: 'gravel' }) }),
+        effects = watching([car], { marks: 1, puffs: 1 });
+      car.reset({ position: new Vector3(0, ground(0, 0) + 0.1, 0), speed: 22 });
+      let lowest = 0;
+      play([car], effects, 2.2, (_, time) => {
+        car.input.throttle = 1;
+        if (Math.abs(time - 1) < FRAME / 2) {
+          car.blowTire(2);
+          // As if they came off in the middle of the jump.
+          for (const wheel of [2, 3] as const) comeOff(car, wheel);
+        }
+        lowest = Math.min(lowest, ...heights(effects, ground).bits);
+      });
+      expect(lowest).toBeGreaterThan(-0.1);
+      expect(heights(effects, ground).tires).toHaveLength(2);
+      // Everybody stops, and all of it comes to rest.
+      play([car], effects, 11, () => Object.assign(car.input, { throttle: 0, handbrake: 1 }));
+      const { bits, tires } = heights(effects, ground);
+      for (const height of bits) expect(height).toBeWithin(-0.1, 0.1);
+      for (const height of tires) expect(height).toBeWithin(0.02, 0.15);
+      everyNumberIsSound(effects);
+    }
+  });
+
+  it('lose tires where the wheel is, also in the air', () => {
+    const car = new Car({}, { world: new FlatWorld() }),
+      effects = watching([car]);
+    play([car], effects, 0.2);
+    car.reset({ position: new Vector3(0, 12, 0) });
+    play([car], effects, 0.1);
+    comeOff(car, 1);
+    expect(heights(effects, () => 0).tires[0]).toBeWithin(11, 13);
+  });
+
+  it('keep to the height of the wheel in a world that does not know the ground', () => {
+    const silent: VehicleWorld = { raycast: () => false },
+      car = new Car({}, { world: new FlatWorld(4) }),
+      effects = watching([car]);
+    car.reset({ position: new Vector3(0, 4, 0), speed: 15 });
+    play([car], effects, 0.5);
+    car.simulation.world = silent;
+    comeOff(car, 1);
+    for (let i = 0; i < 600; i++) effects.update(FRAME);
+    expect(heights(effects, () => 4).tires[0]).toBeWithin(0.02, 0.15);
   });
 
   it('share a fixed budget between many cars', () => {

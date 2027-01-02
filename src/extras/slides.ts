@@ -1,3 +1,6 @@
+import type { Vector3 } from 'three';
+
+import type { CarSimulation } from '../physics/CarSimulation.js';
 import { clamp01, lerp, smoothstep } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
 import type { TireCondition } from '../state/carState.js';
@@ -38,6 +41,25 @@ export function inkOf(w: Wheel, speed: number): number {
 /** Metres from the front to the rear edge of the footprint. Its ends carry little, so it is shorter than it looks. */
 export const footprintOf = ({ deflection, rollingRadius }: Wheel): number =>
   0.75 * 2 * Math.sqrt(2 * rollingRadius * deflection);
+
+/** Middle of a wheel in the world, also in the air, where its contact point stays behind. */
+export function hubOf(
+  { position, quaternion }: CarSimulation,
+  { restPosition: at, compression }: Wheel,
+  out: Vector3,
+): Vector3 {
+  return out
+    .set(at.x, at.y + compression, at.z)
+    .applyQuaternion(quaternion)
+    .add(position);
+}
+
+/** Lowest point of a wheel in the world, which is where it touches the ground if it does. */
+export function footOf(car: CarSimulation, w: Wheel, out: Vector3): Vector3 {
+  if (w.grounded) return out.copy(w.contactPoint);
+  hubOf(car, w, out).y -= w.rollingRadius;
+  return out;
+}
 
 /** How wet the ground under a wheel is, 0 to 1. */
 export const wetnessOf = (w: Wheel): number => (w.surfaceName === 'wet' ? 1 : w.wet.amount);

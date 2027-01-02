@@ -20,10 +20,19 @@ import {
 
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import type { Wheel } from '../physics/Wheel.js';
+import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
+import { footOf, hubOf } from './slides.js';
 
 const FORWARD = new Vector3(0, 0, 1),
+  UP = new Vector3(0, 1, 0),
+  DOWN = new Vector3(0, -1, 0),
   HIDDEN = new Matrix4().makeScale(0, 0, 0);
 const some = (): number => Math.random() - 0.5;
+/** Something on the ground looks for it again after this many metres. What flies high looks less often. */
+const STRIDE = 0.4;
+/** It looks from this far above itself, in metres, because a hill may have risen over it, and this far down. */
+const ABOVE = 1,
+  DEEP = 200;
 
 /** Small things that fly off tires: how big they are in metres, how long and thick for that, and how long they stay. */
 const KINDS = {
@@ -43,8 +52,12 @@ interface Flying {
   readonly turn: Euler;
   readonly size: Vector3;
   gravity: number;
-  /** Height of the ground under it. */
-  floor: number;
+  /** Where to look for the ground. `null` if the world knows nothing of the ground that the wheel was on. */
+  world: VehicleWorld | null;
+  /** Where the ground was when it last looked, and how many metres it rises there for each metre along x and z. */
+  readonly ground: Vector3;
+  slopeX: number;
+  slopeZ: number;
   age: number;
   life: number;
   /** How long it looks for each m/s, because it moves while the eye takes one look. 0 for things that tumble. */
@@ -56,7 +69,10 @@ const createFlying = (): Flying => ({
   turn: new Euler(),
   size: new Vector3(),
   gravity: 0,
-  floor: 0,
+  world: null,
+  ground: new Vector3(),
+  slopeX: 0,
+  slopeZ: 0,
   age: 1,
   life: 0,
   streak: 0,
@@ -92,6 +108,8 @@ export class Pieces extends Group {
   private readonly facing = new Quaternion();
   private readonly way = new Vector3();
   private readonly size = new Vector3();
+  private readonly slope = new Quaternion();
+  private readonly hit = new RayHit();
 
   constructor(bits: number, sparks: number, tires: number, glow: boolean) {
     super();
@@ -142,7 +160,7 @@ export class Pieces extends Group {
       .set(some() * 3 * force, (0.6 + Math.random() * 2.2) * force, thrown)
       .applyQuaternion(car.quaternion)
       .addScaledVector(car.body.velocity, carried);
-    bit.position.copy(w.contactPoint);
+    footOf(car, w, bit.position);
     bit.position.x += some() * width;
     bit.position.y += 0.03 + (kind === 'chunks' ? Math.random() * 0.3 : 0);
     bit.position.z += some() * width;
@@ -158,9 +176,35 @@ export class Pieces extends Group {
 
   private launch(one: Flying, car: CarSimulation, w: Wheel, life: number): void {
     one.gravity = car.config.simulation.gravity;
-    one.floor = w.contactPoint.y;
     one.age = 0;
     one.life = life;
+    one.world = car.world;
+    if (this.look(one) || !w.grounded) return;
+    one.world = null;
+    this.lay(one, w.contactPoint, w.contactNormal);
+  }
+
+  /** Finds the ground below. Returns whether there is any. */
+  private look(one: Flying): boolean {
+    const { hit, way } = this,
+      { position, world } = one;
+    way.copy(position).y += ABOVE;
+    if (world!.raycast(way, DOWN, DEEP, hit.reset())) {
+      way.y -= hit.distance;
+      this.lay(one, way, hit.normal);
+      return true;
+    }
+    one.ground.copy(position).y = -Infinity;
+    one.slopeX = one.slopeZ = 0;
+    return false;
+  }
+
+  private lay(one: Flying, ground: Vector3, { x, y, z }: Vector3): void {
+    one.ground.copy(ground);
+    // Nothing lies on a wall.
+    const level = Math.abs(y) < 0.3;
+    one.slopeX = level ? 0 : -x / y;
+    one.slopeZ = level ? 0 : -z / y;
   }
 
   spark(car: CarSimulation, w: Wheel): void {
@@ -172,7 +216,7 @@ export class Pieces extends Group {
       .set(some() * 3.5, 0.5 + Math.random() ** 2 * 4.5, -Math.sign(tread) * Math.min(14, Math.abs(tread)) * 0.3)
       .applyQuaternion(car.quaternion)
       .addScaledVector(car.body.velocity, 0.25 + Math.random() * 0.5);
-    spark.position.copy(w.contactPoint).addScaledVector(w.contactNormal, 0.015);
+    footOf(car, w, spark.position).addScaledVector(w.contactNormal, 0.015);
     spark.size.setScalar(0.003 + Math.random() * 0.004);
     this.launch(spark, car, w, 0.25 + Math.random() ** 2 * 0.9);
     if (this.light) this.light.position.copy(spark.position).y += 0.12;
@@ -185,7 +229,7 @@ export class Pieces extends Group {
     if (!torn) return;
     this.nextTorn = (this.nextTorn + 1) % this.torn.length;
     const { radius, width } = w.tireConfig;
-    torn.position.copy(w.contactPoint).addScaledVector(w.contactNormal, radius);
+    hubOf(car, w, torn.position);
     // Off the rim means away from the car.
     torn.velocity
       .set(w.side * (2.5 + Math.random() * 1.5), 2.4 + Math.random(), 0)
@@ -204,16 +248,31 @@ export class Pieces extends Group {
     for (let i = 0; i < this.torn.length; i++) this.roll(this.torn[i]!, dt);
   }
 
-  /** Falls, and bounces off the ground. */
-  private fall(one: Flying, floor: number, bounce: number, grip: number, dt: number): void {
-    const { position, velocity } = one;
+  /** Falls, bounces off the ground and follows it. Stays `height` above it. Returns whether it touches it. */
+  private fall(one: Flying, height: number, bounce: number, grip: number, dt: number): boolean {
+    const { position, velocity, ground } = one;
     velocity.y -= one.gravity * dt;
     position.addScaledVector(velocity, dt);
-    if (position.y > floor) return;
+    const x = position.x - ground.x,
+      z = position.z - ground.z;
+    let floor = ground.y + x * one.slopeX + z * one.slopeZ + height;
+    // Over a hole, there may be ground again soon.
+    const above = floor > -Infinity ? Math.max(0, position.y - floor) : 4,
+      // Before it comes to rest, it makes sure. It may have slid over an edge.
+      stride = above === 0 && Math.hypot(velocity.x, velocity.z) < 0.3 ? 0.01 : STRIDE + above / 2;
+    if (one.world && Math.hypot(x, z) > stride) {
+      this.look(one);
+      floor = ground.y + height;
+    }
+    if (position.y > floor) return false;
     position.y = floor;
-    velocity.y = Math.abs(velocity.y) < 0.6 ? 0 : Math.abs(velocity.y) * bounce;
+    // How fast the ground rises under it, and how fast it comes down on that.
+    const climb = velocity.x * one.slopeX + velocity.z * one.slopeZ,
+      into = climb - velocity.y;
     velocity.x *= grip;
     velocity.z *= grip;
+    velocity.y = climb * grip + (into < 0.6 ? 0 : into * bounce);
+    return true;
   }
 
   private fly(dt: number): void {
@@ -223,7 +282,7 @@ export class Pieces extends Group {
       if (bit.age >= bit.life) continue;
       moved = true;
       bit.age += dt;
-      this.fall(bit, bit.floor, 0.3, Math.exp(-dt * 9) * 0.97, dt);
+      this.fall(bit, 0, 0.3, Math.exp(-dt * 9) * 0.97, dt);
       const pace = bit.velocity.length();
       if (bit.streak > 0) this.stretch(bit, pace);
       else {
@@ -254,7 +313,7 @@ export class Pieces extends Group {
       if (spark.age >= spark.life) continue;
       moved = true;
       spark.age += dt;
-      this.fall(spark, spark.floor, 0.45, 0.8, dt);
+      this.fall(spark, 0, 0.45, 0.8, dt);
       const pace = spark.velocity.length(),
         glow = Math.max(0, 1 - spark.age / spark.life);
       this.stretch(spark, pace);
@@ -281,13 +340,22 @@ export class Pieces extends Group {
     // Its middle stays this high above the ground.
     const height = radius * Math.cos(torn.tilt) + 0.08 * Math.sin(torn.tilt),
       lying = torn.tilt > 1;
-    this.fall(torn, torn.floor + height, 0.5, Math.exp(-dt * (lying ? 5 : 0.4)), dt);
+    if (this.fall(torn, height, 0.5, Math.exp(-dt * (lying ? 5 : 0.4)), dt) && !lying) {
+      // It rolls down hills. Half of the pull goes into making it turn.
+      velocity.x -= 0.5 * torn.gravity * torn.slopeX * dt;
+      velocity.z -= 0.5 * torn.gravity * torn.slopeZ * dt;
+      if (pace > 1.5) torn.heading = Math.atan2(velocity.x, velocity.z);
+    }
     torn.rolled += (pace / radius) * dt;
     const wobble = lying ? 0 : 0.12 * Math.sin(torn.age * 7);
     mesh.position.copy(position);
     // The ring turns around its own z, which points sideways while it rolls.
     mesh.rotation.set(0, torn.heading + Math.PI / 2 + wobble, 0);
     mesh.rotateX(torn.tilt + wobble).rotateZ(torn.rolled);
+    // Once it lies down, it lies flat on a slope.
+    this.way.set(-torn.slopeX, 1, -torn.slopeZ).normalize();
+    this.facing.identity().slerp(this.slope.setFromUnitVectors(UP, this.way), torn.tilt / (Math.PI / 2));
+    mesh.quaternion.premultiply(this.facing);
   }
 
   override dispose(): void {
