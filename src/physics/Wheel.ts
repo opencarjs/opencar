@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 
 import type { BrakeConfig, CarConfig, SurfaceConfig, SuspensionConfig, TireConfig } from '../config/index.js';
-import { defaultCarConfig, unsprungMass } from '../config/index.js';
+import { defaultCarConfig, sprungFrontWeight, unsprungMass } from '../config/index.js';
 import { isJoined } from '../config/suspensionTypes.js';
 import type { WheelIndex } from '../state/events.js';
 import { type PushableBody, RayHit } from '../world/VehicleWorld.js';
@@ -147,11 +147,11 @@ export class Wheel {
     this.maxBrakeTorque =
       balance === undefined ? this.brake.maxTorque : (f.maxTorque + r.maxTorque) * (front ? balance : 1 - balance);
     this.tire.configure(this.tireConfig);
-    const unsprung = unsprungMass(config, 'front') + unsprungMass(config, 'rear');
+    const sprung = chassis.mass - unsprungMass(config, 'front') - unsprungMass(config, 'rear'),
+      share = sprungFrontWeight(config);
     this.joined = isJoined(this.suspension.type);
     this.unsprung = unsprungMass(config, this.axle) / 2;
-    this.staticLoad =
-      (chassis.mass - unsprung) * simulation.gravity * (front ? chassis.frontWeight : 1 - chassis.frontWeight) * 0.5;
+    this.staticLoad = (sprung * simulation.gravity * (front ? share : 1 - share)) / 2;
     const squash = (this.staticLoad + this.unsprung * simulation.gravity) / this.tireConfig.verticalStiffness;
     this.restPosition.set(
       (this.side * (front ? chassis.trackFront : chassis.trackRear)) / 2,

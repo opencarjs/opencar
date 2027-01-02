@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three';
 
 import type { CarConfig } from '../config/index.js';
-import { unsprungMass } from '../config/index.js';
+import { sprungFrontWeight, unsprungMass } from '../config/index.js';
 import { breakagePoint, type CarPart, type PartInstance } from '../parts/part.js';
 import {
   attitudeMachine,
@@ -296,10 +296,13 @@ export class CarSimulation {
         },
         send: (event) => events.send(`${part.name}.${event}`),
         applyForce: (force, point) => {
-          const { body } = this;
+          const { body, sprungRatio } = this;
+          // Forwards and sideways it has to move the wheels as well, see `weigh`.
+          push.set(force.x * sprungRatio, force.y, force.z * sprungRatio);
+          offset.set(point.x, point.y / sprungRatio, point.z);
           body.addForceAt(
-            push.copy(force).applyQuaternion(body.quaternion),
-            offset.copy(point).applyQuaternion(body.quaternion).add(this.origin),
+            push.applyQuaternion(body.quaternion),
+            offset.applyQuaternion(body.quaternion).add(this.origin),
           );
         },
       }) ?? {}
@@ -546,17 +549,23 @@ export class CarSimulation {
     const { chassis: c, fuel } = this.config;
     this.weighedFuel = level;
     const unsprung = unsprungMass(this.config, 'front') + unsprungMass(this.config, 'rear'),
+      full = c.mass - unsprung,
       // Most of a very light car cannot be fuel.
-      missing = Math.min((1 - level) * fuel.capacity * fuel.density, 0.5 * (c.mass - unsprung)),
-      mass = c.mass - missing;
-    this.sprungRatio = (mass - unsprung) / mass;
-    this.body.mass = mass - unsprung;
-    this.centerOfMass.set(0, c.centerOfMassHeight, c.wheelbase * (c.frontWeight - 0.5));
+      missing = Math.min((1 - level) * fuel.capacity * fuel.density, 0.5 * full);
+    this.body.mass = full - missing;
+    this.sprungRatio = this.body.mass / (c.mass - missing);
+    // The body stands for the whole car without having all of its mass. Forces along the road are made smaller for that,
+    // and heights larger, so that braking and cornering shift as much weight as they do with the wheels counted.
+    this.centerOfMass.set(
+      0,
+      (c.centerOfMassHeight * c.mass) / full,
+      c.wheelbase * (sprungFrontWeight(this.config) - 0.5),
+    );
     if (missing > 0)
       this.centerOfMass
-        .multiplyScalar(c.mass)
+        .multiplyScalar(full)
         .addScaledVector(this.tmp.a.fromArray(fuel.tank), -missing)
-        .divideScalar(mass);
+        .divideScalar(this.body.mass);
     const tall = c.height - c.groundClearance,
       k = this.body.mass / 12;
     this.body.inertia.set(
@@ -619,7 +628,7 @@ export class CarSimulation {
   load(save: CarSave): void {
     const before = this.save();
     try {
-      this.restore(upgrade(save));
+      this.restore(upgrade(this.recentre(save)));
     } catch (error) {
       this.restore(before);
       throw error;
@@ -643,13 +652,44 @@ export class CarSimulation {
       at.lerp(position, share);
       turn.slerp(quaternion, share);
     };
-    towards(body.position, body.quaternion, save['body'], ['position', 'quaternion']);
+    towards(body.position, body.quaternion, this.recentre(save)['body'], ['position', 'quaternion']);
     towards(this.previousPosition, this.previousQuaternion, save['car'], ['previousPosition', 'previousQuaternion']);
     const time = { accumulator: 0 };
     loadFields(time, ['accumulator'], save['car'], 'car');
     this.accumulator = lerp(this.accumulator, time.accumulator, share);
     this.locate();
     this.interpolate(this.accumulator * this.config.simulation.rate);
+  }
+
+  /**
+   * Saves up to 0.4.0, which know no rain, have the body around a center of mass that left the wheels out. Moves it to
+   * where it is now, or the car would be pressed into the road.
+   */
+  private recentre(save: CarSave): CarSave {
+    const state = (save as CarSave | null)?.['state'];
+    if (typeof state !== 'object' || state === null || 'rain' in state) return save;
+    const { chassis: c, fuel } = this.config,
+      body = {
+        position: new Vector3(),
+        quaternion: new Quaternion(),
+        velocity: new Vector3(),
+        angularVelocity: new Vector3(),
+      },
+      tank = { weighedFuel: 1 };
+    loadFields(body, SAVED_BODY, save['body'], 'body');
+    loadFields(tank, ['weighedFuel'], save['car'], 'car');
+    const now = this.weighedFuel;
+    this.weigh(tank.weighedFuel);
+    const mass = this.body.mass / this.sprungRatio,
+      old = new Vector3(0, c.centerOfMassHeight, c.wheelbase * (c.frontWeight - 0.5))
+        .multiplyScalar(c.mass)
+        .addScaledVector(new Vector3().fromArray(fuel.tank), mass - c.mass)
+        .divideScalar(mass),
+      shift = this.centerOfMass.clone().sub(old).applyQuaternion(body.quaternion);
+    this.weigh(now);
+    body.position.add(shift);
+    body.velocity.add(shift.cross(body.angularVelocity).negate());
+    return { ...save, body: saveFields(body, SAVED_BODY) };
   }
 
   private restore(save: CarSave): void {
@@ -890,7 +930,8 @@ export class CarSimulation {
         errors.push(error);
       }
     }
-    this.interpolate(this.accumulator / step);
+    // Written like in `restore`, which has to get the same to the last bit.
+    this.interpolate(this.accumulator * this.config.simulation.rate);
     if (errors.length > 0) throw errors[0];
   }
 
@@ -964,10 +1005,8 @@ export class CarSimulation {
               w.surface.rollingResistance +
               w.tire.flatSpots.depth * w.tireConfig.flatSpots.rollingResistance +
               this.brokenTireResistance(w)) *
-              w.load *
-              w.rollingRadius +
-            // Water slows a floating wheel down until it stands still.
-            w.wet.floating * w.wet.drag * w.rollingRadius
+            w.load *
+            w.rollingRadius
           : 0;
         w.applyFriction(resistance, h);
       }
@@ -1427,7 +1466,8 @@ export class CarSimulation {
       if (w.grounded) {
         // The body carries only its sprung mass, so scale road forces to keep the whole car's acceleration.
         const k = this.sprungRatio / substeps,
-          // Water pushes against the way the wheel goes. Very light cars would be thrown about by deep water.
+          // Water pushes against the way the wheel goes. Very light cars would be thrown about by deep water. All of it
+          // acts here: if it slowed the wheel down as well, the tire would pass it on to the car a second time.
           water =
             (this.sprungRatio * Math.min(w.wet.drag, MOST_DRAG * body.mass)) / Math.max(1, Math.hypot(c.vx, c.vy));
         t.a
@@ -1578,7 +1618,7 @@ export class CarSimulation {
   private applyBodyForces(dt: number): void {
     const { body } = this;
     body.force.y -= body.mass * this.config.simulation.gravity;
-    this.air.apply(body, this.origin, this.wheels, this.config, this.events.state, dt);
+    this.air.apply(body, this.origin, this.wheels, this.config, this.events.state, this.sprungRatio, dt);
   }
 
   private bendSuspension(): void {

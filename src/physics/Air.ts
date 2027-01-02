@@ -70,12 +70,14 @@ export class Air {
     return 1 - aero.draft.rearDownforceLoss * this.draft;
   }
 
+  /** `sprungRatio` is the share of the car's mass that `body` has. The rest is in the wheels. */
   apply(
     body: RigidBody,
     origin: Vector3,
     wheels: readonly Wheel[],
     config: CarConfig,
     { draft, wind }: Pick<CarState, 'draft' | 'wind'>,
+    sprungRatio: number,
     dt: number,
   ): void {
     const { aero, chassis: c } = config,
@@ -100,17 +102,22 @@ export class Air {
     const push = (x: number, y: number, z: number): void => {
       body.addForceAt(
         force.applyQuaternion(body.quaternion),
-        point.set(x, y, z).applyQuaternion(body.quaternion).add(origin),
+        // Heights grow as forces along the road shrink, like that of the center of mass.
+        point
+          .set(x, y / sprungRatio, z)
+          .applyQuaternion(body.quaternion)
+          .add(origin),
       );
     };
 
-    // Against the nose or the tail, and against the flank when the car slides sideways.
+    // Against the nose or the tail, and against the flank when the car slides sideways. Both have to slow the wheels
+    // down as well, which the mass of the body leaves out. Forces up and down reach those through the springs.
     const along = -half * v.z * aero.dragArea * (1 - aero.draft.dragLoss * this.draft),
       across = -half * v.x * aero.sideArea;
-    force.set(0, 0, along);
+    force.set(0, 0, along * sprungRatio);
     push(0, c.centerOfMassHeight, 0);
     // The nose catches more of a side wind than the tail, so it turns the car away from it.
-    force.set(across, 0, 0);
+    force.set(across * sprungRatio, 0, 0);
     push(0, middle, 0.08 * c.length * (v.z / speed));
     this.drag = -(across * travel.x + along * travel.z) / Math.max(1, travel.length());
 
@@ -122,7 +129,8 @@ export class Air {
         hanging += clamp01(-(w.compression + w.suspension.rideHeight) / w.suspension.droopTravel) / 2;
     this.exposure = hanging;
 
-    // Much of the downforce comes from air rushing through the gap under the car.
+    // Much of the downforce comes from air rushing through the gap under the car. Only air from ahead or behind counts:
+    // wings and floors lose their hold in a slide, and cars that go sideways have been known to take off.
     const dynamic = (half * (v.z * v.z)) / speed,
       gap = 1 - aero.groundEffect * hanging;
     this.downforceFront = dynamic * aero.downforceAreaFront * gap * (1 - aero.draft.frontDownforceLoss * this.draft);

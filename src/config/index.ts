@@ -20,6 +20,16 @@ export function unsprungMass({ tires, suspension }: CarConfig, axle: 'front' | '
   return 2 * tires[axle].mass + (isJoined(type) ? beamMass : 0);
 }
 
+/**
+ * Share of the weight on the springs that is over the front axle. `chassis.frontWeight` is that of the whole car, and
+ * wheels and beams do not lie where the rest does. Of a car that is hardly more than its wheels, each axle keeps a little.
+ */
+export function sprungFrontWeight(config: CarConfig): number {
+  const { mass, frontWeight } = config.chassis,
+    front = unsprungMass(config, 'front');
+  return Math.min(0.95, Math.max(0.05, (mass * frontWeight - front) / (mass - front - unsprungMass(config, 'rear'))));
+}
+
 function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
   const check = (ok: boolean, path: string, message: string): void => {
     if (!ok) issues.push({ path, message });
@@ -58,6 +68,12 @@ function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {
       'unsprung mass must be well below chassis.mass',
     );
   }
+  const front = chassis.mass * chassis.frontWeight;
+  check(
+    unsprungMass(c, 'front') <= front && unsprungMass(c, 'rear') <= chassis.mass - front,
+    'chassis.frontWeight',
+    'must leave each axle at least the weight of its own wheels and beam',
+  );
   check(chassis.groundClearance < chassis.height, 'chassis.groundClearance', 'must be below chassis.height');
   check(
     brakes.glow.startTemperature < brakes.glow.fullTemperature,
