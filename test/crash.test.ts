@@ -76,7 +76,7 @@ describe('crashes', () => {
       deepest = Math.max(deepest, car.softBody!.maxDamage);
     });
     expect(deepest).toBeCloseTo(car.config.softBody.maxDeformation, 2);
-    const lost = (before - car.body.velocity.z) * car.body.mass;
+    const lost = (before - car.body.velocity.z) * car.body.wholeMass;
     expect(Math.abs(momentum / lost - 1)).toBeLessThan(0.05);
     // A head-on crash pushes at the middle of the car, not at whichever node was hit hardest.
     expect(Math.abs(sideways / momentum)).toBeLessThan(0.1);
@@ -93,7 +93,7 @@ describe('crashes', () => {
     car.on('collision', ({ object, impulse }) => void taken.set(object, (taken.get(object) ?? 0) + impulse));
     const before = car.body.velocity.z;
     run(car, 0.6);
-    const lost = (before - car.body.velocity.z) * car.body.mass;
+    const lost = (before - car.body.velocity.z) * car.body.wholeMass;
     expect(taken.get(wall)! / lost).toBeGreaterThan(0.6);
   });
 

@@ -70,14 +70,12 @@ export class Air {
     return 1 - aero.draft.rearDownforceLoss * this.draft;
   }
 
-  /** `sprungRatio` is the share of the car's mass that `body` has. The rest is in the wheels. */
   apply(
     body: RigidBody,
     origin: Vector3,
     wheels: readonly Wheel[],
     config: CarConfig,
     { draft, wind }: Pick<CarState, 'draft' | 'wind'>,
-    sprungRatio: number,
     dt: number,
   ): void {
     const { aero, chassis: c } = config,
@@ -102,22 +100,17 @@ export class Air {
     const push = (x: number, y: number, z: number): void => {
       body.addForceAt(
         force.applyQuaternion(body.quaternion),
-        // Heights grow as forces along the road shrink, like that of the center of mass.
-        point
-          .set(x, y / sprungRatio, z)
-          .applyQuaternion(body.quaternion)
-          .add(origin),
+        point.set(x, y, z).applyQuaternion(body.quaternion).add(origin),
       );
     };
 
-    // Against the nose or the tail, and against the flank when the car slides sideways. Both have to slow the wheels
-    // down as well, which the mass of the body leaves out. Forces up and down reach those through the springs.
+    // Against the nose or the tail, and against the flank when the car slides sideways.
     const along = -half * v.z * aero.dragArea * (1 - aero.draft.dragLoss * this.draft),
       across = -half * v.x * aero.sideArea;
-    force.set(0, 0, along * sprungRatio);
+    force.set(0, 0, along);
     push(0, c.centerOfMassHeight, 0);
     // The nose catches more of a side wind than the tail, so it turns the car away from it.
-    force.set(across * sprungRatio, 0, 0);
+    force.set(across, 0, 0);
     push(0, middle, 0.08 * c.length * (v.z / speed));
     this.drag = -(across * travel.x + along * travel.z) / Math.max(1, travel.length());
 

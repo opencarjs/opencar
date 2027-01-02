@@ -143,7 +143,7 @@ export class PuppetSimulation extends CarSimulation {
     tire.pressure = burst ? tire.pressure * Math.exp(-time / 0.12) : Math.min(1, tire.pressure + time / 0.6);
     tire.bare = clamp01(tire.bare + (condition === 'gone' ? time / 0.15 : -time / 0.6));
 
-    w.load = Math.max(0, at(NUMBER.load)) * w.staticLoad;
+    w.load = Math.max(0, at(NUMBER.load)) * w.usualLoad;
     w.grounded = w.load > 0;
     // The tire gives way under its load until the rim stands on it.
     const sidewall = (t.radius - t.rimRadius) * 0.75 * (1 - tire.bare),

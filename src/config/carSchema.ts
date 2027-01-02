@@ -103,7 +103,7 @@ const tire = (d: { width: number; radius: number; grip: number; peak: number }) 
     /** Spin inertia of wheel, tire and disc. */
     inertia: positive(1.25, 'kg*m^2'),
     /** Peak friction coefficient while driving or braking. */
-    longitudinalGrip: nonNegative(d.grip * 1.04),
+    longitudinalGrip: nonNegative(d.grip * 1.07),
     /** Peak friction coefficient while cornering. */
     lateralGrip: nonNegative(d.grip),
     /** Slip ratio at which longitudinal grip peaks. Lower is snappier. */
@@ -588,8 +588,8 @@ export const carSchema = object({
   }),
 
   tires: object({
-    front: tire({ width: 0.235, radius: 0.33, grip: 1.12, peak: 7.6 }),
-    rear: tire({ width: 0.265, radius: 0.335, grip: 1.2, peak: 6.7 }),
+    front: tire({ width: 0.235, radius: 0.33, grip: 1.09, peak: 7.6 }),
+    rear: tire({ width: 0.265, radius: 0.335, grip: 1.165, peak: 6.7 }),
   }),
 
   brakes: object({

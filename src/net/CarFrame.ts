@@ -217,7 +217,7 @@ export function captureFrame(car: CarSimulation, time: number): CarFrame {
       load = w.grounded ? w.load : 0;
     numbers[NUMBER.spin + i] = w.spin;
     numbers[NUMBER.compression + i] = w.compression;
-    numbers[NUMBER.load + i] = load / w.staticLoad;
+    numbers[NUMBER.load + i] = load / w.usualLoad;
     // Below this, a tire neither squeals nor leaves marks.
     if (load > 0 && tire.slip > 0.7) {
       numbers[NUMBER.slip + i] = tire.slip;

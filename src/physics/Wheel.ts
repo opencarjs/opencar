@@ -63,8 +63,10 @@ export class Wheel {
   readonly restPosition = new Vector3();
   /** Mount displacement from body damage, in the car's frame. */
   readonly damage = new Vector3();
-  /** Sprung weight this corner carries at rest. */
+  /** Sprung weight this corner carries at rest. Can be nothing, if the rest of the car stands on the other axle. */
   staticLoad = 0;
+  /** What to compare `load` with, in N. Like `staticLoad`, but never next to nothing. */
+  usualLoad = 1;
 
   /** Steering angle including toe and damage, in radians. Positive turns left. */
   steerAngle = 0;
@@ -152,6 +154,7 @@ export class Wheel {
     this.joined = isJoined(this.suspension.type);
     this.unsprung = unsprungMass(config, this.axle) / 2;
     this.staticLoad = (sprung * simulation.gravity * (front ? share : 1 - share)) / 2;
+    this.usualLoad = Math.max(this.staticLoad, this.unsprung * simulation.gravity, 1);
     const squash = (this.staticLoad + this.unsprung * simulation.gravity) / this.tireConfig.verticalStiffness;
     this.restPosition.set(
       (this.side * (front ? chassis.trackFront : chassis.trackRear)) / 2,

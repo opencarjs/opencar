@@ -22,12 +22,13 @@ export function unsprungMass({ tires, suspension }: CarConfig, axle: 'front' | '
 
 /**
  * Share of the weight on the springs that is over the front axle. `chassis.frontWeight` is that of the whole car, and
- * wheels and beams do not lie where the rest does. Of a car that is hardly more than its wheels, each axle keeps a little.
+ * wheels and beams do not lie where the rest does.
  */
 export function sprungFrontWeight(config: CarConfig): number {
   const { mass, frontWeight } = config.chassis,
     front = unsprungMass(config, 'front');
-  return Math.min(0.95, Math.max(0.05, (mass * frontWeight - front) / (mass - front - unsprungMass(config, 'rear'))));
+  // Only rounding can take it out of these limits, as no axle may carry less than its own wheels.
+  return Math.min(1, Math.max(0, (mass * frontWeight - front) / (mass - front - unsprungMass(config, 'rear'))));
 }
 
 function crossCheck(c: CarConfig, issues: ConfigIssue[]): void {

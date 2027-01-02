@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'bun:test';
 
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 
+import { SimulationGroup } from '../src/CarGroup.js';
 import { type CarConfigInput, resolveCarConfig } from '../src/config/index.js';
 import { presets } from '../src/config/presets.js';
 import { definePart } from '../src/parts/part.js';
 import { type CarSave, CarSimulation } from '../src/physics/CarSimulation.js';
-import { FlatWorld } from '../src/world/VehicleWorld.js';
+import { RigidBody } from '../src/physics/RigidBody.js';
+import { HeightWorld } from '../src/world/HeightWorld.js';
+import { FlatWorld, type VehicleWorld } from '../src/world/VehicleWorld.js';
 import { run, simulate, STEP } from './helpers.js';
+
+const noAir: CarConfigInput = {
+  aero: { dragArea: 0, sideArea: 0, floorArea: 0, downforceAreaFront: 0, downforceAreaRear: 0 },
+};
 
 /** Forces have to move the whole car, though the physics gives its body only the mass that the springs carry. */
 describe('the whole mass of the car', () => {
@@ -17,6 +24,9 @@ describe('the whole mass of the car', () => {
     car.body.velocity.set(x, 0, z);
     return car;
   };
+  /** Velocity of the center of mass with the wheels counted. */
+  const velocity = ({ body }: CarSimulation): Vector3 =>
+    body.velocityAt(new Vector3(0, -body.drop, 0).applyQuaternion(body.quaternion).add(body.position), new Vector3());
 
   it('is what the air slows down, from ahead and from the side', () => {
     for (const preset of [presets.gt, presets.pickup])
@@ -26,7 +36,7 @@ describe('the whole mass of the car', () => {
       ] as const) {
         const car = fly(simulate(preset), x, z);
         car.step(STEP);
-        const slower = Math.hypot(x, z) - Math.hypot(car.body.velocity.x, car.body.velocity.z);
+        const slower = Math.hypot(x, z) - Math.hypot(velocity(car).x, velocity(car).z);
         expect((slower / STEP) * car.config.chassis.mass).toBeCloseTo(car.air.drag, 0);
       }
   });
@@ -40,7 +50,91 @@ describe('the whole mass of the car', () => {
     });
     const car = fly(new CarSimulation(resolveCarConfig(presets.pickup), new FlatWorld(), [rocket]), 0, 0);
     car.step(STEP);
-    expect((car.body.velocity.z / STEP) * car.config.chassis.mass).toBeCloseTo(6000, -1);
+    expect((velocity(car).z / STEP) * car.config.chassis.mass).toBeCloseTo(6000, 0);
+  });
+
+  it('is what the tires push around a bend, also while the car leans', () => {
+    for (const preset of Object.values(presets)) {
+      // With one sub-step, the forces of the tires are those of the whole step.
+      const car = simulate({ ...preset, ...noAir, simulation: { tireSubsteps: 1 } }, { speed: 22 });
+      car.input.steer = 0.2;
+      run(car, 2);
+      const from = velocity(car),
+        pushed = new Vector3(),
+        ahead = new Vector3(),
+        left = new Vector3(),
+        look = (): void => {
+          ahead.set(0, 0, 1).applyQuaternion(car.body.quaternion).setY(0).normalize();
+          left.set(1, 0, 0).applyQuaternion(car.body.quaternion).setY(0).normalize();
+        };
+      look();
+      run(car, 0.5, () => {
+        for (const { steerAngle, tire } of car.wheels) {
+          const cos = Math.cos(steerAngle),
+            sin = Math.sin(steerAngle);
+          pushed.addScaledVector(ahead, (tire.forceX * cos - tire.forceY * sin) * STEP);
+          pushed.addScaledVector(left, (tire.forceY * cos + tire.forceX * sin) * STEP);
+        }
+        look();
+      });
+      const moved = velocity(car).sub(from).setY(0).multiplyScalar(car.config.chassis.mass);
+      const lean = new Vector3(1, 0, 0).applyQuaternion(car.body.quaternion).y;
+      expect(Math.abs(lean), car.config.name).toBeGreaterThan(0.008);
+      expect(moved.length() / pushed.setY(0).length(), car.config.name).toBeWithin(0.98, 1.02);
+    }
+  });
+
+  it('rolls down a hill', () => {
+    const slope = Math.atan(0.15),
+      free = { rollingResistance: 0 },
+      car = simulate(
+        { ...noAir, tires: { front: free, rear: free }, transmission: { mode: 'manual' } },
+        { quaternion: new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), slope) },
+        new HeightWorld((_, z) => -0.15 * z),
+      );
+    car.drivetrain.selectGear(0);
+    run(car, 1);
+    const before = car.forwardSpeed;
+    run(car, 2);
+    expect((car.forwardSpeed - before) / 2 / (9.81 * Math.sin(slope))).toBeWithin(0.94, 1.005);
+  });
+
+  it('counts in a crash, whatever the car hits', () => {
+    for (const weight of [100, 1380, 5000]) {
+      const block = new RigidBody();
+      block.mass = weight;
+      block.inertia.setScalar(1e9);
+      block.position.set(0, 50.5, 7);
+      const world: VehicleWorld = {
+        raycast(origin, direction, far, hit) {
+          const distance = (block.position.z - origin.z) / direction.z;
+          if (!(distance >= 0 && distance <= far)) return false;
+          hit.distance = distance;
+          hit.normal.set(0, 0, -1);
+          hit.velocity.copy(block.velocity);
+          hit.body = block;
+          return true;
+        },
+      };
+      const car = simulate(noAir, { position: new Vector3(0, 50, 0), speed: 15 }, world),
+        { mass } = car.config.chassis;
+      run(car, 0.6, () => block.integratePosition(STEP));
+      expect(block.velocity.z).toBeGreaterThan(2);
+      expect((mass * velocity(car).z + weight * block.velocity.z) / (mass * 15), `${weight} kg`).toBeWithin(
+        0.995,
+        1.005,
+      );
+    }
+  });
+
+  it('counts between two cars', () => {
+    const heavy = fly(simulate({ ...presets.pickup, ...noAir }), 0, 15),
+      light = fly(simulate(noAir, { position: new Vector3(0, 0, 7) }), 0, 0),
+      group = new SimulationGroup([heavy, light]);
+    for (let i = 0; i < 144; i++) group.step(STEP);
+    expect(light.body.velocity.z).toBeGreaterThan(4);
+    const sum = heavy.body.wholeMass * velocity(heavy).z + light.body.wholeMass * velocity(light).z;
+    expect(sum / (heavy.body.wholeMass * 15)).toBeWithin(0.99, 1.01);
   });
 });
 
@@ -54,7 +148,7 @@ describe('weight that moves', () => {
     return sum;
   };
   const still: CarConfigInput = {
-    aero: { dragArea: 0, sideArea: 0, floorArea: 0, downforceAreaFront: 0, downforceAreaRear: 0 },
+    ...noAir,
     assists: { abs: false },
     transmission: { mode: 'manual' },
   };
@@ -87,7 +181,9 @@ describe('weight that moves', () => {
       run(car, 1.5);
       return front(car);
     };
-    expect(moved(1.5) - moved(0.5)).toBeCloseTo(4000 / resolveCarConfig(presets.pickup).chassis.wheelbase, -2);
+    // A little more, because the car also leans.
+    const { wheelbase } = resolveCarConfig(presets.pickup).chassis;
+    expect((moved(1.5) - moved(0.5)) / (4000 / wheelbase)).toBeWithin(0.97, 1.08);
   });
 });
 
@@ -124,9 +220,12 @@ describe('weight on the front axle', () => {
   };
 
   it('is what the config says, however heavy wheels and axles are', () => {
-    for (const config of [...Object.values(presets), beam]) {
+    const extreme = [0.08, 0.92].map((frontWeight) => ({ chassis: { mass: 1000, frontWeight } }));
+    for (const config of [...Object.values(presets), beam, ...extreme]) {
       const car = simulate(config);
       expect(frontShare(car), car.config.name).toBeCloseTo(car.config.chassis.frontWeight, 3);
+      // Sound and vibration go by this.
+      for (const w of car.wheels) expect(w.load / w.usualLoad).toBeWithin(0.9, 2.2);
     }
   });
 

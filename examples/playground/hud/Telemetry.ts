@@ -129,7 +129,7 @@ export class Telemetry {
       c.fillRect(x - radius, y - 0.5, radius * 2, 1);
       c.fillRect(x - 0.5, y - radius, 1, radius * 2);
       // The pressure on the tire, as the size of the inner ring.
-      this.circle(x, y, Math.min(1.15, w.load / (w.staticLoad * 2)) * radius, sliding ? PINK : GREEN, 2.5);
+      this.circle(x, y, Math.min(1.15, w.load / (w.usualLoad * 2)) * radius, sliding ? PINK : GREEN, 2.5);
       c.beginPath();
       c.arc(x + dx * radius, y + dy * radius, 5, 0, 2 * Math.PI);
       c.fillStyle = '#fff';

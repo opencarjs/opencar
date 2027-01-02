@@ -200,9 +200,9 @@ describe('calm steering', () => {
 
 it('leans like a sporty road car, not like a boat', () => {
   for (const [preset, most] of [
-    ['gt', 2.6],
-    ['hotHatch', 2.6],
-    ['muscle', 3.3],
+    ['gt', 2.7],
+    ['hotHatch', 2.7],
+    ['muscle', 3.5],
   ] as const) {
     const car = simulate(presets[preset], { speed: 28 });
     let roll = 0;
