@@ -98,6 +98,7 @@ export class SkidMarks extends Mesh<BufferGeometry, ShaderMaterial> {
    * @param axle which way the axle of the wheel points. The footprint is as wide along it as `width` says, and as long
    * across it as `length`, both in metres. A mark is as wide as the footprint looks along its way
    * @param reach a wheel that moved further than this was put somewhere else
+   * @param beside how far from the middle of the wheel it is, along `axle`, in metres
    */
   draw(
     trail: Trail,
@@ -108,13 +109,18 @@ export class SkidMarks extends Mesh<BufferGeometry, ShaderMaterial> {
     width: number,
     length: number,
     reach: number,
+    beside = 0,
   ): void {
     const { ring, here, way, across } = this;
     if (strength <= 0) {
       if (trail.drawing) this.end(trail, color);
       return;
     }
-    here.copy(w.contactPoint).addScaledVector(w.contactNormal, LIFT);
+    // Along the ground, although a wheel leans.
+    here
+      .copy(w.contactPoint)
+      .addScaledVector(w.contactNormal, LIFT - beside * axle.dot(w.contactNormal))
+      .addScaledVector(axle, beside);
     const moved = way.subVectors(here, trail.middle).length();
     if (!trail.drawing || moved > reach + LONGEST) {
       trail.drawing = true;

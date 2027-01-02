@@ -20,6 +20,7 @@ import {
 
 import type { CarSimulation } from '../physics/CarSimulation.js';
 import type { Wheel } from '../physics/Wheel.js';
+import { RIM_HALF } from '../view/wheelModel.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import { footOf, hubOf } from './slides.js';
 
@@ -216,7 +217,16 @@ export class Pieces extends Group {
       .set(some() * 3.5, 0.5 + Math.random() ** 2 * 4.5, -Math.sign(tread) * Math.min(14, Math.abs(tread)) * 0.3)
       .applyQuaternion(car.quaternion)
       .addScaledVector(car.body.velocity, 0.25 + Math.random() * 0.5);
-    footOf(car, w, spark.position).addScaledVector(w.contactNormal, 0.015);
+    // From one of the two edges that the rim stands on.
+    const beside = (Math.random() < 0.5 ? 1 : -1) * RIM_HALF * w.tireConfig.width;
+    footOf(car, w, spark.position)
+      .addScaledVector(w.contactNormal, 0.015)
+      .add(
+        this.way
+          .set(Math.cos(w.steerAngle), 0, -Math.sin(w.steerAngle))
+          .applyQuaternion(car.quaternion)
+          .multiplyScalar(beside),
+      );
     spark.size.setScalar(0.003 + Math.random() * 0.004);
     this.launch(spark, car, w, 0.25 + Math.random() ** 2 * 0.9);
     if (this.light) this.light.position.copy(spark.position).y += 0.12;

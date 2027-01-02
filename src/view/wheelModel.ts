@@ -292,10 +292,13 @@ function acrossPicture({ x, r }: ProfilePoint, { radius: R, rimRadius: rim, widt
   return x < 0 ? edge : 1 - edge;
 }
 
+/** From the middle of a rim to either of its edges, as a share of the width of the tire. */
+export const RIM_HALF = 0.43;
+
 /** A ten-spoke rim: what looks the same at any angle, and the spokes. The outer face points towards +x. */
 function rimGeometry(tire: TireConfig): { readonly barrel: BufferGeometry; readonly spokes: BufferGeometry } {
   const r = tire.rimRadius + 0.004,
-    half = tire.width * 0.43;
+    half = tire.width * RIM_HALF;
   const lathe = (points: readonly (readonly [number, number])[]): BufferGeometry =>
     new LatheGeometry(
       points.map(([radius, x]) => new Vector2(radius, x)),
@@ -358,7 +361,7 @@ function rimGeometry(tire: TireConfig): { readonly barrel: BufferGeometry; reado
 /** What ten turning spokes look like to the eye: a disc, denser towards the hub where they are closer together. */
 function smearGeometry(tire: TireConfig): BufferGeometry {
   const r = tire.rimRadius + 0.004,
-    x = tire.width * 0.43 * 0.62 + 0.011;
+    x = tire.width * RIM_HALF * 0.62 + 0.011;
   const geometry = new LatheGeometry(
     [0.2, 0.35, 0.5, 0.7, 0.92].map((k) => new Vector2(r * k, x + r * k * 0.045)),
     48,

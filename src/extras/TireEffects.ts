@@ -3,6 +3,7 @@ import { Color, type DataTexture, Group, Vector3 } from 'three';
 import type { Car } from '../Car.js';
 import { clamp, ease, frameTime } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
+import { RIM_HALF } from '../view/wheelModel.js';
 import { type Cloud, Clouds } from './Clouds.js';
 import { createNoise } from './noise.js';
 import { type PieceKind, pieceLife, Pieces, SPARK_LIFE } from './Pieces.js';
@@ -45,6 +46,8 @@ export interface TireEffectsOptions {
 type AnyCar = Pick<Car, 'on' | 'state' | 'simulation' | 'disposed'>;
 interface Track {
   readonly trail: Trail;
+  /** What both edges of a bare rim scratch into the ground. */
+  readonly scratches: readonly [Trail, Trail];
   readonly thrown: Thrown;
   /** Parts of a puff, a piece or a spark that did not make a whole one yet. */
   readonly owed: Thrown;
@@ -81,6 +84,8 @@ const PIECES = [
  * the soft edges.
  */
 const TREAD = 0.95;
+/** Width of what one edge of a bare rim scratches, as a share of that of the tire. */
+const EDGE = 0.08;
 /** Metres over which a mark gets darker or lighter. */
 const BLUR = 0.6;
 /** What a bare rim scratches into the ground. */
@@ -167,6 +172,7 @@ export class TireEffects extends Group {
       car,
       tracks: car.simulation.wheels.map(({ contactPoint }) => ({
         trail: new Trail(),
+        scratches: [new Trail(), new Trail()] as const,
         thrown: nothing(),
         // Or all wheels would let go of their first ones at the same time, and far too late when there is little room.
         owed: nothing().map(() => Math.random()),
@@ -274,16 +280,22 @@ export class TireEffects extends Group {
       this.tint.copy(bare ? SCRATCH : look.mark);
       // Also when there is too little of it to see, or its tracks would end in black.
       if (dirt > 0) this.tint.lerp(this.stuck(car, w).tracks, dirt / (dirt + rubber));
-      this.marks.draw(
-        track.trail,
-        w,
-        strength,
-        this.tint,
-        this.axle.set(Math.cos(w.steerAngle), 0, -Math.sin(w.steerAngle)).applyQuaternion(body.quaternion),
-        w.tireConfig.width * (bare ? 0.12 : TREAD),
-        bare ? 0.03 : length,
-        reach,
-      );
+      const { marks, tint } = this,
+        { width } = w.tireConfig,
+        axle = this.axle.set(Math.cos(w.steerAngle), 0, -Math.sin(w.steerAngle)).applyQuaternion(body.quaternion);
+      marks.draw(track.trail, w, bare ? 0 : strength, tint, axle, width * TREAD, length, reach);
+      for (let k = 0; k < 2; k++)
+        marks.draw(
+          track.scratches[k]!,
+          w,
+          bare ? strength : 0,
+          tint,
+          axle,
+          width * EDGE,
+          0.03,
+          reach,
+          (k === 0 ? 1 : -1) * RIM_HALF * width,
+        );
     }
     watched.jumped = false;
   }
