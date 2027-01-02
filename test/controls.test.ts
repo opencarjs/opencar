@@ -225,6 +225,26 @@ describe('Xbox controller', () => {
   });
 });
 
+describe('on the d-pad', () => {
+  const pressed = (paging: boolean): (Action | CarCommand)[] => {
+    const t = setup();
+    t.controls.paging = paging;
+    t.plug(xbox());
+    t.run();
+    for (const button of [13, 14, 15, 8]) {
+      t.plug(xbox({ [button]: 1 }));
+      t.run(3);
+      t.plug(xbox());
+      t.run(3);
+    }
+    return t.actions;
+  };
+  it('opens the telemetry, and turns its pages instead of indicating', () => {
+    expect(pressed(false)).toEqual(['telemetry', 'indicators.left', 'indicators.right', 'quick']);
+    expect(pressed(true)).toEqual(['telemetry', 'telemetryPrevious', 'telemetryNext', 'quick']);
+  });
+});
+
 describe('in the menu', () => {
   const inMenu = () => {
     const t = setup();
@@ -270,6 +290,56 @@ describe('in the menu', () => {
     expect(t.steps.length).toBeGreaterThan(6);
     expect(t.steps.length).toBeLessThan(13);
     expect(t.actions).toEqual([]);
+  });
+
+  it('jumps between groups with the triggers, and takes changes back with X', () => {
+    const t = inMenu();
+    t.plug(xbox());
+    t.run();
+    for (const button of [7, 6, 2, 8]) {
+      t.plug(xbox({ [button]: 1 }));
+      t.run(3);
+      t.plug(xbox());
+      t.run(3);
+    }
+    expect(t.steps).toEqual(['nextGroup', 'previousGroup', 'revert', 'quick']);
+    expect(t.run()).toEqual({ throttle: 0, brake: 0, steer: 0, handbrake: 0, clutch: 0 });
+  });
+
+  it('starts afresh in both directions: what is held does nothing on the other side', () => {
+    const t = setup();
+    // Steering into a corner while the menu opens.
+    t.plug(xbox({}, [0.9, 0, 0, 0]));
+    t.run();
+    t.controls.inMenu = true;
+    t.run(90);
+    expect(t.steps).toEqual([]);
+    t.plug(xbox());
+    t.run();
+    t.plug(xbox({}, [0.9, 0, 0, 0]));
+    t.run();
+    expect(t.steps).toEqual(['right']);
+    // Choosing something with A while the gas is down already.
+    t.plug(xbox());
+    t.run();
+    t.plug(xbox({ 0: 1, 7: 1 }));
+    t.run();
+    t.controls.inMenu = false;
+    expect(t.run(5)).toMatchObject({ handbrake: 0, throttle: 1 });
+    t.plug(xbox());
+    t.run();
+    t.plug(xbox({ 0: 1 }));
+    expect(t.run()).toMatchObject({ handbrake: 1 });
+  });
+
+  it('looks around the car with the right stick, and can point with the left one', () => {
+    const t = inMenu();
+    t.controls.pointing = true;
+    t.plug(xbox({}, [0.6, -0.8, 1, 0]));
+    t.run(3);
+    expect(t.controls.look.x).toBeCloseTo(1, 5);
+    expect({ ...t.controls.stick }).toEqual({ x: 0.6, y: 0.8 });
+    expect(t.steps).toEqual([]);
   });
 
   it('opens with Escape or the Menu button, and the button that closes it does nothing else', () => {

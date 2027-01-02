@@ -804,7 +804,9 @@ In the JavaScript engine of Chrome, on a fast desktop computer, a car takes abou
 
 Needs [Bun](https://bun.com) 1.5 or later.
 
-The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. `Esc` opens the menu, where you can change the car. A parked car keeps running meanwhile, a moving one freezes. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
+The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. `Esc` or the Menu button opens the menu, where you can change the car. A parked car keeps running meanwhile, a moving one freezes. `M` or the View button opens a ring of shortcuts, such as repairs and the weather. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
+
+`T` or the d-pad down opens the telemetry: first a panel with one page, then everything the car knows about itself at once. Page Up and Page Down, or the sides of the d-pad, turn the pages. [`readings.ts`](examples/playground/hud/readings.ts) has every value and where it comes from.
 
 In the menu you can switch the weather, race the ghost of your best lap, let the car drive itself, and copy a link that brings others to your exact car.
 

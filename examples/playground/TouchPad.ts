@@ -1,14 +1,15 @@
 import type { Action, Controls } from './controls.js';
+import { icon, type IconName } from './hud/glyphs.js';
 
 /** How far a thumb moves from where it came down to full lock, and to look all the way round, in pixels. */
 const STEER_REACH = 64,
   LOOK_REACH = 90;
 
-const BUTTONS: readonly { readonly action: Action; readonly label: string; readonly name: string }[] = [
-  { action: 'menu', label: '☰', name: 'Menu' },
-  { action: 'camera', label: 'View', name: 'Switch camera' },
-  { action: 'recover', label: 'Flip', name: 'Back onto the wheels' },
-  { action: 'repair', label: 'Repair', name: 'Repair the car' },
+const BUTTONS: readonly { readonly action: Action; readonly icon: IconName; readonly name: string }[] = [
+  { action: 'menu', icon: 'menu', name: 'Menu' },
+  { action: 'quick', icon: 'repair', name: 'Repair and other shortcuts' },
+  { action: 'camera', icon: 'camera', name: 'Switch camera' },
+  { action: 'telemetry', icon: 'telemetry', name: 'Telemetry' },
 ];
 
 /**
@@ -63,7 +64,8 @@ export class TouchPad {
       ['touch-handbrake', 'Handbrake', 'Hand', 'handbrake'],
       ['touch-rewind', 'Rewind', 'Rewind', 'rewind'],
     ] as const) {
-      const pedal = part(id, name, text);
+      const pedal = part(id, name, key === 'rewind' ? '' : text);
+      if (key === 'rewind') pedal.append(icon('rewind'));
       this.drag(
         pedal,
         () => (touch[key] = 1),
@@ -71,10 +73,10 @@ export class TouchPad {
       );
       (key === 'rewind' ? bar : this.element).append(pedal);
     }
-    for (const { action, label, name } of BUTTONS) {
+    for (const { action, icon: picture, name } of BUTTONS) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.textContent = label;
+      button.append(icon(picture));
       button.setAttribute('aria-label', name);
       button.addEventListener('click', () => {
         onAction(action);

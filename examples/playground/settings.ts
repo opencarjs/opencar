@@ -18,15 +18,25 @@ import {
   type WheelIndex,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
-import { BINDINGS } from './controls.js';
+import conceptPicture from './cars/concept.webp';
+import gtPicture from './cars/gt.webp';
+import hotHatchPicture from './cars/hotHatch.webp';
+import musclePicture from './cars/muscle.webp';
+import pickupPicture from './cars/pickup.webp';
+import rallyPicture from './cars/rally.webp';
 import type { GhostLaps } from './GhostLap.js';
+import { controlsPage } from './hud/controlsPage.js';
 import type { Units } from './hud/Dial.js';
+import { make } from './hud/dom.js';
+import type { IconName } from './hud/glyphs.js';
 import type { Hud } from './hud/Hud.js';
-import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
-import { TELEMETRY_PAGES } from './hud/Telemetry.js';
+import type { ActionRow, ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
+import { peaks } from './hud/readings.js';
+import { TELEMETRY_PAGES, type TelemetryMode } from './hud/Telemetry.js';
 import type { Picture, Quality } from './Picture.js';
 import type { RivalMode, Rivals } from './Rivals.js';
 import type { TimeOfDay } from './Sky.js';
+import { hasValues, stockValues } from './stock.js';
 import type { WeatherName } from './Weather.js';
 
 const PAINTS = {
@@ -88,8 +98,22 @@ export type CarName = PresetName | 'concept';
 export type Feel = FeelName | 'real';
 export type Stunt = 'blowover' | 'rollover' | 'kerb' | 'headOn' | 'sideOn';
 
+/** What each car looks like, photographed in the demo itself. */
+const PICTURES: Readonly<Record<CarName, string>> = {
+  gt: gtPicture,
+  hotHatch: hotHatchPicture,
+  muscle: musclePicture,
+  rally: rallyPicture,
+  pickup: pickupPicture,
+  concept: conceptPicture,
+};
+
 export interface Game {
   readonly car: Car<readonly CarPart[]>;
+  /** The chosen car before anything about it was changed in the menu. */
+  readonly stock: CarConfig;
+  /** Closes the menu. */
+  resume(): void;
   readonly preset: CarName;
   choosePreset(name: CarName): void;
   paintCar(paint: HexColor): void;
@@ -128,19 +152,18 @@ export interface Game {
   share(): void;
 }
 
-function controlsTable(): HTMLElement {
-  const table = document.createElement('table');
-  table.className = 'bindings';
-  const line = (cell: 'th' | 'td', ...texts: readonly string[]): HTMLTableRowElement => {
-    const row = document.createElement('tr');
-    for (const text of texts) row.append(Object.assign(document.createElement(cell), { textContent: text }));
-    return row;
-  };
-  table.append(
-    line('th', 'Control', 'Keyboard', 'Xbox controller'),
-    ...BINDINGS.map((b) => line('td', b.name, b.keys, b.pad)),
+/** The concept car's licence asks for this. */
+function credit(): HTMLElement {
+  const link = (href: string, textContent: string): HTMLAnchorElement =>
+    make('a', { href, textContent, target: '_blank', rel: 'noreferrer' });
+  return make(
+    'p',
+    { className: 'credit' },
+    'Concept car by ',
+    link('https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept', 'Eric Chadwick, DGG'),
+    ', changed, ',
+    link('https://creativecommons.org/licenses/by/4.0/', 'CC BY 4.0'),
   );
-  return table;
 }
 
 function pickTrack(game: Game): void {
@@ -159,6 +182,7 @@ export function createTabs(game: Game): readonly Tab[] {
   type Config = Car['config'];
   const range = (
     label: string,
+    hint: string,
     [min, max]: readonly [number, number],
     get: (c: Config) => number,
     change: (value: number) => CarConfigInput,
@@ -166,30 +190,55 @@ export function createTabs(game: Game): readonly Tab[] {
   ): RangeRow => ({
     kind: 'range',
     label,
+    hint,
     min,
     max,
     get: () => get(game.car.config),
+    stock: () => get(game.stock),
+    revert: () => game.car.configure(stockValues(game.stock, change(get(game.stock)))),
+    changed: () => !hasValues(game.car.config, stockValues(game.stock, change(get(game.stock)))),
     set: (v) => game.car.configure(change(v)),
     format,
   });
-  const toggle = (label: string, get: (c: Config) => boolean, change: (on: boolean) => CarConfigInput): ToggleRow => ({
+  const toggle = (
+    label: string,
+    hint: string,
+    get: (c: Config) => boolean,
+    change: (on: boolean) => CarConfigInput,
+  ): ToggleRow => ({
     kind: 'toggle',
     label,
+    hint,
     get: () => get(game.car.config),
+    stock: () => get(game.stock),
     set: (on) => game.car.configure(change(on)),
   });
   const pick = (
     label: string,
+    hint: string,
     names: readonly string[],
     get: () => number,
     set: (index: number) => void,
   ): ChoiceRow => ({
     kind: 'choice',
     label,
+    hint,
     options: names.map((name, i) => ({ value: String(i), label: name })),
     get: () => String(get()),
     set: (value) => set(Number(value)),
   });
+  const action = (label: string, hint: string, run: () => void, icon?: IconName): ActionRow => ({
+    kind: 'action',
+    label,
+    hint,
+    run,
+    ...(icon && { icon }),
+  });
+  /** Does something on the track, where the menu would be in the way. */
+  const andDrive = (run: () => void) => (): void => {
+    run();
+    game.resume();
+  };
   const fixed =
     (digits: number, unit = '', scale = 1) =>
     (v: number): string =>
@@ -206,627 +255,964 @@ export function createTabs(game: Game): readonly Tab[] {
     });
   };
 
-  const carRows: readonly Row[] = [
-    {
-      kind: 'choice',
-      label: 'Car',
-      options: [
-        ...(Object.keys(presets) as PresetName[]).map((value) => {
-          const preset: CarConfigInput = presets[value];
-          return { value, label: preset.name ?? defaultCarConfig.name };
-        }),
-        { value: 'concept', label: 'Concept' },
-      ],
-      get: () => game.preset,
-      set: (name) => game.choosePreset(name as CarName),
-    },
-    {
-      kind: 'choice',
-      label: 'Feel',
-      options: [
-        { value: 'real', label: 'Real' },
-        { value: 'arcade', label: 'Arcade' },
-        { value: 'simcade', label: 'Simcade' },
-        { value: 'simulation', label: 'Simulation' },
-        { value: 'crash', label: 'Crash' },
-        { value: 'drift', label: 'Drift' },
-      ] satisfies readonly { value: Feel; label: string }[],
-      get: () => game.feel,
-      set: (name) => game.chooseFeel(name as Feel),
-    },
-    {
-      kind: 'choice',
-      label: 'Drive',
-      options: DRIVES,
-      get: () => driveOf(game.car.config),
-      set: (name) => {
-        const layout = name === 'rwd' || name === 'fwd' || name === 'awd' ? name : null;
-        game.car.configure(
-          layout ? { drivetrain: { layout, ...(layout === 'awd' && PLAIN_AWD) } } : awdSystems[name as AwdSystemName],
-        );
-        // Front-wheel drive carries more of its weight at the front.
-        game.car.configure({ engine: { position: game.car.config.engine.position } });
-      },
-    },
-    {
-      kind: 'choice',
-      label: 'Engine position',
-      options: [
-        { value: 'front', label: 'Front' },
-        { value: 'middle', label: 'Middle' },
-        { value: 'rear', label: 'Rear' },
-      ] satisfies readonly { value: EnginePosition; label: string }[],
-      get: () => game.car.config.engine.position,
-      set: (position) => game.car.configure({ engine: { position: position as EnginePosition } }),
-    },
-    ...(['front', 'rear'] as const).map((axle): Row => ({
-      kind: 'choice',
-      label: axle === 'front' ? 'Front suspension' : 'Rear suspension',
-      options: SUSPENSIONS,
-      get: () => game.car.config.suspension[axle].type,
-      set: (type) => game.car.configure({ suspension: { [axle]: { type: type as SuspensionType } } }),
-    })),
-    {
-      kind: 'choice',
-      label: 'Engine sound',
-      options: Object.entries(engineModels).map(([value, label]) => ({ value, label })),
-      get: () => game.car.config.audio.engine.model,
-      set: (model) => game.car.configure({ audio: { engine: { model: model as EngineModelId } } }),
-    },
-    {
-      kind: 'choice',
-      label: 'Paint',
-      options: Object.entries(PAINTS).map(([value, label]) => ({ value, label, swatch: value })),
-      get: () => game.car.config.visuals.paint,
-      set: (paint) => game.paintCar(paint as HexColor),
-    },
-    { kind: 'action', label: 'Copy a link to this car', run: () => game.share() },
-    { kind: 'action', label: 'Repair the car', run: () => game.repair() },
-    ...(['wing', 'popUps'] as const).map((name): ToggleRow => ({
-      kind: 'toggle',
-      label: name === 'wing' ? 'Active rear wing' : 'Pop-up headlights',
-      get: () => game.extras[name],
-      set: (on) => {
-        game.extras[name] = on;
-        game.refit(name);
-      },
-    })),
-    { kind: 'action', label: 'Back to the start line', run: () => game.reset() },
-    { kind: 'action', label: 'Go to the infield', run: () => game.visitInfield() },
-    { kind: 'action', label: 'Drive on your own track (.glb)', run: () => pickTrack(game) },
-    { kind: 'action', label: 'Back to our track', run: () => game.useTrack(null) },
-  ];
+  /** As they were before anybody touched them. */
+  const { blur } = game.picture,
+    { strength: vibration } = game.rumble;
+  const autopilot: ToggleRow = {
+    kind: 'toggle',
+    label: 'The car drives itself',
+    hint: 'Takes you around our track. Steer, brake or press the gas to take over.',
+    get: () => game.autopilot,
+    set: (on) => (game.autopilot = on),
+  };
+  const telemetry: ChoiceRow = {
+    kind: 'choice',
+    label: 'Telemetry',
+    hint: 'A panel shows one page at a time. Everything puts all of them around the road.',
+    options: [
+      { value: 'off', label: 'Off' },
+      { value: 'panel', label: 'Panel' },
+      { value: 'full', label: 'Everything' },
+    ] satisfies readonly { value: TelemetryMode; label: string }[],
+    get: () => game.hud.telemetry.mode,
+    set: (mode) => (game.hud.telemetry.mode = mode as TelemetryMode),
+  };
+
+  /** Moves the engine, and the weight with it. Cars that came like this get their own weights back. */
+  const place = (position: EnginePosition): void => {
+    const { engine, drivetrain, chassis } = game.stock,
+      asBuilt = position === engine.position && game.car.config.drivetrain.layout === drivetrain.layout;
+    game.car.configure({
+      engine: { position },
+      ...(asBuilt && { chassis: { frontWeight: chassis.frontWeight, inertiaScale: chassis.inertiaScale } }),
+    });
+  };
+  const restoreDrive = (): void => {
+    game.car.configure({ drivetrain: game.stock.drivetrain });
+    place(game.car.config.engine.position);
+  };
+  /** Another design brings its own geometry. The one the car came with may have been set up differently. */
+  const suspend = (axle: 'front' | 'rear', type: SuspensionType): void => {
+    const { springRate: _, rideHeight: __, ...own } = game.stock.suspension[axle];
+    game.car.configure({ suspension: { [axle]: type === own.type ? own : { type } } });
+  };
+
+  const facts = (): readonly (readonly [string, string])[] => {
+    const { config } = game.car,
+      { chassis, transmission, drivetrain } = config,
+      { power, torque } = peaks(config);
+    return [
+      ['Power', `${power.toFixed(0)} kW, ${(power * 1.341).toFixed(0)} hp`],
+      ['Torque', `${torque.toFixed(0)} Nm`],
+      ['Weight', `${chassis.mass.toFixed(0)} kg`],
+      ['Per tonne', `${(power / (chassis.mass / 1000)).toFixed(0)} kW`],
+      ['Weight in front', `${(chassis.frontWeight * 100).toFixed(0)} %`],
+      ['Driven', { rwd: 'Rear wheels', fwd: 'Front wheels', awd: 'All wheels' }[drivetrain.layout]],
+      ['Gears', `${transmission.gears.length}, ${transmission.mode}`],
+      ['Length', `${chassis.length.toFixed(2)} m`],
+    ];
+  };
 
   return [
-    { name: 'Car', rows: carRows },
+    {
+      name: 'Drive',
+      groups: [
+        {
+          rows: [
+            {
+              kind: 'action',
+              label: 'Drive',
+              hint: 'Back to the road.',
+              icon: 'drive',
+              main: true,
+              run: () => game.resume(),
+            },
+            action(
+              'Repair the car',
+              'Mends everything, from dents to worn tires, and fills it up.',
+              () => game.repair(),
+              'repair',
+            ),
+            action(
+              'Back to the start line',
+              'Puts you and the others on the grid again. The lap starts over.',
+              andDrive(() => game.reset()),
+              'restart',
+            ),
+            action(
+              'Back onto the wheels',
+              'Turns the car the right way up, where it is.',
+              andDrive(() => game.recover()),
+              'flip',
+            ),
+            action(
+              'Go to the infield',
+              'Ramps, bumps, and strips of ice and gravel to try things on.',
+              andDrive(() => game.visitInfield()),
+              'infield',
+            ),
+            action(
+              'Copy a link to this car',
+              'Whoever opens it gets this car with your tuning, weather and time of day.',
+              () => game.share(),
+              'share',
+            ),
+            action(
+              'Taxi through New York',
+              'Another demo: the same physics in a whole city. Leaves this page.',
+              () => location.assign('/newyork/'),
+              'taxi',
+            ),
+          ],
+        },
+        { rows: [telemetry, autopilot] },
+      ],
+    },
+    {
+      name: 'Car',
+      groups: [
+        {
+          rows: [
+            {
+              kind: 'choice',
+              label: 'Car',
+              hint: 'Another car comes as it was built, without your tuning.',
+              options: [
+                ...(Object.keys(presets) as PresetName[]).map((value) => {
+                  const preset: CarConfigInput = presets[value];
+                  return { value, label: preset.name ?? defaultCarConfig.name, image: PICTURES[value] };
+                }),
+                { value: 'concept', label: 'Concept', image: PICTURES.concept },
+              ],
+              get: () => game.preset,
+              set: (name) => game.choosePreset(name as CarName),
+            },
+          ],
+          facts,
+          content: credit(),
+        },
+        {
+          rows: [
+            {
+              kind: 'choice',
+              label: 'Paint',
+              options: Object.entries(PAINTS).map(([value, label]) => ({ value, label, swatch: value })),
+              get: () => game.car.config.visuals.paint,
+              stock: () => game.stock.visuals.paint,
+              set: (paint) => game.paintCar(paint as HexColor),
+            },
+            {
+              kind: 'choice',
+              label: 'Feel',
+              hint: 'How real it drives, from forgiving to strict. Takes back your tuning and paint.',
+              options: [
+                { value: 'real', label: 'Real' },
+                { value: 'arcade', label: 'Arcade' },
+                { value: 'simcade', label: 'Simcade' },
+                { value: 'simulation', label: 'Simulation' },
+                { value: 'crash', label: 'Crash' },
+                { value: 'drift', label: 'Drift' },
+              ] satisfies readonly { value: Feel; label: string }[],
+              get: () => game.feel,
+              set: (name) => game.chooseFeel(name as Feel),
+            },
+          ],
+        },
+        {
+          name: 'Build',
+          rows: [
+            {
+              kind: 'choice',
+              label: 'Driven wheels',
+              hint: 'Which wheels the engine turns, and for all-wheel drive, what shares the torque between them.',
+              options: DRIVES,
+              get: () => driveOf(game.car.config),
+              stock: () => driveOf(game.stock),
+              revert: () => restoreDrive(),
+              set: (name) => {
+                if (name === driveOf(game.stock)) {
+                  restoreDrive();
+                  return;
+                }
+                const layout = name === 'rwd' || name === 'fwd' || name === 'awd' ? name : null;
+                game.car.configure(
+                  layout
+                    ? { drivetrain: { layout, ...(layout === 'awd' && PLAIN_AWD) } }
+                    : awdSystems[name as AwdSystemName],
+                );
+                // Front-wheel drive carries more of its weight at the front.
+                game.car.configure({ engine: { position: game.car.config.engine.position } });
+              },
+            },
+            {
+              kind: 'choice',
+              label: 'Engine position',
+              hint: 'Moves the weight. With the engine behind you, the nose turns in faster and the tail follows.',
+              options: [
+                { value: 'front', label: 'Front' },
+                { value: 'middle', label: 'Middle' },
+                { value: 'rear', label: 'Rear' },
+              ] satisfies readonly { value: EnginePosition; label: string }[],
+              get: () => game.car.config.engine.position,
+              stock: () => game.stock.engine.position,
+              revert: () => place(game.stock.engine.position),
+              set: (position) => place(position as EnginePosition),
+            },
+            ...(['front', 'rear'] as const).map((axle): Row => ({
+              kind: 'choice',
+              label: axle === 'front' ? 'Front suspension' : 'Rear suspension',
+              hint: 'Solid axles and leaf springs join both wheels, so that a bump on one side moves the other.',
+              options: SUSPENSIONS,
+              get: () => game.car.config.suspension[axle].type,
+              stock: () => game.stock.suspension[axle].type,
+              revert: () => suspend(axle, game.stock.suspension[axle].type),
+              set: (type) => suspend(axle, type as SuspensionType),
+            })),
+            {
+              kind: 'choice',
+              label: 'Engine sound',
+              hint: 'Changes only what you hear. The power stays the same.',
+              options: Object.entries(engineModels).map(([value, label]) => ({ value, label })),
+              get: () => game.car.config.audio.engine.model,
+              stock: () => game.stock.audio.engine.model,
+              set: (model) => game.car.configure({ audio: { engine: { model: model as EngineModelId } } }),
+            },
+            ...(['wing', 'popUps'] as const).map((name): ToggleRow => ({
+              kind: 'toggle',
+              label: name === 'wing' ? 'Active rear wing' : 'Pop-up headlights',
+              hint:
+                name === 'wing'
+                  ? 'Rises with speed and brakes with you. Fits the GT and the Muscle.'
+                  : 'They fold out with the headlights. Fits the GT.',
+              get: () => game.extras[name],
+              set: (on) => {
+                game.extras[name] = on;
+                game.refit(name);
+              },
+            })),
+          ],
+        },
+        {
+          name: 'Lights',
+          rows: [
+            {
+              kind: 'choice',
+              label: 'Headlights',
+              options: [
+                { value: 'off', label: 'Off' },
+                { value: 'low', label: 'Low beam' },
+                { value: 'high', label: 'High beam' },
+              ],
+              get: () => game.car.state.getState().lights.headlights,
+              set: (to) => void game.car.send(`headlights.${to as 'off' | 'low' | 'high'}`),
+            },
+            {
+              kind: 'choice',
+              label: 'Indicators',
+              options: [
+                { value: 'off', label: 'Off' },
+                { value: 'left', label: 'Left' },
+                { value: 'right', label: 'Right' },
+                { value: 'hazard', label: 'Hazard' },
+              ],
+              get: () => game.car.state.getState().lights.indicators,
+              set: (to) => void game.car.send(`indicators.${to as 'off' | 'left' | 'right' | 'hazard'}`),
+            },
+            ...(
+              [
+                ['frontFog', 'Front fog lamps', 'Low and wide, for when you cannot see far.'],
+                ['rearFog', 'Rear fog lamp', 'A bright red light, so that others see you.'],
+                ['rainLight', 'Rain light', 'Flashes red like on race cars. It also comes on by itself on wet roads.'],
+              ] as const
+            ).map(([name, label, hint]): ToggleRow => ({
+              kind: 'toggle',
+              label,
+              hint,
+              get: () => game.car.state.getState().lights[name] === 'on',
+              set: (on) => void game.car.send(`${name}.${on ? 'on' : 'off'}`),
+            })),
+            toggle(
+              'Daytime running lights',
+              'Shine whenever the headlights are off.',
+              (c) => c.lights.daytimeRunningLights,
+              (daytimeRunningLights) => ({ lights: { daytimeRunningLights } }),
+            ),
+            toggle(
+              'Light on the road',
+              'Headlights light up what is in front of them. Without it, they only glow.',
+              (c) => c.lights.beams.enabled,
+              (enabled) => ({ lights: { beams: { enabled } } }),
+            ),
+          ],
+        },
+      ],
+    },
     {
       name: 'Tuning',
-      rows: [
-        range(
-          'Air temperature',
-          [-20, 50],
-          (c) => c.simulation.ambientTemperature,
-          (ambientTemperature) => ({ simulation: { ambientTemperature } }),
-          fixed(0, ' °C'),
-        ),
-        range(
-          'Tarmac temperature',
-          [-20, 70],
-          (c) => c.simulation.roadTemperature,
-          (roadTemperature) => ({ simulation: { roadTemperature } }),
-          fixed(0, ' °C'),
-        ),
-        range(
-          'Radiator cooling',
-          [0, 100],
-          (c) => c.engine.thermal.radiator.coolingPerSpeed,
-          (coolingPerSpeed) => ({ engine: { thermal: { radiator: { coolingPerSpeed } } } }),
-          fixed(0),
-        ),
-        range(
-          'Front grip',
-          [0.2, 2],
-          (c) => c.tires.front.lateralGrip,
-          (v) => ({ tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.07 } } }),
-          fixed(2),
-        ),
-        range(
-          'Rear grip',
-          [0.2, 2],
-          (c) => c.tires.rear.lateralGrip,
-          (v) => ({ tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.07 } } }),
-          fixed(2),
-        ),
-        range(
-          'Grip when sliding',
-          [0.4, 0.98],
-          (c) => c.tires.rear.slidingGrip,
-          (v) => ({ tires: { front: { slidingGrip: v }, rear: { slidingGrip: v } } }),
-          fixed(0, ' %', 100),
-        ),
-        range(
-          'Springs',
-          [12_000, 120_000],
-          (c) => c.suspension.front.springRate,
-          (v) => ({ suspension: { front: { springRate: v }, rear: { springRate: v } } }),
-          fixed(0, ' N/mm', 0.001),
-        ),
-        range(
-          'Ride height',
-          [-0.06, 0.2],
-          (c) => c.suspension.front.rideHeight,
-          (v) => ({ suspension: { front: { rideHeight: v }, rear: { rideHeight: v } } }),
-          (v) => `${v > 0.0005 ? '+' : ''}${(v * 100).toFixed(1)} cm`,
-        ),
-        range(
-          'Brake balance, front',
-          [0.4, 0.85],
-          ({ brakes: { balance, front, rear } }: CarConfig) =>
-            balance ?? front.maxTorque / (front.maxTorque + rear.maxTorque),
-          (balance) => ({ brakes: { balance } }),
-          fixed(0, ' %', 100),
-        ),
-        range(
-          'Brake disc weight',
-          [0.5, 15],
-          (c) => c.brakes.front.discMass,
-          (v) => ({ brakes: { front: { discMass: v }, rear: { discMass: v } } }),
-          fixed(1, ' kg'),
-        ),
-        range(
-          'Discs glow from',
-          [50, 800],
-          (c) => c.brakes.glow.startTemperature,
-          (v) => ({ brakes: { glow: { startTemperature: v } } }),
-          fixed(0, ' °C'),
-        ),
-        toggle(
-          'Brake fade',
-          (c) => c.brakes.fade.enabled,
-          (enabled) => ({ brakes: { fade: { enabled } } }),
-        ),
-        range(
-          'Body strength',
-          [30_000, 800_000],
-          (c) => c.softBody.crushStrength,
-          (v) => ({ softBody: { crushStrength: v } }),
-          fixed(0, ' kPa', 0.001),
-        ),
-        range(
-          'Creases in dents',
-          [0, 0.15],
-          (c) => c.softBody.creaseDepth,
-          (v) => ({ softBody: { creaseDepth: v } }),
-          fixed(1, ' cm', 100),
-        ),
+      groups: [
+        {
+          name: 'Tires',
+          rows: [
+            range(
+              'Front grip',
+              'More makes the car turn in harder. Too much, and the tail comes around.',
+              [0.2, 2],
+              (c) => c.tires.front.lateralGrip,
+              (v) => ({ tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.07 } } }),
+              fixed(2),
+            ),
+            range(
+              'Rear grip',
+              'More keeps the tail in line. Less lets it slide.',
+              [0.2, 2],
+              (c) => c.tires.rear.lateralGrip,
+              (v) => ({ tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.07 } } }),
+              fixed(2),
+            ),
+            range(
+              'Grip when sliding',
+              'How much of its grip a tire keeps once it slides. High values make slides easy to hold.',
+              [0.4, 0.98],
+              (c) => c.tires.rear.slidingGrip,
+              (v) => ({ tires: { front: { slidingGrip: v }, rear: { slidingGrip: v } } }),
+              fixed(0, ' %', 100),
+            ),
+          ],
+        },
+        {
+          name: 'Suspension',
+          rows: [
+            range(
+              'Springs',
+              'Stiffer springs keep the body flat. Softer ones stay on the ground over bumps.',
+              [12_000, 120_000],
+              (c) => c.suspension.front.springRate,
+              (v) => ({ suspension: { front: { springRate: v }, rear: { springRate: v } } }),
+              fixed(0, ' N/mm', 0.001),
+            ),
+            range(
+              'Ride height',
+              'Lower is steadier in corners, and hits kerbs sooner.',
+              [-0.06, 0.2],
+              (c) => c.suspension.front.rideHeight,
+              (v) => ({ suspension: { front: { rideHeight: v }, rear: { rideHeight: v } } }),
+              (v) => `${v > 0.0005 ? '+' : ''}${(v * 100).toFixed(1)} cm`,
+            ),
+          ],
+        },
+        {
+          name: 'Brakes',
+          rows: [
+            range(
+              'Balance to the front',
+              'More in front is stable. More at the rear helps to turn in, and can spin the car.',
+              [0.4, 0.85],
+              ({ brakes: { balance, front, rear } }: CarConfig) =>
+                balance ?? front.maxTorque / (front.maxTorque + rear.maxTorque),
+              (balance) => ({ brakes: { balance } }),
+              fixed(0, ' %', 100),
+            ),
+            range(
+              'Disc weight',
+              'Heavy discs take longer to get hot, and longer to cool down.',
+              [0.5, 15],
+              (c) => c.brakes.front.discMass,
+              (v) => ({ brakes: { front: { discMass: v }, rear: { discMass: v } } }),
+              fixed(1, ' kg'),
+            ),
+            range(
+              'Discs glow from',
+              'Only for the eye.',
+              [50, 800],
+              (c) => c.brakes.glow.startTemperature,
+              (v) => ({ brakes: { glow: { startTemperature: v } } }),
+              fixed(0, ' °C'),
+            ),
+            toggle(
+              'Brake fade',
+              'Hot discs brake worse, and hot fluid makes the pedal go soft.',
+              (c) => c.brakes.fade.enabled,
+              (enabled) => ({ brakes: { fade: { enabled } } }),
+            ),
+          ],
+        },
+        {
+          name: 'Aerodynamics',
+          rows: [
+            range(
+              'Drag',
+              'Less drag means a higher top speed.',
+              [0.2, 2],
+              (c) => c.aero.dragArea,
+              (dragArea) => ({ aero: { dragArea } }),
+              fixed(2, ' m²'),
+            ),
+            range(
+              'Front downforce',
+              'Presses the nose down at speed. Below zero it lifts.',
+              [-0.5, 3],
+              (c) => c.aero.downforceAreaFront,
+              (downforceAreaFront) => ({ aero: { downforceAreaFront } }),
+              fixed(2, ' m²'),
+            ),
+            range(
+              'Rear downforce',
+              'Presses the tail down at speed. Below zero it lifts.',
+              [-0.5, 3],
+              (c) => c.aero.downforceAreaRear,
+              (downforceAreaRear) => ({ aero: { downforceAreaRear } }),
+              fixed(2, ' m²'),
+            ),
+            range(
+              'Air under the floor',
+              'With a lot of it, a car that gets its nose up at speed takes off.',
+              [0, 24],
+              (c) => c.aero.floorArea,
+              (floorArea) => ({ aero: { floorArea } }),
+              fixed(1, ' m²'),
+            ),
+          ],
+        },
+        {
+          name: 'Engine and body',
+          rows: [
+            range(
+              'Radiator cooling',
+              'At zero the engine overheats within minutes. Watch it on the Engine page of the telemetry.',
+              [0, 100],
+              (c) => c.engine.thermal.radiator.coolingPerSpeed,
+              (coolingPerSpeed) => ({ engine: { thermal: { radiator: { coolingPerSpeed } } } }),
+              fixed(0),
+            ),
+            range(
+              'Body strength',
+              'How hard the metal is to bend.',
+              [30_000, 800_000],
+              (c) => c.softBody.crushStrength,
+              (v) => ({ softBody: { crushStrength: v } }),
+              fixed(0, ' kPa', 0.001),
+            ),
+            range(
+              'Creases in dents',
+              'Only for the eye.',
+              [0, 0.15],
+              (c) => c.softBody.creaseDepth,
+              (v) => ({ softBody: { creaseDepth: v } }),
+              fixed(1, ' cm', 100),
+            ),
+          ],
+        },
       ],
     },
     {
-      name: 'Lights',
-      rows: [
+      name: 'World',
+      groups: [
         {
-          kind: 'choice',
-          label: 'Time of day',
-          options: [
-            { value: 'day', label: 'Day' },
-            { value: 'evening', label: 'Evening' },
-            { value: 'night', label: 'Night' },
-          ] satisfies readonly { value: TimeOfDay; label: string }[],
-          get: () => game.time,
-          set: (time) => (game.time = time as TimeOfDay),
-        },
-        {
-          kind: 'choice',
-          label: 'Headlights',
-          options: [
-            { value: 'off', label: 'Off' },
-            { value: 'low', label: 'Low beam' },
-            { value: 'high', label: 'High beam' },
+          name: 'Sky',
+          rows: [
+            {
+              kind: 'choice',
+              label: 'Weather',
+              hint: 'The road gets wet within seconds, with puddles to avoid. It dries a little slower.',
+              options: [
+                { value: 'dry', label: 'Dry' },
+                { value: 'damp', label: 'Damp' },
+                { value: 'rain', label: 'Rain' },
+                { value: 'storm', label: 'Storm' },
+              ] satisfies readonly { value: WeatherName; label: string }[],
+              get: () => game.weather,
+              set: (weather) => (game.weather = weather as WeatherName),
+            },
+            {
+              kind: 'choice',
+              label: 'Time of day',
+              options: [
+                { value: 'day', label: 'Day' },
+                { value: 'evening', label: 'Evening' },
+                { value: 'night', label: 'Night' },
+              ] satisfies readonly { value: TimeOfDay; label: string }[],
+              get: () => game.time,
+              set: (time) => (game.time = time as TimeOfDay),
+            },
           ],
-          get: () => game.car.state.getState().lights.headlights,
-          set: (to) => void game.car.send(`headlights.${to as 'off' | 'low' | 'high'}`),
         },
         {
-          kind: 'choice',
-          label: 'Indicators',
-          options: [
-            { value: 'off', label: 'Off' },
-            { value: 'left', label: 'Left' },
-            { value: 'right', label: 'Right' },
-            { value: 'hazard', label: 'Hazard' },
+          name: 'Temperature',
+          rows: [
+            range(
+              'Air',
+              'Cold air cools the engine and the brakes better.',
+              [-20, 50],
+              (c) => c.simulation.ambientTemperature,
+              (ambientTemperature) => ({ simulation: { ambientTemperature } }),
+              fixed(0, ' °C'),
+            ),
+            range(
+              'Tarmac',
+              'Warms the tires or cools them. They need some warmth to grip.',
+              [-20, 70],
+              (c) => c.simulation.roadTemperature,
+              (roadTemperature) => ({ simulation: { roadTemperature } }),
+              fixed(0, ' °C'),
+            ),
           ],
-          get: () => game.car.state.getState().lights.indicators,
-          set: (to) => void game.car.send(`indicators.${to as 'off' | 'left' | 'right' | 'hazard'}`),
         },
-        ...(['frontFog', 'rearFog', 'rainLight'] as const).map((name): ToggleRow => ({
-          kind: 'toggle',
-          label: { frontFog: 'Front fog lamps', rearFog: 'Rear fog lamp', rainLight: 'Rain light' }[name],
-          get: () => game.car.state.getState().lights[name] === 'on',
-          set: (on) => void game.car.send(`${name}.${on ? 'on' : 'off'}`),
-        })),
-        toggle(
-          'Daytime running lights',
-          (c) => c.lights.daytimeRunningLights,
-          (daytimeRunningLights) => ({ lights: { daytimeRunningLights } }),
-        ),
-        toggle(
-          'Light on the road',
-          (c) => c.lights.beams.enabled,
-          (enabled) => ({ lights: { beams: { enabled } } }),
-        ),
-      ],
-    },
-    {
-      name: 'Damage',
-      rows: [
-        toggle(
-          'Flat spots',
-          (c) => c.tireDamage.flatSpots,
-          (flatSpots) => ({ tireDamage: { flatSpots } }),
-        ),
-        toggle(
-          'Tread wears off',
-          (c) => c.tireDamage.wear,
-          (wear) => ({ tireDamage: { wear } }),
-        ),
-        toggle(
-          'Tires can burst',
-          (c) => c.tireDamage.blowouts,
-          (blowouts) => ({ tireDamage: { blowouts } }),
-        ),
-        range(
-          'Tire damage rate',
-          [0, 10],
-          (c) => c.tireDamage.rate,
-          (rate) => ({ tireDamage: { rate } }),
-          (v) => `${v.toFixed(1)} x`,
-        ),
-        toggle(
-          'Bumpers and mirrors come off',
-          (c) => c.bodyDamage.panels,
-          (panels) => ({ bodyDamage: { panels } }),
-        ),
-        toggle(
-          'Glass breaks',
-          (c) => c.bodyDamage.glass,
-          (glass) => ({ bodyDamage: { glass } }),
-        ),
-        toggle(
-          'Crashes cause leaks',
-          (c) => c.mechanicalDamage.leaks,
-          (leaks) => ({ mechanicalDamage: { leaks } }),
-        ),
-        toggle(
-          'Engine can fail',
-          (c) => c.mechanicalDamage.engine,
-          (engine) => ({ mechanicalDamage: { engine } }),
-        ),
-        toggle(
-          'Gears can break',
-          (c) => c.mechanicalDamage.gears,
-          (gears) => ({ mechanicalDamage: { gears } }),
-        ),
-        toggle(
-          'Gearbox can wear out',
-          (c) => c.mechanicalDamage.gearbox,
-          (gearbox) => ({ mechanicalDamage: { gearbox } }),
-        ),
-        toggle(
-          'Clutch can burn',
-          (c) => c.mechanicalDamage.clutch,
-          (clutch) => ({ mechanicalDamage: { clutch } }),
-        ),
-        toggle(
-          'Differentials can break',
-          (c) => c.mechanicalDamage.differentials,
-          (differentials) => ({ mechanicalDamage: { differentials } }),
-        ),
-        range(
-          'Leak and wear rate',
-          [0, 10],
-          (c) => c.mechanicalDamage.rate,
-          (rate) => ({ mechanicalDamage: { rate } }),
-          (v) => `${v.toFixed(1)} x`,
-        ),
-        { kind: 'action', label: 'Bald tires', run: () => game.car.wearTires(0.8) },
-        { kind: 'action', label: 'New tires', run: () => game.car.repairTires() },
         {
-          kind: 'range',
-          label: 'Fuel',
-          min: 0,
-          max: 1,
-          get: () => game.car.fluids.fuel,
-          set: (level) => game.car.setFuel(level * game.car.fuel.capacity),
-          format: (level) => `${(level * game.car.fuel.capacity).toFixed(0)} l`,
+          name: 'Wind',
+          rows: [
+            {
+              kind: 'range',
+              label: 'Wind',
+              hint: 'Pushes the car, most of all from the side and at speed.',
+              min: 0,
+              max: 40,
+              get: () => wind.speed,
+              stock: () => 0,
+              set: (speed) => blow({ speed }),
+              format: fixed(0, ' km/h', 3.6),
+            },
+            {
+              kind: 'range',
+              label: 'Comes from',
+              hint: '0° is from ahead on the start line, 90° from the right.',
+              min: 0,
+              max: 360,
+              get: () => wind.from,
+              stock: () => 90,
+              set: (from) => blow({ from }),
+              format: fixed(0, '°'),
+            },
+            {
+              kind: 'range',
+              label: 'Gusts',
+              hint: 'How much the wind comes and goes.',
+              min: 0,
+              max: 1,
+              get: () => wind.gusts,
+              stock: () => 0.3,
+              set: (gusts) => blow({ gusts }),
+              format: fixed(0, ' %', 100),
+            },
+            {
+              kind: 'range',
+              label: 'Draft of a car in front',
+              hint: 'As if somebody drove right ahead of you: less drag, and less downforce.',
+              min: 0,
+              max: 1,
+              get: () => game.car.state.getState().draft,
+              set: (strength) => game.car.emit('draft', { strength }),
+              format: fixed(0, ' %', 100),
+            },
+          ],
         },
-        range(
-          'Fuel use',
-          [0, 20],
-          (c) => (c.fuel.consumption ? c.fuel.rate : 0),
-          (rate) => ({ fuel: { consumption: rate > 0, rate } }),
-          (v) => `${v.toFixed(1)} x`,
-        ),
-        { kind: 'action', label: 'Seal leaks and fill up', run: () => game.car.refill() },
-        { kind: 'action', label: 'Repair everything', run: () => game.repair() },
-        ...(
-          [
-            ['Leak coolant', 'coolant'],
-            ['Leak engine oil', 'engineOil'],
-            ['Leak gearbox fluid', 'transmissionFluid'],
-            ['Leak brake fluid', 'brakeFluid'],
-            ['Leak fuel', 'fuel'],
-          ] as const
-        ).map(([label, fluid]): Row => ({ kind: 'action', label, run: () => game.car.leak(fluid) })),
-        { kind: 'action', label: 'Damage the engine', run: () => game.car.damageEngine(0.35) },
-        { kind: 'action', label: 'Damage the gearbox', run: () => game.car.damageGearbox(0.35) },
         {
-          kind: 'action',
-          label: 'Break the current gear',
-          run: () => game.car.gear !== 0 && game.car.breakGear(game.car.gear),
+          name: 'Track',
+          rows: [
+            action(
+              'Your own track (.glb)',
+              'Any 3D model you can drive on. You can also drop the file on the page.',
+              () => pickTrack(game),
+            ),
+            action('Back to our track', 'Brings the circuit, the lap times and the others back.', () =>
+              game.useTrack(null),
+            ),
+          ],
         },
-        { kind: 'action', label: 'Lose the front bumper', run: () => game.car.breakBodyPart('frontBumper') },
-        { kind: 'action', label: 'Crack the windscreen', run: () => game.car.breakBodyPart('windscreen', 'crack') },
-        {
-          kind: 'action',
-          label: 'Break all windows',
-          run: () => {
-            for (const part of ['windscreen', 'rearWindow', 'leftWindow', 'rightWindow'] as const)
-              game.car.breakBodyPart(part);
-          },
-        },
-        { kind: 'action', label: 'Wear out the clutch', run: () => game.car.wearClutch(0.5) },
-        {
-          kind: 'action',
-          label: 'Break a differential',
-          run: () => game.car.breakDifferential(game.car.config.drivetrain.layout === 'fwd' ? 'front' : 'rear'),
-        },
-        ...(['Front left', 'Front right', 'Rear left', 'Rear right'] as const).map((name, i): Row => ({
-          kind: 'action',
-          label: `Burst the ${name.toLowerCase()} tire`,
-          run: () => game.car.blowTire(i as WheelIndex),
-        })),
-        ...(
-          [
-            ['Break the rear wing', 'wing'],
-            ['Break the left headlight', 'popUpLeft'],
-            ['Break the right headlight', 'popUpRight'],
-          ] as const
-        ).map(([label, part]): Row => ({
-          kind: 'action',
-          label,
-          // Only parts that are fitted can break.
-          run: () => {
-            if (part in game.car.state.getState().parts) game.car.send(`${part}.break`);
-          },
-        })),
       ],
     },
     {
       name: 'Rivals',
-      rows: [
+      groups: [
         {
-          kind: 'choice',
-          label: 'Other cars',
-          options: ['0', '1', '2', '3', '4'].map((value) => ({ value, label: value })),
-          get: () => String(game.rivals.amount),
-          set: (amount) => (game.rivals.amount = Number(amount)),
-        },
-        {
-          kind: 'choice',
-          label: 'What they do',
-          options: [
-            { value: 'parked', label: 'Wait on the grid' },
-            { value: 'race', label: 'Race' },
-            { value: 'chase', label: 'Chase you' },
+          name: 'Other cars',
+          rows: [
+            {
+              kind: 'choice',
+              label: 'How many',
+              hint: 'Each one costs about as much computing time as yours.',
+              options: ['0', '1', '2', '3', '4'].map((value) => ({ value, label: value })),
+              get: () => String(game.rivals.amount),
+              set: (amount) => (game.rivals.amount = Number(amount)),
+            },
+            {
+              kind: 'choice',
+              label: 'What they do',
+              options: [
+                { value: 'parked', label: 'Wait' },
+                { value: 'race', label: 'Race' },
+                { value: 'chase', label: 'Chase you' },
+              ],
+              get: () => game.rivals.mode,
+              set: (mode) => (game.rivals.mode = mode as RivalMode),
+            },
+            action('Back to the grid', 'Only the others. You stay where you are.', () => game.rivals.reset()),
           ],
-          get: () => game.rivals.mode,
-          set: (mode) => (game.rivals.mode = mode as RivalMode),
         },
-        { kind: 'action', label: 'Back to the grid', run: () => game.rivals.reset() },
         {
-          kind: 'toggle',
-          label: 'Ghost of your best lap',
-          get: () => game.ghosts.enabled,
-          set: (on) => (game.ghosts.enabled = on),
+          name: 'Your best lap',
+          rows: [
+            {
+              kind: 'toggle',
+              label: 'Ghost drives along',
+              hint: 'A see-through car shows your best lap on our track.',
+              get: () => game.ghosts.enabled,
+              set: (on) => (game.ghosts.enabled = on),
+            },
+            action('Forget the best lap', 'The next lap becomes the best. This cannot be undone.', () =>
+              game.ghosts.forget(),
+            ),
+          ],
         },
-        { kind: 'action', label: 'Forget the best lap', run: () => game.ghosts.forget() },
-        { kind: 'action', label: 'Show a head-on crash', run: () => game.stunt('headOn') },
-        { kind: 'action', label: 'Show a crash from the side', run: () => game.stunt('sideOn') },
       ],
     },
     {
-      name: 'Weather',
-      rows: [
+      name: 'Damage',
+      groups: [
         {
-          kind: 'choice',
-          label: 'Weather',
-          options: [
-            { value: 'dry', label: 'Dry' },
-            { value: 'damp', label: 'After the rain' },
-            { value: 'rain', label: 'Rain' },
-            { value: 'storm', label: 'Storm' },
-          ] satisfies readonly { value: WeatherName; label: string }[],
-          get: () => game.weather,
-          set: (weather) => (game.weather = weather as WeatherName),
+          name: 'What can break',
+          rows: [
+            toggle(
+              'Bumpers and mirrors come off',
+              'In crashes that are hard enough.',
+              (c) => c.bodyDamage.panels,
+              (panels) => ({ bodyDamage: { panels } }),
+            ),
+            toggle(
+              'Glass breaks',
+              'It cracks first, then falls out.',
+              (c) => c.bodyDamage.glass,
+              (glass) => ({ bodyDamage: { glass } }),
+            ),
+            toggle(
+              'Tires can burst',
+              'From heat, hard kerbs and worn tread.',
+              (c) => c.tireDamage.blowouts,
+              (blowouts) => ({ tireDamage: { blowouts } }),
+            ),
+            toggle(
+              'Tread wears off',
+              'Worn tires grip less, above all in the rain.',
+              (c) => c.tireDamage.wear,
+              (wear) => ({ tireDamage: { wear } }),
+            ),
+            toggle(
+              'Flat spots',
+              'A locked wheel grinds its tire flat, and you feel it from then on.',
+              (c) => c.tireDamage.flatSpots,
+              (flatSpots) => ({ tireDamage: { flatSpots } }),
+            ),
+            toggle(
+              'Crashes cause leaks',
+              'Without coolant or oil, the engine does not last long.',
+              (c) => c.mechanicalDamage.leaks,
+              (leaks) => ({ mechanicalDamage: { leaks } }),
+            ),
+            toggle(
+              'Engine can fail',
+              'From heat, missing oil, too many revs and crashes.',
+              (c) => c.mechanicalDamage.engine,
+              (engine) => ({ mechanicalDamage: { engine } }),
+            ),
+            toggle(
+              'Gears can break',
+              'From heat or missing fluid in the gearbox.',
+              (c) => c.mechanicalDamage.gears,
+              (gears) => ({ mechanicalDamage: { gears } }),
+            ),
+            toggle(
+              'Gearbox can wear out',
+              'From heat, missing fluid and bad shifts.',
+              (c) => c.mechanicalDamage.gearbox,
+              (gearbox) => ({ mechanicalDamage: { gearbox } }),
+            ),
+            toggle(
+              'Clutch can burn',
+              'From slipping too long under power.',
+              (c) => c.mechanicalDamage.clutch,
+              (clutch) => ({ mechanicalDamage: { clutch } }),
+            ),
+            toggle(
+              'Differentials can break',
+              'From one wheel spinning for long.',
+              (c) => c.mechanicalDamage.differentials,
+              (differentials) => ({ mechanicalDamage: { differentials } }),
+            ),
+          ],
         },
         {
-          kind: 'range',
-          label: 'Draft of a car in front',
-          min: 0,
-          max: 1,
-          get: () => game.car.state.getState().draft,
-          set: (strength) => game.car.emit('draft', { strength }),
-          format: fixed(0, ' %', 100),
+          name: 'How fast',
+          rows: [
+            range(
+              'Tire damage',
+              'How quickly tires wear and get flat spots.',
+              [0, 10],
+              (c) => c.tireDamage.rate,
+              (rate) => ({ tireDamage: { rate } }),
+              fixed(1, ' x'),
+            ),
+            range(
+              'Leaks and wear',
+              'For the engine, gearbox, clutch and everything that leaks.',
+              [0, 10],
+              (c) => c.mechanicalDamage.rate,
+              (rate) => ({ mechanicalDamage: { rate } }),
+              fixed(1, ' x'),
+            ),
+            range(
+              'Fuel use',
+              'At zero the tank never gets empty.',
+              [0, 20],
+              (c) => (c.fuel.consumption ? c.fuel.rate : 0),
+              (rate) => ({ fuel: { consumption: rate > 0, rate } }),
+              fixed(1, ' x'),
+            ),
+            {
+              kind: 'range',
+              label: 'Fuel in the tank',
+              hint: 'It weighs something: a full tank makes the car slower.',
+              min: 0,
+              max: 1,
+              get: () => game.car.fluids.fuel,
+              set: (level) => game.car.setFuel(level * game.car.fuel.capacity),
+              format: (level) => `${(level * game.car.fuel.capacity).toFixed(0)} l`,
+            },
+          ],
         },
         {
-          kind: 'range',
-          label: 'Wind',
-          min: 0,
-          max: 40,
-          get: () => wind.speed,
-          set: (speed) => blow({ speed }),
-          format: fixed(0, ' km/h', 3.6),
+          name: 'Mend',
+          rows: [
+            action('Repair everything', 'Dents, glass, engine, tires and fluids.', () => game.repair(), 'repair'),
+            action('New tires', 'Only the tires.', () => game.car.repairTires()),
+            action('Seal leaks and fill up', 'Only the fluids and the fuel.', () => game.car.refill()),
+          ],
         },
         {
-          kind: 'range',
-          label: 'Wind from',
-          min: 0,
-          max: 360,
-          get: () => wind.from,
-          set: (from) => blow({ from }),
-          format: fixed(0, '°'),
+          name: 'Crash on purpose',
+          rows: (
+            [
+              ['headOn', 'Head-on', 'Another car comes straight at you.'],
+              ['sideOn', 'From the side', 'You drive into the side of another car.'],
+              ['blowover', 'Blowover', 'The air gets under the nose at 300 km/h and lifts the car.'],
+              ['rollover', 'Rollover', 'The car slides sideways into gravel and digs in.'],
+              ['kerb', 'Trip over a kerb', 'The car slides sideways into a kerb.'],
+            ] as const
+          ).map(([kind, label, hint]) => action(label, hint, () => game.stunt(kind))),
         },
         {
-          kind: 'range',
-          label: 'Gusts',
-          min: 0,
-          max: 1,
-          get: () => wind.gusts,
-          set: (gusts) => blow({ gusts }),
-          format: fixed(0, ' %', 100),
+          name: 'Break something',
+          rows: [
+            ...(['Front left', 'Front right', 'Rear left', 'Rear right'] as const).map((name, i) =>
+              action(`Burst ${name.toLowerCase()} tire`, 'Drive on, and it comes off the rim.', () =>
+                game.car.blowTire(i as WheelIndex),
+              ),
+            ),
+            action('Bald tires', 'No tread left. Try them in the rain.', () => game.car.wearTires(0.8)),
+            ...(
+              [
+                ['Leak coolant', 'coolant', 'The engine gets hot within a minute or two.'],
+                ['Leak engine oil', 'engineOil', 'Metal rubs on metal until the engine seizes.'],
+                ['Leak gearbox fluid', 'transmissionFluid', 'The gearbox gets hot and wears out.'],
+                ['Leak brake fluid', 'brakeFluid', 'The pedal does less and less.'],
+                ['Leak fuel', 'fuel', 'Until the tank is empty.'],
+              ] as const
+            ).map(([label, fluid, hint]) => action(label, hint, () => game.car.leak(fluid))),
+            action('Damage the engine', 'Takes away a third of its health. Three times, and it seizes.', () =>
+              game.car.damageEngine(0.35),
+            ),
+            action('Damage the gearbox', 'Takes away a third of its health. Three times, and it gives no drive.', () =>
+              game.car.damageGearbox(0.35),
+            ),
+            action('Break the current gear', 'The gearbox skips it from then on. Does nothing in neutral.', () => {
+              if (game.car.gear !== 0) game.car.breakGear(game.car.gear);
+            }),
+            action('Wear out the clutch', 'Twice, and it is burnt through.', () => game.car.wearClutch(0.5)),
+            action('Break a differential', 'The driven wheels of that axle get no torque any more.', () =>
+              game.car.breakDifferential(game.car.config.drivetrain.layout === 'fwd' ? 'front' : 'rear'),
+            ),
+            action('Lose the front bumper', 'It stays on the road where it falls.', () =>
+              game.car.breakBodyPart('frontBumper'),
+            ),
+            action('Crack the windscreen', 'See it best from inside the car.', () =>
+              game.car.breakBodyPart('windscreen', 'crack'),
+            ),
+            action('Break all windows', 'All four at once.', () => {
+              for (const part of ['windscreen', 'rearWindow', 'leftWindow', 'rightWindow'] as const)
+                game.car.breakBodyPart(part);
+            }),
+            ...(
+              [
+                ['Break the rear wing', 'wing'],
+                ['Break left pop-up light', 'popUpLeft'],
+                ['Break right pop-up light', 'popUpRight'],
+              ] as const
+            ).map(([label, part]) =>
+              // Only parts that are fitted can break.
+              action(label, 'Only if the car has one.', () => {
+                if (part in game.car.state.getState().parts) game.car.send(`${part}.break`);
+              }),
+            ),
+          ],
         },
-        range(
-          'Drag',
-          [0.2, 2],
-          (c) => c.aero.dragArea,
-          (dragArea) => ({ aero: { dragArea } }),
-          fixed(2, ' m²'),
-        ),
-        range(
-          'Front downforce',
-          [-0.5, 3],
-          (c) => c.aero.downforceAreaFront,
-          (downforceAreaFront) => ({ aero: { downforceAreaFront } }),
-          fixed(2, ' m²'),
-        ),
-        range(
-          'Rear downforce',
-          [-0.5, 3],
-          (c) => c.aero.downforceAreaRear,
-          (downforceAreaRear) => ({ aero: { downforceAreaRear } }),
-          fixed(2, ' m²'),
-        ),
-        range(
-          'Air under the floor',
-          [0, 24],
-          (c) => c.aero.floorArea,
-          (floorArea) => ({ aero: { floorArea } }),
-          fixed(1, ' m²'),
-        ),
-        { kind: 'action', label: 'Show a blowover', run: () => game.stunt('blowover') },
-        { kind: 'action', label: 'Show a rollover', run: () => game.stunt('rollover') },
-        { kind: 'action', label: 'Trip over a kerb', run: () => game.stunt('kerb') },
-        { kind: 'action', label: 'Back onto the wheels', run: () => game.recover() },
       ],
     },
     {
       name: 'Assists',
-      rows: [
+      groups: [
         {
-          kind: 'range',
-          label: 'Steering sensitivity',
-          min: 0,
-          max: 1,
-          // From 3, very gentle, to 1, direct.
-          get: () => (3 - game.gentleness) / 2,
-          set: (value) => (game.gentleness = 3 - 2 * value),
-          format: (value) => `${(value * 100).toFixed(0)} %`,
+          name: 'Steering',
+          rows: [
+            {
+              kind: 'range',
+              label: 'Sensitivity',
+              hint: 'How much the wheels turn with small movements of the stick.',
+              min: 0,
+              max: 1,
+              // From 3, very gentle, to 1, direct.
+              get: () => (3 - game.gentleness) / 2,
+              stock: () => 0.65,
+              set: (value) => (game.gentleness = 3 - 2 * value),
+              format: fixed(0, ' %', 100),
+            },
+            autopilot,
+          ],
         },
         {
-          kind: 'toggle',
-          label: 'The car drives itself',
-          get: () => game.autopilot,
-          set: (on) => (game.autopilot = on),
+          name: 'Driver aids',
+          rows: [
+            toggle(
+              'Anti-lock brakes',
+              'Keeps the wheels turning under hard braking, so that you can still steer.',
+              (c) => c.assists.abs,
+              (abs) => ({ assists: { abs } }),
+            ),
+            toggle(
+              'Traction control',
+              'Takes back the gas when the driven wheels spin.',
+              (c) => c.assists.tractionControl,
+              (tractionControl) => ({ assists: { tractionControl } }),
+            ),
+            toggle(
+              'Stability control',
+              'Brakes single wheels to catch a spin before it happens.',
+              (c) => c.assists.stabilityControl,
+              (stabilityControl) => ({ assists: { stabilityControl } }),
+            ),
+          ],
         },
-        toggle(
-          'Anti-lock brakes',
-          (c) => c.assists.abs,
-          (abs) => ({ assists: { abs } }),
-        ),
-        toggle(
-          'Traction control',
-          (c) => c.assists.tractionControl,
-          (tractionControl) => ({ assists: { tractionControl } }),
-        ),
-        toggle(
-          'Stability control',
-          (c) => c.assists.stabilityControl,
-          (stabilityControl) => ({ assists: { stabilityControl } }),
-        ),
-        toggle(
-          'Manual gearbox',
-          (c) => c.transmission.mode === 'manual',
-          (on) => ({ transmission: { mode: on ? 'manual' : 'automatic' } }),
-        ),
-        toggle(
-          'Manual clutch',
-          (c) => !c.transmission.autoClutch,
-          (on) => ({ transmission: { autoClutch: !on } }),
-        ),
+        {
+          name: 'Gearbox',
+          rows: [
+            toggle(
+              'Manual gearbox',
+              'You shift up and down yourself.',
+              (c) => c.transmission.mode === 'manual',
+              (on) => ({ transmission: { mode: on ? 'manual' : 'automatic' } }),
+            ),
+            toggle(
+              'Manual clutch',
+              'You press the clutch to shift and to start. Let it go too fast, and the engine stalls.',
+              (c) => !c.transmission.autoClutch,
+              (on) => ({ transmission: { autoClutch: !on } }),
+            ),
+          ],
+        },
       ],
     },
     {
-      name: 'View',
-      rows: [
-        pick(
-          'Camera',
-          CameraRig.views,
-          () => game.rig.view,
-          (i) => (game.rig.view = i),
-        ),
+      name: 'Settings',
+      groups: [
         {
-          kind: 'choice',
-          label: 'Graphics',
-          options: [
-            { value: 'fine', label: 'Fine' },
-            { value: 'plain', label: 'Fast' },
-          ] satisfies readonly { value: Quality; label: string }[],
-          get: () => game.picture.quality,
-          set: (quality) => (game.picture.quality = quality as Quality),
+          name: 'On the screen',
+          rows: [
+            telemetry,
+            pick(
+              'Telemetry page',
+              'What the panel shows. While driving, the sides of the d-pad or Page Up and Page Down turn the pages.',
+              TELEMETRY_PAGES,
+              () => game.hud.telemetry.page,
+              (i) => {
+                game.hud.telemetry.page = i;
+                if (game.hud.telemetry.mode === 'off') game.hud.telemetry.mode = 'panel';
+              },
+            ),
+            {
+              kind: 'choice',
+              label: 'Speed in',
+              options: (['km/h', 'mph'] as const).map((value) => ({ value, label: value })),
+              get: () => game.hud.units,
+              set: (units) => (game.hud.units = units as Units),
+            },
+          ],
         },
         {
-          kind: 'range',
-          label: 'Blur at speed',
-          min: 0,
-          max: 1,
-          get: () => game.picture.blur,
-          set: (blur) => (game.picture.blur = blur),
-          format: fixed(0, ' %', 100),
+          name: 'Picture',
+          rows: [
+            pick(
+              'Camera',
+              'Where you see the car from. The picture beside the menu shows it.',
+              CameraRig.views,
+              () => game.rig.view,
+              (i) => (game.rig.view = i),
+            ),
+            {
+              kind: 'choice',
+              label: 'Graphics',
+              hint: 'Fast leaves out reflections, glow, blur and grass.',
+              options: [
+                { value: 'fine', label: 'Fine' },
+                { value: 'plain', label: 'Fast' },
+              ] satisfies readonly { value: Quality; label: string }[],
+              get: () => game.picture.quality,
+              set: (quality) => (game.picture.quality = quality as Quality),
+            },
+            {
+              kind: 'range',
+              label: 'Blur at speed',
+              hint: 'Only with fine graphics.',
+              min: 0,
+              max: 1,
+              get: () => game.picture.blur,
+              stock: () => blur,
+              set: (amount) => (game.picture.blur = amount),
+              format: fixed(0, ' %', 100),
+            },
+            {
+              kind: 'toggle',
+              label: 'Camera shake',
+              hint: 'In crashes, and with flat spots.',
+              get: () => game.rig.shake,
+              set: (on) => (game.rig.shake = on),
+            },
+          ],
         },
         {
-          kind: 'range',
-          label: 'Controller vibration',
-          min: 0,
-          max: 1,
-          get: () => game.rumble.strength,
-          set: (strength) => (game.rumble.strength = strength),
-          format: fixed(0, ' %', 100),
-        },
-        { kind: 'toggle', label: 'Camera shake', get: () => game.rig.shake, set: (on) => (game.rig.shake = on) },
-        pick(
-          'Telemetry',
-          TELEMETRY_PAGES,
-          () => game.hud.telemetry.page,
-          (i) => (game.hud.telemetry.page = i),
-        ),
-        {
-          kind: 'choice',
-          label: 'Speed in',
-          options: (['km/h', 'mph'] as const).map((value) => ({ value, label: value })),
-          get: () => game.hud.units,
-          set: (units) => (game.hud.units = units as Units),
-        },
-        {
-          kind: 'range',
-          label: 'Volume',
-          min: 0,
-          max: 1,
-          get: () => game.volume,
-          set: (volume) => (game.volume = volume),
-          format: fixed(0, ' %', 100),
+          name: 'Sound and controller',
+          rows: [
+            {
+              kind: 'range',
+              label: 'Volume',
+              min: 0,
+              max: 1,
+              get: () => game.volume,
+              stock: () => 1,
+              set: (volume) => (game.volume = volume),
+              format: fixed(0, ' %', 100),
+            },
+            {
+              kind: 'range',
+              label: 'Vibration',
+              hint: 'Kerbs, crashes, shifts and sliding tires. Firefox and some controllers cannot do it.',
+              min: 0,
+              max: 1,
+              get: () => game.rumble.strength,
+              stock: () => vibration,
+              set: (amount) => (game.rumble.strength = amount),
+              format: fixed(0, ' %', 100),
+            },
+          ],
         },
       ],
     },
-    { name: 'Keys', rows: [], content: controlsTable() },
+    { name: 'Controls', groups: [{ content: controlsPage() }] },
   ];
 }

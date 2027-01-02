@@ -15,6 +15,7 @@
 
 ### Changed
 
+- **The demo has a new interface.** Menus are grouped, explain every setting, mark what you changed and take it back with one button. All of it works with a controller. Telemetry is on the d-pad, as a panel or with everything at once. The View button, which used to repair the car, opens a ring of shortcuts with the repair on top.
 - `presets.muscle` has a solid rear axle on leaf springs. `suspension: { rear: { type: 'independent' } }` brings the old one back.
 - Tires warm up as they roll, to about 40 °C on a country road, where they used to stay near 30. In `feels.simulation` they start cold.
 - Every strip of tread grips by itself, so a tire that is bald on one edge has less grip in corners.
