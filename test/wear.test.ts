@@ -2,8 +2,8 @@ import { describe, expect, it } from 'bun:test';
 
 import { MeshStandardMaterial } from 'three';
 
-import { skidAmounts, SkidEffects } from '../examples/playground/SkidEffects.js';
-import { debrisOf } from '../examples/playground/TireParticles.js';
+import { AT, nothing, slideOf, type Thrown, thrownBy } from '../src/extras/slides.js';
+import { TireEffects } from '../src/extras/TireEffects.js';
 import { Car, type CarConfigInput, FlatWorld, resolveCarConfig } from '../src/index.js';
 import type { CarSimulation } from '../src/physics/CarSimulation.js';
 import { TireMesh } from '../src/view/wheelModel.js';
@@ -231,12 +231,16 @@ describe('worn tires on screen', () => {
 });
 
 describe('what tires throw around', () => {
+  const named = (thrown: Thrown): Record<keyof typeof AT, number> =>
+    Object.fromEntries(Object.entries(AT).map(([name, at]) => [name, thrown[at]!])) as Record<keyof typeof AT, number>;
   const debris = (ground: string, prepare: (car: Car) => void = () => {}, speed = 20) => {
     const car = new Car({}, { world: new FlatWorld(0, ground) });
     car.reset({ speed });
     prepare(car);
     for (let i = 0; i < 40; i++) car.update(1 / 60);
-    return debrisOf(car, skidAmounts(car));
+    const { wheels, body } = car.simulation,
+      { tires } = car.state.getState();
+    return wheels.map((w, i) => named(thrownBy(w, tires[i]!, body.velocity.length(), slideOf(w), nothing())));
   };
   const loseOne = (car: Car): void => {
     car.blowTire(2);
@@ -244,7 +248,7 @@ describe('what tires throw around', () => {
   };
 
   it('is nothing for tires that roll on dry ground', () => {
-    for (const d of debris('asphalt')) expect(Object.values(d)).toEqual([0, 0, 0, 0, 0]);
+    for (const d of debris('asphalt')) expect(d).toEqual(named(nothing()));
   });
 
   it('depends on the ground', () => {
@@ -267,14 +271,13 @@ describe('what tires throw around', () => {
 
   it('flies, lands and goes away again', () => {
     const car = new Car(),
-      effects = new SkidEffects();
+      effects = new TireEffects();
     car.reset({ speed: 20 });
-    car.on('blowout', ({ wheel }) => effects.burst(car, wheel));
-    car.on('tireLost', ({ wheel }) => effects.lose(car, wheel));
+    effects.watch(car);
     loseOne(car);
     for (let i = 0; i < 120; i++) {
       car.update(1 / 60);
-      effects.update(car, 1 / 60);
+      effects.update(1 / 60);
     }
     effects.traverse((o) => {
       for (const v of [...o.position.toArray(), ...o.matrix.elements]) expect(Number.isFinite(v)).toBe(true);

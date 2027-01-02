@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>opencar: endless hills</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #d9d3c4;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+      }
+      p {
+        position: fixed;
+        left: 16px;
+        bottom: 12px;
+        margin: 0;
+        color: #fff;
+        text-shadow: 0 1px 3px #0009;
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <p>
+      Arrow keys or WASD to drive, Space for the handbrake, R to get back on the road, V for another view. Or plug in a
+      controller. On a phone: hold to drive, slide to steer, second finger to brake. Click or tap for sound.
+      <a href="https://github.com/opencarjs/opencar/blob/main/examples/terrain">Code</a>
+    </p>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

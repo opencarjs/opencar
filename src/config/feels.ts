@@ -60,9 +60,10 @@ export const feels = {
     tires: forgiving(0.9, 9.5),
     softBody: { crushStrength: 300_000, wheelDamage: 0.1 },
   },
-  /** No safety net beyond ABS. Everything heats up, wears out, runs empty and breaks. */
+  /** No safety net beyond ABS. Tires start cold. Everything heats up, wears out, runs empty and breaks. */
   simulation: {
     ...everyDamage,
+    tires: { front: { thermal: { initialTemperature: 25 } }, rear: { thermal: { initialTemperature: 25 } } },
     assists: { abs: true, tractionControl: false, stabilityControl: false },
     fuel: { consumption: true },
   },

@@ -1,6 +1,5 @@
 import {
   BufferGeometry,
-  CylinderGeometry,
   DoubleSide,
   Float32BufferAttribute,
   Group,
@@ -8,89 +7,20 @@ import {
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
+  type Object3D,
   SphereGeometry,
 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
+import { type BodyStyle, type Keys, type Stretch, styleOf } from '../config/bodyStyles.js';
 import type { CarConfig } from '../config/index.js';
-import { clamp, lerp } from '../physics/math.js';
+import { clamp, lerp, smoothstep } from '../physics/math.js';
 import type { BodyPart, LampName } from '../state/carState.js';
 import { TriangleBvh } from '../world/TriangleBvh.js';
+import { type BodyKit, drawFront, drawRear, drawTop } from './bodyDetails.js';
 import { CRACK_SCALE, crackTexture } from './crackTexture.js';
 import type { LampMaterials } from './lamps.js';
-
-/** Keys run from the tail (-1) to the nose (+1). Heights are fractions of body height, widths of half the width. */
-type Keys = readonly (readonly [at: number, value: number])[];
-const ROOFLINE: Keys = [
-  [-1, 0.7],
-  [-0.93, 0.745],
-  [-0.8, 0.742],
-  [-0.64, 0.78],
-  [-0.42, 0.905],
-  [-0.22, 0.982],
-  [-0.08, 1],
-  [0.06, 0.975],
-  [0.22, 0.85],
-  [0.38, 0.69],
-  [0.5, 0.655],
-  [0.68, 0.615],
-  [0.85, 0.54],
-  [0.95, 0.45],
-  [1, 0.38],
-];
-const BELT: Keys = [
-  [-1, 0.64],
-  [-0.8, 0.69],
-  [-0.58, 0.7],
-  [-0.25, 0.655],
-  [0.1, 0.635],
-  [0.38, 0.625],
-  [0.62, 0.59],
-  [0.85, 0.49],
-  [0.95, 0.41],
-  [1, 0.35],
-];
-const WIDTH: Keys = [
-  [-1, 0.83],
-  [-0.94, 0.9],
-  [-0.8, 0.96],
-  [-0.6, 1],
-  [-0.35, 0.965],
-  [0, 0.945],
-  [0.3, 0.955],
-  [0.6, 0.99],
-  [0.78, 0.96],
-  [0.92, 0.87],
-  [1, 0.74],
-];
-const TOP_WIDTH: Keys = [
-  [-1, 0.76],
-  [-0.8, 0.79],
-  [-0.6, 0.7],
-  [-0.3, 0.6],
-  [-0.05, 0.575],
-  [0.1, 0.59],
-  [0.38, 0.72],
-  [0.6, 0.78],
-  [0.85, 0.72],
-  [1, 0.58],
-];
-const UNDERSIDE: Keys = [
-  [-1, 0.2],
-  [-0.9, 0.09],
-  [-0.7, 0.02],
-  [0, 0],
-  [0.75, 0.01],
-  [0.92, 0.04],
-  [1, 0.1],
-];
-
-/** Where glass starts and stops along the car. */
-const WINDSCREEN = [0.085, 0.365] as const,
-  REAR_WINDOW = [-0.62, -0.25] as const,
-  SIDE_WINDOWS = [
-    [-0.5, -0.135],
-    [-0.105, 0.27],
-  ] as const;
+import { plateTexture } from './plateTexture.js';
 
 /** Monotone cubic interpolation: smooth, and never overshoots its keys. */
 function spline(keys: Keys, x: number): number {
@@ -116,6 +46,8 @@ function spline(keys: Keys, x: number): number {
 
 /** Rows of the half cross-section, from the middle of the floor over the side to the middle of the roof. */
 const PARTS = { floor: 4, sill: 3, lower: 8, upper: 8, window: 9, roof: 9 } as const;
+/** Row of the roof from which an open bed goes down. */
+const RAIL = 2;
 type Part = keyof typeof PARTS;
 const PART_NAMES = Object.keys(PARTS) as readonly Part[];
 
@@ -132,36 +64,64 @@ export class BodyShape {
   readonly half: number;
   readonly low: number;
   readonly tall: number;
-  constructor(readonly config: CarConfig) {
+  constructor(
+    readonly config: CarConfig,
+    readonly style: BodyStyle = styleOf(config),
+  ) {
     const c = config.chassis;
     this.length = c.length / 2;
     this.half = c.width / 2;
     this.low = c.groundClearance;
     this.tall = c.height - c.groundClearance;
   }
+  /** Whether an open bed is there instead of a roof. */
+  isOpen(s: number): boolean {
+    const { bed } = this.style;
+    return bed !== undefined && s >= bed.from && s <= bed.to;
+  }
+  /** How much of the hollow in the doors is there, 0 to 1. It ends before the wheel arches. */
+  private hollow(s: number): number {
+    const { chassis, tires } = this.config,
+      room = (end: 1 | -1): number =>
+        chassis.wheelbase / 2 - end * s * this.length - (end > 0 ? tires.front : tires.rear).radius * 1.13;
+    return smoothstep(0, 0.3, Math.min(room(1), room(-1)));
+  }
   /** Outline of the left half at `s`, as x and y pairs, one more than there are rows. */
   section(s: number): readonly (readonly [number, number])[] {
-    const { half, low, tall } = this,
+    const { half, low, tall, style } = this,
       y = (k: Keys): number => low + tall * spline(k, s);
-    const w = half * spline(WIDTH, s),
-      top = y(ROOFLINE),
-      bottom = y(UNDERSIDE),
+    const w = half * spline(style.width, s),
+      top = y(style.roofline),
+      bottom = y(style.underside),
       // Details have a fixed size, but shrink rather than fold over on a very flat body.
-      belt = Math.min(y(BELT), top - Math.min(0.01, (top - bottom) * 0.1)),
+      belt = Math.min(y(style.belt), top - Math.min(0.01, (top - bottom) * 0.1)),
       rise = Math.min(0.075, (belt - bottom) * 0.3),
-      topWidth = Math.min(w * 0.97, half * spline(TOP_WIDTH, s));
+      topWidth = Math.min(w * 0.97, half * spline(style.topWidth, s));
     const edge = top - Math.min(0.035, (top - belt) * 0.88);
-    const middle = lerp(bottom, belt, 0.5);
+    const middle = lerp(bottom, belt, 0.5),
+      hollow = style.hollow * this.hollow(s),
+      // Deepest a little below the middle of the door, and gone at the shoulder.
+      dent = (height: number): number => 1 - hollow * Math.sin(Math.PI * Math.min(1, height / 0.86)) ** 2;
+    const open = this.isOpen(s),
+      floor = low + tall * (style.bed?.floor ?? 0);
     const corners: Record<Part, (t: number) => [number, number]> = {
       floor: (t) => [w * 0.9 * t, bottom],
       sill: (t) => [w * (0.9 + 0.075 * Math.sin((t * Math.PI) / 2)), bottom + rise * (1 - Math.cos((t * Math.PI) / 2))],
       // The flank tucks in low down and turns over towards the shoulder.
-      lower: (t) => [w * (0.975 + 0.025 * Math.sin((t * Math.PI) / 2)), lerp(bottom + rise, middle, t)],
-      upper: (t) => [w * (1 - 0.055 * t ** 2.6), lerp(middle, belt, t)],
+      lower: (t) => [w * (0.975 + 0.025 * Math.sin((t * Math.PI) / 2)) * dent(t / 2), lerp(bottom + rise, middle, t)],
+      upper: (t) => [w * (1 - 0.055 * t ** 2.6) * dent(0.5 + t / 2), lerp(middle, belt, t)],
       window: (t) => [lerp(w * 0.945, topWidth, t ** 1.12), lerp(belt, edge, 1 - (1 - t) ** 1.15)],
-      roof: (t) => [topWidth * Math.cos((t * Math.PI) / 2), edge + (top - edge) * Math.sin((t * Math.PI) / 2)],
+      roof: (t) => {
+        if (!open) return [topWidth * Math.cos((t * Math.PI) / 2), edge + (top - edge) * Math.sin((t * Math.PI) / 2)];
+        // The rail of the bed, down its inner wall, and along its floor.
+        const k = Math.round(t * PARTS.roof);
+        if (k <= RAIL) return [topWidth * (1 - 0.035 * k), k === 0 ? edge : top];
+        return k === RAIL + 1
+          ? [topWidth * 0.925, lerp(top, floor, 0.5)]
+          : [topWidth * 0.92 * (1 - (k - RAIL - 2) / (PARTS.roof - RAIL - 2)), floor];
+      },
     };
-    return [...ROWS.map(({ part, step }) => corners[part](step / PARTS[part])), [0, top] as const];
+    return [...ROWS.map(({ part, step }) => corners[part](step / PARTS[part])), [0, open ? floor : top] as const];
   }
 }
 
@@ -175,9 +135,13 @@ interface Piece {
 /** The bumpers reach this far up, as a share of the height of the body, and begin this far from the middle. */
 const BUMPERS = { front: { top: 0.27, from: 0.82 }, rear: { top: 0.336, from: 0.84 } } as const;
 
+/** How thick the ends of a bed are, as a share of half the length. */
+const WALL = 0.003;
+
 /** Lofts the shell, leaves out the wheel openings and sorts faces by material. */
 function shell(shape: BodyShape): Piece[] {
-  const { config, length } = shape,
+  const { config, length, style } = shape,
+    { windscreen, rearWindow, sideWindows, bed } = style,
     { chassis, tires } = config;
   const arches = [1, -1].map((end) => {
     const t = end > 0 ? tires.front : tires.rear;
@@ -185,13 +149,23 @@ function shell(shape: BodyShape): Piece[] {
   });
 
   // Stations along the car, with one exactly on every window edge.
-  const marks = [-1, -0.94, ...REAR_WINDOW, ...SIDE_WINDOWS.flat(), ...WINDSCREEN, 0.94, 1].sort((a, b) => a - b);
+  const marks = [-1, -0.94, ...rearWindow, ...sideWindows.flat(), ...windscreen, 0.94, 1];
+  // The walls at the ends of a bed stand between two stations next to each other.
+  if (bed) marks.push(bed.from - WALL, bed.from, bed.to, bed.to + WALL);
+  marks.sort((a, b) => a - b);
   const stations: number[] = [];
   marks.forEach((mark, i) => {
     const next = marks[i + 1];
     if (next === undefined) return void stations.push(mark);
     const n = Math.max(1, Math.ceil((next - mark) / 0.0165));
-    for (let k = 0; k < n; k++) stations.push(lerp(mark, next, k / n));
+    const between = Array.from({ length: n + 1 }, (_, k) => lerp(mark, next, k / n));
+    // Steep glass needs more of them, or what it mirrors gets kinks.
+    const height = (s: number): number => shape.tall * spline(style.roofline, s);
+    for (let k = 0; k < n; k++) {
+      const [from, to] = [between[k]!, between[k + 1]!],
+        rows = next - mark < WALL * 1.01 ? 1 : Math.max(1, Math.ceil(Math.abs(height(to) - height(from)) / 0.045));
+      for (let row = 0; row < rows; row++) stations.push(lerp(from, to, row / rows));
+    }
   });
   // Round both ends off and close them.
   const CAP = 9;
@@ -235,11 +209,11 @@ function shell(shape: BodyShape): Piece[] {
       });
     }
 
-  const faces = new Map<string, { skin: Skin; part: BodyPart | null; index: number[] }>();
+  const faces = new Map<string, { skin: Skin; part: BodyPart | null; open: boolean; index: number[] }>();
   const rowsBelow = ({ top }: { readonly top: number }, s: number): number =>
     shape.section(s).findIndex(([, y]) => y > shape.low + shape.tall * top);
   const bumperRows = { front: rowsBelow(BUMPERS.front, 0.97), rear: rowsBelow(BUMPERS.rear, -0.97) };
-  const between = (s: number, [a, b]: readonly [number, number]): boolean => s > a && s < b;
+  const between = (s: number, [a, b]: Stretch): boolean => s > a && s < b;
   for (const [flip, base] of [
     [false, 0],
     [true, rings.length * rows],
@@ -256,12 +230,19 @@ function shell(shape: BodyShape): Piece[] {
           s = (rings[i]!.s + rings[i + 1]!.s) / 2;
         let skin: Skin = (part === 'floor' || part === 'sill') && shrink > 0.839 ? 'trim' : 'paint';
         let piece: BodyPart | null = null;
-        if (shrink === 1) {
-          if (part === 'roof' && (between(s, WINDSCREEN) || between(s, REAR_WINDOW))) {
+        const open =
+          bed !== undefined &&
+          shrink === 1 &&
+          part === 'roof' &&
+          step >= RAIL &&
+          between(s, [bed.from - WALL, bed.to + WALL]);
+        if (open) skin = 'trim';
+        else if (shrink === 1) {
+          if (part === 'roof' && (between(s, windscreen) || between(s, rearWindow))) {
             skin = 'glass';
-            piece = s > 0 ? 'windscreen' : 'rearWindow';
+            piece = between(s, windscreen) ? 'windscreen' : 'rearWindow';
           }
-          if (part === 'window' && step > 0 && step < PARTS.window - 1 && SIDE_WINDOWS.some((w) => between(s, w))) {
+          if (part === 'window' && step > 0 && step < PARTS.window - 1 && sideWindows.some((w) => between(s, w))) {
             skin = 'glass';
             piece = flip ? 'rightWindow' : 'leftWindow';
           }
@@ -273,16 +254,17 @@ function shell(shape: BodyShape): Piece[] {
           if (Math.abs(z) > BUMPERS[end].from && j < bumperRows[end]) piece = `${end}Bumper`;
         }
         const quad = flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c];
-        const key = `${skin} ${piece ?? ''}`;
+        const key = `${skin} ${piece ?? ''} ${open}`;
         let group = faces.get(key);
-        if (!group) faces.set(key, (group = { skin, part: piece, index: [] }));
+        if (!group) faces.set(key, (group = { skin, part: piece, open, index: [] }));
         group.index.push(...quad);
       }
 
   // Shade everything as one smooth surface before splitting it by material.
   const whole = new BufferGeometry();
   whole.setAttribute('position', new Float32BufferAttribute(position, 3));
-  whole.setIndex([...faces.values()].flatMap((f) => f.index));
+  // A bed has hard edges, so it is shaded by itself.
+  whole.setIndex([...faces.values()].flatMap((f) => (f.open ? [] : f.index)));
   whole.computeVertexNormals();
   const normal = Array.from(whole.getAttribute('normal').array);
   // Both halves meet in the middle: keep normals there free of a sideways part.
@@ -306,7 +288,12 @@ function shell(shape: BodyShape): Piece[] {
     g.setIndex(out);
     return g;
   };
-  return [...faces.values()].map(({ skin, part, index }) => ({ skin, part, geometry: pick(index) }));
+  return [...faces.values()].map(({ skin, part, open, index }) => {
+    if (!open) return { skin, part, geometry: pick(index) };
+    const geometry = pick(index).toNonIndexed();
+    geometry.computeVertexNormals();
+    return { skin, part, geometry };
+  });
 }
 
 /** Lays the picture of the cracks on a window, from above or from the side, whichever it faces more. */
@@ -335,34 +322,42 @@ function inset(geometry: BufferGeometry, depth: number): BufferGeometry {
   return inner;
 }
 
+/** The side of the car that something is laid on. */
+export type Side = 'front' | 'rear' | 'left' | 'right' | 'top';
+
 /** Lays flat panels onto the shell by projecting them along an axis. */
-class Projector {
+export class Projector {
   private readonly bvh: TriangleBvh;
   constructor(geometries: readonly BufferGeometry[]) {
     this.bvh = new TriangleBvh(
-      new Float32Array(geometries.flatMap((g) => Array.from(g.toNonIndexed().getAttribute('position').array))),
+      new Float32Array(
+        geometries.flatMap((g) => Array.from((g.getIndex() ? g.toNonIndexed() : g).getAttribute('position').array)),
+      ),
     );
   }
   /** `outline` maps the unit square to the two coordinates across the projection axis. */
   panel(
-    axis: 'front' | 'rear' | 'left' | 'right',
+    axis: Side,
     outline: (u: number, v: number) => readonly [number, number],
     columns: number,
     rows: number,
-    lift = 0.004,
+    lift: number | ((u: number, v: number) => number) = 0.004,
   ): BufferGeometry {
-    const sign = axis === 'front' || axis === 'left' ? 1 : -1,
+    const sign = axis === 'rear' || axis === 'right' ? -1 : 1,
       lengthwise = axis === 'front' || axis === 'rear',
       far = 20;
     const points: ([number, number, number] | null)[] = [];
     for (let j = 0; j <= rows; j++)
       for (let i = 0; i <= columns; i++) {
-        const [a, y] = outline(i / columns, j / rows);
+        const [a, b] = outline(i / columns, j / rows);
         const hit = lengthwise
-          ? this.bvh.raycast(a, y, sign * far, 0, 0, -sign, far)
-          : this.bvh.raycast(sign * far, y, a, -sign, 0, 0, far);
-        const depth = sign * (far - this.bvh.distance + lift);
-        points.push(hit < 0 ? null : lengthwise ? [a, y, depth] : [depth, y, a]);
+          ? this.bvh.raycast(a, b, sign * far, 0, 0, -sign, far)
+          : axis === 'top'
+            ? this.bvh.raycast(a, far, b, 0, -1, 0, far)
+            : this.bvh.raycast(sign * far, b, a, -sign, 0, 0, far);
+        const depth =
+          sign * (far - this.bvh.distance + (typeof lift === 'number' ? lift : lift(i / columns, j / rows)));
+        points.push(hit < 0 ? null : lengthwise ? [a, b, depth] : axis === 'top' ? [a, depth, b] : [depth, b, a]);
       }
     const g = new BufferGeometry(),
       index: number[] = [];
@@ -389,11 +384,44 @@ class Projector {
   }
 }
 
+/** Joins the meshes that never come off or light up, by material, because every mesh costs time to draw. */
+function joined(group: Group, pieces: BodyPieces): Group {
+  const loose = new Set<Object3D>([...pieces.values()].flatMap(({ outside, inside }) => outside.concat(inside))),
+    fixed = new Map<Material, Mesh<BufferGeometry, Material>[]>();
+  for (const mesh of group.children as Mesh<BufferGeometry, Material>[]) {
+    // Plates have a picture, whose place on them would be lost.
+    if (loose.has(mesh) || mesh.geometry.hasAttribute('uv')) continue;
+    const same = fixed.get(mesh.material);
+    if (same) same.push(mesh);
+    else fixed.set(mesh.material, [mesh]);
+  }
+  for (const meshes of fixed.values()) {
+    const [first] = meshes;
+    if (!first || meshes.length < 2) continue;
+    const plain = meshes.map(({ geometry }) => {
+      const copy = new BufferGeometry();
+      copy.setAttribute('position', geometry.getAttribute('position'));
+      copy.setAttribute('normal', geometry.getAttribute('normal'));
+      copy.setIndex(
+        geometry.getIndex() ?? Array.from({ length: geometry.getAttribute('position').count }, (_, i) => i),
+      );
+      return copy;
+    });
+    const all = mergeGeometries(plain);
+    for (const { geometry } of meshes) geometry.dispose();
+    first.geometry = all;
+    group.remove(...meshes.slice(1));
+  }
+  return group;
+}
+
 export type BodyMaterials = {
   readonly paint: MeshPhysicalMaterial;
   readonly glass: MeshPhysicalMaterial;
   readonly trim: MeshStandardMaterial;
   readonly chrome: MeshStandardMaterial;
+  readonly plate: MeshStandardMaterial;
+  readonly stripes: MeshPhysicalMaterial;
   /** Glass that is crazed all over. */
   readonly cracked: MeshStandardMaterial;
   /** What shows once a bumper or a window is gone. */
@@ -425,6 +453,14 @@ export function createBodyMaterials({ visuals: v }: CarConfig): BodyMaterials {
     cracked: new MeshStandardMaterial({ map: crackTexture(), roughness: 0.4, side: DoubleSide }),
     inside: new MeshStandardMaterial({ color: '#0b0c0d', roughness: 1, side: DoubleSide }),
     chrome: new MeshStandardMaterial({ color: '#c4c6c9', metalness: 1, roughness: 0.22, side: DoubleSide }),
+    plate: new MeshStandardMaterial({ map: plateTexture(v.plate), roughness: 0.5, side: DoubleSide }),
+    stripes: new MeshPhysicalMaterial({
+      color: v.stripes ?? '#ffffff',
+      roughness: v.paintRoughness,
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      side: DoubleSide,
+    }),
   };
 }
 
@@ -472,71 +508,16 @@ export function createBodyModel(
     pieceOf(part).inside.push(behind);
   }
 
-  const project = new Projector(skin.map((s) => s.geometry));
+  const project = new Projector(skin.map((each) => each.geometry)),
+    { style } = shape;
   const y = (fraction: number): number => low + tall * fraction;
+  const kit: BodyKit = { config, shape, project, materials: m, lamps, y, add, lamp };
+  drawFront(kit);
+  drawRear(kit);
+  drawTop(kit);
   for (const side of [1, -1] as const) {
-    const indicator: LampName = side > 0 ? 'left' : 'right';
-    // Swept-back headlights: a dark housing with the high beam inside, the low beam next to it, the indicator at
-    // the end and the daytime running light below. `u` runs outwards and `v` upwards.
-    const headlamp = (u: number, v: number): readonly [number, number] => [
-      side * W * lerp(0.42, 0.71, u),
-      y(lerp(0.29, 0.337, v) + 0.03 * u ** 2),
-    ];
-    const unit = (
-      name: LampName,
-      [u0, u1]: readonly [number, number],
-      [v0, v1]: readonly [number, number],
-      columns: number,
-    ): void =>
-      lamp(
-        project.panel('front', (u, v) => headlamp(lerp(u0, u1, u), lerp(v0, v1, v)), columns, 5, 0.011),
-        name,
-      );
-    add(project.panel('front', headlamp, 30, 8, 0.008), m.trim, 'headlamp housing');
-    unit('highBeam', [0.04, 0.34], [0.36, 0.92], 12);
-    unit('lowBeam', [0.38, 0.76], [0.36, 0.92], 14);
-    unit(indicator, [0.8, 0.97], [0.36, 0.92], 8);
-    unit('drl', [0.03, 0.97], [0.08, 0.26], 30);
-    add(
-      project.panel(
-        'front',
-        (u, v) => [side * W * lerp(0.47, 0.66 - 0.03 * v, u), y(lerp(0.165, 0.235 + 0.012 * u, v))],
-        14,
-        8,
-        0.006,
-      ),
-      m.trim,
-      'intake',
-      'frontBumper',
-    );
-    lamp(
-      project.panel('front', (u, v) => [side * W * lerp(0.5, 0.61, u), y(lerp(0.178, 0.206, v))], 8, 4, 0.014),
-      'frontFog',
-      { part: 'frontBumper' },
-    );
-    lamp(
-      project.panel('rear', (u, v) => [side * W * lerp(0.28, 0.42, u), y(lerp(0.345, 0.362, v))], 10, 3, 0.009),
-      'reverse',
-    );
-    // The tail light runs across the whole car: its outer parts brighten for the brakes and end in the indicators.
-    const rear = (name: LampName, from: number, to: number): void =>
-      lamp(
-        project.panel(
-          'rear',
-          (u, v) => {
-            const x = lerp(from, to, u);
-            return [side * W * x, y(lerp(0.53, 0.562, v) - 0.02 * (x / 0.79) ** 4)];
-          },
-          20,
-          4,
-          0.008,
-        ),
-        name,
-      );
-    rear('tail', 0, 0.34);
-    rear('brake', 0.345, 0.62);
-    rear(indicator, 0.625, 0.79);
-    const flank = side > 0 ? 'left' : 'right';
+    const indicator: LampName = side > 0 ? 'left' : 'right',
+      flank = side > 0 ? 'left' : 'right';
     const gap = (from: readonly [number, number], to: readonly [number, number]): void => {
       const across = Math.hypot(to[0] - from[0], to[1] - from[1]),
         nz = (-(to[1] - from[1]) / across) * 0.003,
@@ -553,8 +534,7 @@ export function createBodyModel(
         'panel gap',
       );
     };
-    const front = L * 0.3,
-      back = L * -0.215;
+    const [back, front] = [L * style.door[0], L * style.door[1]];
     gap([front, y(0.13)], [front + 0.02, y(0.6)]);
     gap([back - 0.05, y(0.2)], [back, y(0.63)]);
     gap([back - 0.05, y(0.2)], [back + 0.05, y(0.125)]);
@@ -565,21 +545,18 @@ export function createBodyModel(
       'door handle',
     );
 
+    const { at, height, size } = style.mirror,
+      across = shape.section(at),
+      // Where the glass begins. The mirror stands out from there.
+      shoulder = across.find(([, py]) => py >= y(height) - 0.02)?.[0] ?? W * 0.9,
+      outwards = Math.max(W * 0.965, shoulder + 0.03) + (size - 1) * 0.06;
     const mirror = new SphereGeometry(1, 16, 12);
-    mirror.scale(0.095, 0.055, 0.06).translate(side * W * 0.965, y(0.662), L * 0.25);
+    mirror.scale(0.095 * size, 0.055 * size, 0.06 * size).translate(side * outwards, y(height), L * at);
     const ofMirror: BodyPart = side > 0 ? 'leftMirror' : 'rightMirror';
     add(mirror, m.paint, 'mirror', ofMirror);
     const repeater = new SphereGeometry(1, 12, 8);
-    repeater.scale(0.05, 0.009, 0.03).translate(side * (W * 0.965 + 0.048), y(0.662), L * 0.25);
+    repeater.scale(0.05, 0.009, 0.03).translate(side * (outwards + 0.048 * size), y(height), L * at);
     lamp(repeater, indicator, { part: ofMirror });
-    for (const offset of [0.46, 0.57])
-      add(
-        new CylinderGeometry(0.036, 0.036, 0.12, 24, 1, true)
-          .rotateX(Math.PI / 2)
-          .translate(side * W * offset, y(0.278), -L + 0.045),
-        m.chrome,
-        'exhaust',
-      );
 
     for (const axle of ['front', 'rear'] as const) {
       const t = tires[axle],
@@ -613,7 +590,13 @@ export function createBodyModel(
           centre + Math.sin(a) * (r + d),
           z + Math.cos(a) * (r + d),
         ];
-        lip.push(...out(0.034, -0.002), ...out(0.016, 0.007), ...out(-0.003, 0.009), ...out(-0.008, -0.03));
+        const { flare } = style;
+        lip.push(
+          ...out(0.034 + flare, -0.002),
+          ...out(0.016 + flare * 0.5, 0.007 + flare),
+          ...out(-0.003, 0.009 + flare),
+          ...out(-0.008, -0.03),
+        );
         well.push(side * (x - 0.02), py, pz, side * inner, py, pz, side * inner, centre, z);
         if (i === STEPS) continue;
         const k = i * 3;
@@ -641,34 +624,5 @@ export function createBodyModel(
       add(strip(lip, 4), m.paint, 'arch');
     }
   }
-  add(
-    project.panel(
-      'front',
-      (u, v) => [W * lerp(-0.4, 0.4, u) * (1 - 0.12 * v), y(lerp(0.165, 0.262, v))],
-      40,
-      10,
-      0.006,
-    ),
-    m.trim,
-    'grille',
-    'frontBumper',
-  );
-  // A third brake light at the top of the rear window, and the rear fog lamp low in the middle.
-  lamp(
-    project.panel('rear', (u, v) => [W * lerp(-0.17, 0.17, u), y(lerp(0.938, 0.95, v))], 12, 2, 0.01),
-    'brake',
-    { part: null, material: lamps.thirdBrake },
-  );
-  lamp(
-    project.panel('rear', (u, v) => [W * lerp(-0.07, 0.07, u), y(lerp(0.262, 0.298, v))], 6, 4, 0.016),
-    'rearFog',
-    { part: 'rearBumper' },
-  );
-  add(
-    project.panel('rear', (u, v) => [W * lerp(-0.64, 0.64, u) * (1 - 0.1 * v), y(lerp(0.232, 0.33, v))], 48, 10, 0.006),
-    m.trim,
-    'diffuser',
-    'rearBumper',
-  );
-  return { group, pieces };
+  return { group: joined(group, pieces), pieces };
 }

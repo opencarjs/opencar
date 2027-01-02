@@ -88,7 +88,11 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
   constructor(config: CarConfigInput | readonly CarConfigInput[] = {}, options: CarOptions<P> = {}) {
     super();
     const layers = (Array.isArray(config) ? config : [config]) as readonly CarConfigInput[];
-    this.simulation = new CarSimulation(resolveCarConfig(...layers), options.world ?? new FlatWorld(), options.parts);
+    this.simulation = this.createSimulation(
+      resolveCarConfig(...layers),
+      options.world ?? new FlatWorld(),
+      options.parts,
+    );
     this.simulation.owner = this;
     this.model = options.model;
     this.simulation.reset({
@@ -98,6 +102,11 @@ export class Car<const P extends readonly CarPart[] = readonly []> extends Group
     this.view = new CarView(this.simulation, this.model);
     this.add(this.view);
     this.syncPose();
+  }
+
+  /** Cars that are driven elsewhere put one in that does not move by itself. */
+  protected createSimulation(config: CarConfig, world: VehicleWorld, parts?: readonly CarPart[]): CarSimulation {
+    return new CarSimulation(config, world, parts);
   }
 
   get config(): CarConfig {

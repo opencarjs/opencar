@@ -62,6 +62,7 @@ describe('the presets perform like real cars', () => {
     expect(sprint('hotHatch')).toBeWithin(5, 6.5);
     expect(sprint('muscle')).toBeWithin(4, 5.5);
     expect(sprint('rally')).toBeWithin(3.3, 5);
+    expect(sprint('pickup')).toBeWithin(6, 8.5);
   });
 
   it('from 100 km/h to a stop, in a shorter distance with ABS than without', () => {
@@ -75,7 +76,9 @@ describe('the presets perform like real cars', () => {
   it('on a skidpad, and push gently before they let go', () => {
     for (const preset of Object.keys(presets) as PresetName[]) {
       const { grip, understeer } = circle(preset);
-      expect(grip).toBeWithin(0.9, 1.1);
+      // Magazines measure 0.75 to 0.85 g with pickups.
+      if (preset === 'pickup') expect(grip).toBeWithin(0.74, 0.88);
+      else expect(grip).toBeWithin(0.9, 1.1);
       expect(understeer).toBeWithin(0.8, 4);
     }
   });

@@ -17,15 +17,19 @@ export const ease = (dt: number, timeConstant: number): number =>
 export const towardsZero = (value: number, amount: number): number =>
   Math.abs(value) <= amount ? 0 : value - Math.sign(value) * amount;
 
+/** Each curve as a flat list of x and y. Configs are frozen, and some engines read frozen arrays very slowly. */
+const flatCurves = new WeakMap<Curve, Float64Array>();
+
 export function sampleCurve(curve: Curve, x: number): number {
-  let previous = curve[0]!;
-  if (x <= previous[0]) return previous[1];
-  for (let i = 1; i < curve.length; i++) {
-    const point = curve[i]!;
-    if (x <= point[0]) return lerp(previous[1], point[1], (x - previous[0]) / (point[0] - previous[0]));
-    previous = point;
+  let points = flatCurves.get(curve);
+  if (!points) flatCurves.set(curve, (points = Float64Array.from(curve.flat())));
+  if (x <= points[0]!) return points[1]!;
+  for (let i = 2; i < points.length; i += 2) {
+    const before = points[i - 2]!,
+      after = points[i]!;
+    if (x <= after) return lerp(points[i - 1]!, points[i + 1]!, (x - before) / (after - before));
   }
-  return previous[1];
+  return points[points.length - 1]!;
 }
 
 const hash = (x: number, y: number, z: number): number => {

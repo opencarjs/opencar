@@ -32,6 +32,7 @@ export class CarSynth {
     wheelRate: [0, 0, 0, 0],
     contact: 1,
     looseness: 0,
+    wetness: 0,
   };
   private levels: SoundLevels = {
     engine: 1,
@@ -57,6 +58,8 @@ export class CarSynth {
   private readonly airSpeed: Smooth;
   private readonly looseness: Smooth;
   private readonly contact: Smooth;
+  private readonly wetness: Smooth;
+  private readonly splash: OnePole;
   private gearPhase = 0;
   private finalPhase = 0;
   private shaftPhase = 0;
@@ -109,6 +112,8 @@ export class CarSynth {
     this.airSpeed = smooth(0.15);
     this.looseness = smooth(0.08);
     this.contact = smooth(0.02);
+    this.wetness = smooth(0.15);
+    this.splash = new OnePole(1500, rate);
     this.clunk = new Burst(0.018, rate);
     this.clunkModes = (
       [
@@ -229,6 +234,7 @@ export class CarSynth {
     this.airSpeed.target = s.airSpeed;
     this.looseness.target = s.looseness;
     this.contact.target = s.contact;
+    this.wetness.target = s.wetness;
     this.tuneRoad();
     for (let i = 0; i < frames; i++) {
       const presence = this.presence.next(),
@@ -317,7 +323,8 @@ export class CarSynth {
     const v = this.speed.next(),
       past = this.airSpeed.next(),
       loose = this.looseness.next(),
-      contact = this.contact.next();
+      contact = this.contact.next(),
+      wet = this.wetness.next();
 
     let squeal = 0,
       rub = 0;
@@ -348,7 +355,10 @@ export class CarSynth {
       body = this.windLow.low(air);
     const gust = 1 + 9 * this.gust.low(noise.next());
     const wind = (body - this.windHigh.low(body)) * (past / 55) ** 2 * gust * 0.8 * levels.wind;
-    return pavement + roll + wind;
+    // Water thrown up by the tread: a bright hiss that grows with speed.
+    const hiss =
+      wet > 1e-4 ? (raw - this.splash.low(raw)) * wet * Math.min(1.3, v / 32) ** 1.5 * contact * 0.13 * levels.roll : 0;
+    return pavement + roll + wind + hiss;
   }
 
   /** Tires that burst or are no longer round. */

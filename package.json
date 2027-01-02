@@ -44,6 +44,7 @@
     "build:playground": "bun run gen && bun scripts/build-site.ts",
     "typecheck": "bun run gen && tsc --noEmit && tsc --noEmit -p test && tsc --noEmit -p scripts",
     "test": "bun run gen && bun test --parallel --timeout 60000",
+    "bench": "bun scripts/bench.ts",
     "prepublishOnly": "bun run check && bun run build && bun run check:package",
     "format": "bun fmt --no-script",
     "format:check": "bun fmt --no-script --check",

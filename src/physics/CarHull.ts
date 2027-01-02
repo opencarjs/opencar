@@ -1,6 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 
-import type { RayHit } from '../world/VehicleWorld.js';
+import { levelBox, type RayHit } from '../world/VehicleWorld.js';
 import type { CarSimulation } from './CarSimulation.js';
 
 /** The twelve triangles of a box whose corners are numbered x + 2y + 4z, facing outwards. */
@@ -11,6 +11,7 @@ const BOX = Uint32Array.from([
 /** The outside of a car as other cars feel it, dents included. */
 export class CarHull {
   private readonly inverse = new Quaternion();
+  private readonly turn = new Quaternion();
   private readonly origin = new Vector3();
   private readonly from = new Vector3();
   private readonly towards = new Vector3();
@@ -52,6 +53,21 @@ export class CarHull {
       this.min.min(this.from);
       this.max.max(this.from);
     }
+  }
+
+  /** May any of it be in this box? */
+  mayOverlap(center: Vector3, halfSize: Vector3, rotation: Quaternion): boolean {
+    const { min, max } = this,
+      at = this.from.copy(center).sub(this.origin).applyQuaternion(this.inverse),
+      half = levelBox(halfSize, this.turn.copy(this.inverse).multiply(rotation), this.towards);
+    return (
+      at.x - half.x <= max.x &&
+      at.x + half.x >= min.x &&
+      at.y - half.y <= max.y &&
+      at.y + half.y >= min.y &&
+      at.z - half.z <= max.z &&
+      at.z + half.z >= min.z
+    );
   }
 
   /** Finds where a ray enters the hull. Rays that start inside leave through its back and do not count. */

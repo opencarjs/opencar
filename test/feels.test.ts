@@ -79,7 +79,8 @@ describe('feels', () => {
       arcade = stop('arcade');
     expect(simcade).toBeLessThan(real - 2);
     expect(arcade).toBeLessThan(simcade - 2);
-    expect(stop('simulation')).toBeCloseTo(real, 1);
+    // Its tires start cold.
+    expect(stop('simulation')).toBeWithin(real + 0.3, real + 2.5);
   });
 
   it('crumple as much as they promise', () => {

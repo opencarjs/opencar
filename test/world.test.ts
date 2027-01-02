@@ -8,6 +8,7 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  PlaneGeometry,
   Quaternion,
   Raycaster,
   SphereGeometry,
@@ -16,7 +17,7 @@ import {
 } from 'three';
 
 import { MeshWorld } from '../src/world/MeshWorld.js';
-import { RayHit } from '../src/world/VehicleWorld.js';
+import { FlatWorld, RayHit } from '../src/world/VehicleWorld.js';
 
 describe('MeshWorld', () => {
   it('agrees with three.js raycasting', () => {
@@ -46,6 +47,18 @@ describe('MeshWorld', () => {
       expect(hit.object).toBe(expected.object);
     }
     expect(hits).toBeGreaterThan(100);
+  });
+
+  it('finds the ground from everywhere with a ray of an exactly level car, whose direction has -0 in it', () => {
+    const world = new MeshWorld(new Mesh(new PlaneGeometry(64, 64, 32, 32).rotateX(-Math.PI / 2))),
+      hit = new RayHit();
+    for (const zero of [0, -0])
+      for (let x = -31; x < 32; x++)
+        for (let z = -31; z < 32; z++)
+          expect(
+            world.raycast(new Vector3(x, 1, z), new Vector3(zero, -1, zero), 2, hit.reset()),
+            `${x} ${z} ${Object.is(zero, -0) ? '-0' : '0'}`,
+          ).toBe(true);
   });
 
   it('reads meshes made by another copy of three', () => {
@@ -100,5 +113,17 @@ describe('MeshWorld', () => {
     expect(world.mayOverlap(new Vector3(10, 1, 0), new Vector3(1, 1, 1), new Quaternion())).toBe(true);
     expect(world.mayOverlap(new Vector3(5, 1, 0), new Vector3(1, 1, 1), new Quaternion())).toBe(false);
     expect(new MeshWorld(new Group()).raycast(new Vector3(), down, 10, hit)).toBe(false);
+  });
+});
+
+describe('FlatWorld', () => {
+  it('leaves bodywork alone that is clear of the ground, however long the car is', () => {
+    const world = new FlatWorld(),
+      half = new Vector3(0.9, 0.6, 2.2),
+      turned = (angle: number): Quaternion => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle);
+    expect(world.mayOverlap(new Vector3(0, 0.75, 0), half, turned(0))).toBe(false);
+    expect(world.mayOverlap(new Vector3(0, 0.55, 0), half, turned(0))).toBe(true);
+    // Nose down.
+    expect(world.mayOverlap(new Vector3(0, 0.75, 0), half, turned(0.2))).toBe(true);
   });
 });

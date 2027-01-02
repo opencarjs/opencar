@@ -242,6 +242,7 @@ export function createScenery(circuit: Circuit): Group {
     road.material as Material,
     'shine * (0.3 + 0.5 * smoothstep(0.5, 0.8, hills(at.xz * 0.13)))',
     '(0.86 + 0.2 * hills(at.xz * 0.11) + 0.08 * hills(at.xz * 0.9)) * (1.0 - 0.13 * smoothstep(3.6, 1.2, abs(vMapUv.x * 3.5)))',
+    true,
   );
   const white = new MeshStandardMaterial({
     color: '#f1f1ec',
@@ -269,7 +270,7 @@ export function createScenery(circuit: Circuit): Group {
     );
   }
 
-  add(
+  const access = add(
     new PlaneGeometry(ACCESS.to - ACCESS.from, ACCESS.half * 2)
       .rotateX(-Math.PI / 2)
       .translate((ACCESS.from + ACCESS.to) / 2, -0.012, ACCESS.z),
@@ -277,6 +278,7 @@ export function createScenery(circuit: Circuit): Group {
     'asphalt',
     { map: 'access' },
   );
+  mirrors(access.material as Material, 'shine * 0.4', '1.0', true);
 
   // Kerbs: inside each bend, and outside where cars run wide on the way out.
   const red: BufferGeometry[] = [],

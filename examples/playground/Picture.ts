@@ -21,6 +21,9 @@ import {
   WebGLRenderTarget,
 } from 'three';
 
+import { PUDDLE_TILE } from '../../src/index.js';
+import { soaked } from './Weather.js';
+
 /** `fine` adds ambient occlusion, reflections on the road, glow, blur at speed and grading. */
 export type Quality = 'fine' | 'plain';
 
@@ -34,26 +37,71 @@ const MAX_SHARP = 6;
 /** How much roads mirror, 0 to 1. Dry tarmac does not, but lamps shine on it at night. */
 export const shine = { value: 0 };
 
+/** Makes a surface get wet in the rain: darker, glossy, and a mirror where the puddles are. */
+const SOAK = {
+  common: `
+    uniform float wet, pooled, raining, clock;
+    uniform sampler2D pools;
+    float pool = 0.0;
+    // Rings that drops make, as a slope.
+    vec2 rings(vec2 p) {
+      vec2 sum = vec2(0.0);
+      for (int layer = 0; layer < 2; layer++) {
+        vec2 q = p * (2.3 + 1.1 * float(layer)) + float(layer) * 17.3, cell = floor(q);
+        float t = fract(clock * 1.1 + roll(cell)), turn = floor(clock * 1.1 + roll(cell));
+        vec2 off = fract(q) - 0.25 - 0.5 * vec2(roll(cell + turn), roll(cell - turn));
+        float far = length(off), ring = (far - t * 0.45) * 42.0;
+        sum += off / max(far, 1e-3) * sin(ring) * exp(-ring * ring * 0.09) * (1.0 - t);
+      }
+      return sum;
+    }`,
+  color: `
+    pool = pooled * smoothstep(0.08, 0.4, texture2D(pools, at.xz / ${PUDDLE_TILE.toFixed(1)}).r);
+    diffuseColor.rgb *= mix(1.0, mix(0.56, 0.38, pool), wet);`,
+  roughness: 'roughnessFactor = mix(roughnessFactor, mix(0.4, 0.06, pool), wet);',
+  normal: `
+    float close = raining * pool * (1.0 - smoothstep(8.0, 45.0, length(vViewPosition)));
+    if (close > 0.01) {
+      vec2 slope = rings(at.xz) * close * 0.16;
+      normal = normalize(normal + (viewMatrix * vec4(slope.x, 0.0, slope.y, 0.0)).xyz);
+    }`,
+  amount: 'wet * mix(0.42, 0.97, pool)',
+} as const;
+
 /**
  * Says how much a surface mirrors, 0 to 1, and how its colour varies, as GLSL. Both may read `at`, the place in the
- * world, and `shine`.
+ * world, and `shine`. What `soaks` changes with the weather.
  */
-export function mirrors(material: Material, amount: string, tint = '1.0'): void {
+export function mirrors(material: Material, amount: string, tint = '1.0', soaks = false): void {
   material.onBeforeCompile = (shader) => {
     shader.uniforms['shine'] = shine;
+    if (soaks) {
+      Object.assign(shader.uniforms, soaked);
+      amount = `max(${amount}, ${SOAK.amount})`;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${SOAK.roughness}`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${SOAK.normal}`);
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 at;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nat = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float shine;\nvarying vec3 at;\n${NOISE}`)
-      .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.rgb *= ${tint};`)
+      .replace(
+        '#include <common>',
+        `#include <common>\nuniform float shine;\nvarying vec3 at;\n${NOISE}${soaks ? SOAK.common : ''}`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>\ndiffuseColor.rgb *= ${tint};${soaks ? SOAK.color : ''}`,
+      )
       // Opaque things leave 1 there, which stands for no mirror at all.
       .replace(
         '#include <opaque_fragment>',
         `#include <opaque_fragment>\ngl_FragColor.a = 1.0 - clamp(${amount}, 0.0, 1.0);`,
       );
   };
-  material.customProgramCacheKey = () => `mirrors ${amount} ${tint}`;
+  const key = `mirrors ${amount} ${tint} ${soaks}`;
+  material.customProgramCacheKey = () => key;
 }
 
 const NOISE = `
@@ -67,7 +115,12 @@ const SPACE = `
   uniform sampler2D depth;
   uniform mat4 unproject, project;
   uniform vec2 pixel;
-  vec3 place(vec2 uv) { vec4 p = unproject * vec4(vec3(uv, textureLod(depth, uv, 0.0).r) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }
+  vec3 place(vec2 uv) {
+    // From the middle of a pixel. Between two of them, rounding would choose one, and draw bands on flat ground.
+    vec2 size = vec2(textureSize(depth, 0)), at = (floor(uv * size + 0.01) + 0.5) / size;
+    vec4 p = unproject * vec4(vec3(at, textureLod(depth, at, 0.0).r) * 2.0 - 1.0, 1.0);
+    return p.xyz / p.w;
+  }
   // From the nearer neighbour on both axes, so that edges stay edges.
   vec3 facing(vec2 uv, vec3 p) {
     vec3 r = place(uv + vec2(pixel.x, 0)) - p, l = p - place(uv - vec2(pixel.x, 0));
@@ -117,7 +170,9 @@ const MIRROR = `${SPACE}
     vec3 n = facing(uv_, p), v = normalize(p), r = reflect(v, n);
     // Tarmac is rough, so what it mirrors is smeared upwards.
     float g = grain(gl_FragCoord.xy);
-    r = normalize(r + vec3((fract(g * 7.31) - 0.5) * 0.02, (g - 0.5) * 0.09, 0.0));
+    // Standing water does not.
+    float calm = 1.0 - 0.85 * smoothstep(0.55, 0.95, much);
+    r = normalize(r + vec3((fract(g * 7.31) - 0.5) * 0.02, (g - 0.5) * 0.09, 0.0) * calm);
     float fresnel = pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 3.0);
     if (fresnel < 0.02) return;
     float far = min(60.0, 4.0 + away * 2.0), before = 0.0;
@@ -338,6 +393,11 @@ export class Picture {
     if (this.quality === 'plain') {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
+      // Surfaces keep how much they mirror where others have their opacity. Left there, the page would shine through.
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      gl.colorMask(false, false, false, true);
+      gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
+      gl.colorMask(true, true, true, true);
       this.first = true;
       return;
     }

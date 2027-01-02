@@ -238,9 +238,13 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
     squeal: wheels.map((w) => {
       if (!w.grounded || w.load <= 0) return 0;
       // Needs both a sliding tread and real sliding speed, or parking would squeal.
-      const slidingSpeed = w.tire.slidingPower / (w.load * Math.max(0.1, w.surface.grip));
+      const slidingSpeed = w.tire.slidingPower / (w.load * Math.max(0.1, w.groundGrip));
       return (
-        smoothstep(0.75, 1.7, w.tire.slip) * smoothstep(0.35, 3, slidingSpeed) * Math.min(1.2, w.load / w.staticLoad)
+        smoothstep(0.75, 1.7, w.tire.slip) *
+        smoothstep(0.35, 3, slidingSpeed) *
+        Math.min(1.2, w.load / w.staticLoad) *
+        // Water is a lubricant.
+        (1 - 0.85 * w.wet.amount)
       );
     }),
     load: wheels.map((w) => w.load / w.staticLoad),
@@ -252,5 +256,9 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
     wheelRate: wheels.map((w) => Math.abs(w.spin) / (2 * Math.PI)),
     contact: grounded.length / 4,
     looseness: grounded.length ? grounded.reduce((sum, w) => sum + loose(w), 0) / grounded.length : 0,
+    wetness: grounded.length
+      ? grounded.reduce((sum, w) => sum + (w.surfaceName === 'wet' ? 1 : w.wet.amount * (1 - loose(w))), 0) /
+        grounded.length
+      : 0,
   };
 }

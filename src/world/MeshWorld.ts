@@ -3,7 +3,7 @@ import { Matrix4, type Object3D, Quaternion, Vector3 } from 'three';
 
 import { isInstancedMesh, isMesh } from '../three.js';
 import { TriangleBvh } from './TriangleBvh.js';
-import type { RayHit, VehicleWorld } from './VehicleWorld.js';
+import { levelBox, type RayHit, type VehicleWorld } from './VehicleWorld.js';
 
 export interface MeshWorldOptions {
   /** Names the surface of a mesh. Defaults to `mesh.userData.surface`, then `'asphalt'`. */
@@ -15,7 +15,8 @@ export interface MeshWorldOptions {
 /**
  * Lets the car drive on and crash into any static three.js meshes. Triangles are
  * baked into a BVH in world space, so call {@link rebuild} after moving anything.
- * Cars in the same scene are left out.
+ * Cars in the same scene are left out. Set `mesh.userData.water` to the depth of water on a mesh, in mm, for a
+ * ford or a puddle. It counts at once, without `rebuild`.
  */
 export class MeshWorld implements VehicleWorld {
   private triangles = new Float32Array(0);
@@ -105,18 +106,16 @@ export class MeshWorld implements VehicleWorld {
       else hi = middle - 1;
     }
     hit.surface = this.owners[lo]!.surface;
-    hit.object = this.owners[lo]!.mesh;
+    const { mesh } = this.owners[lo]!,
+      water: unknown = mesh.userData['water'];
+    hit.object = mesh;
+    hit.water = typeof water === 'number' ? water : null;
     return true;
   }
 
   mayOverlap(center: Vector3, half: Vector3, rotation: Quaternion): boolean {
-    const { toLocal, v, triangles } = this;
-    const { x, y, z, w } = rotation;
-    const row = (a: number, b: number, c: number): number =>
-      Math.abs(a) * half.x + Math.abs(b) * half.y + Math.abs(c) * half.z;
-    const ex = row(1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w));
-    const ey = row(2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w));
-    const ez = row(2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y));
+    const { toLocal, v, triangles } = this,
+      { x: ex, y: ey, z: ez } = levelBox(half, rotation, v);
     toLocal.copy(rotation).invert();
     // The world-space box is loose around a tilted car, so confirm each candidate in the car's own axes.
     return this.bvh.overlapsBox(

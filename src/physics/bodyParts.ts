@@ -1,10 +1,14 @@
 import type { Vector3 } from 'three';
 
+import { styleOf } from '../config/bodyStyles.js';
 import type { CarConfig } from '../config/index.js';
 import { type BodyPart, windowNames } from '../state/carState.js';
 
 interface Place {
-  /** In halves of the car's width, heights above its floor, and halves of its length. */
+  /**
+   * In halves of the car's width, heights above its floor, and halves of its length. The body style knows better
+   * where along the car windows and mirrors are.
+   */
   readonly at: readonly [number, number, number];
   /** How close a hit has to be, in metres. */
   readonly reach: number;
@@ -31,8 +35,30 @@ const BEND_CRACKS = 0.04,
 export const isWindow = (part: BodyPart): boolean => (windowNames as readonly string[]).includes(part);
 
 /** Where a part sits on an undamaged car, in the car's frame. */
-export function placeOf(part: BodyPart, { chassis: c }: CarConfig, out: Vector3): Vector3 {
-  const [x, y, z] = PLACES[part].at;
+export function placeOf(part: BodyPart, config: CarConfig, out: Vector3): Vector3 {
+  const { chassis: c } = config,
+    style = styleOf(config),
+    middle = ([from, to]: readonly [number, number]): number => (from + to) / 2;
+  const [x] = PLACES[part].at;
+  let [, y, z] = PLACES[part].at;
+  switch (part) {
+    case 'windscreen':
+    case 'rearWindow':
+      z = middle(style[part]);
+      break;
+    case 'leftWindow':
+    case 'rightWindow':
+      z = middle([style.sideWindows[0]![0], style.sideWindows.at(-1)![1]]);
+      break;
+    case 'leftMirror':
+    case 'rightMirror':
+      y = style.mirror.height;
+      z = style.mirror.at;
+      break;
+    case 'frontBumper':
+    case 'rearBumper':
+      break;
+  }
   return out.set((x * c.width) / 2, c.groundClearance + y * (c.height - c.groundClearance), (z * c.length) / 2);
 }
 

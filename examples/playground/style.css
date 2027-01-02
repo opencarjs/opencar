@@ -226,6 +226,17 @@ body.showroom #dial {
   font-size: 17px;
   font-weight: 600;
 }
+#laps b {
+  font-size: 24px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+#laps .ahead {
+  color: #6ff0a0;
+}
+#laps .behind {
+  color: #ff8fa3;
+}
 .in-menu #laps {
   visibility: hidden;
 }
@@ -418,13 +429,13 @@ body.failed #loading span {
 }
 [role='tab'] {
   flex: none;
-  padding: 6px 8px 8px;
+  padding: 6px 7px 8px;
   border: 0;
   background: none;
   color: var(--quiet);
   font: inherit;
   font-weight: 700;
-  font-size: 22px;
+  font-size: 21px;
   cursor: pointer;
 }
 [role='tab']:hover {

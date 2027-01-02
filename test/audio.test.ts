@@ -228,6 +228,26 @@ describe('tires and indicators', () => {
   };
   const nothing = (): void => undefined;
 
+  it('hiss on a wet road, the more the faster, and hardly squeal there', () => {
+    const rolling = { speed: 30, airSpeed: 0, wheelRate: [0, 0, 0, 0], contact: 1 },
+      dry = listen(nothing, rolling);
+    expect(listen(nothing, { ...rolling, wetness: 1 })).toBeGreaterThan(dry * 1.3);
+    expect(listen(nothing, { ...rolling, speed: 8, wetness: 1 })).toBeLessThan(
+      listen(nothing, { ...rolling, wetness: 1 }) / 2,
+    );
+
+    const slide = (water: number): ReturnType<typeof describeSound> => {
+      const car = simulate({ assists: { abs: false } }, { speed: 25 });
+      car.emit('rain', { water });
+      car.input.brake = 1;
+      run(car, 0.5);
+      return describeSound(car, 1 / 60);
+    };
+    expect(slide(0).wetness).toBe(0);
+    expect(slide(0.6).wetness).toBe(1);
+    expect(Math.max(...slide(0.6).squeal)).toBeLessThan(Math.max(...slide(0).squeal) * 0.4);
+  });
+
   it('bang when a tire bursts and tick when an indicator blinks', () => {
     const silence = listen(nothing),
       bang = listen((s) => s.receive({ type: 'blowout' })),
