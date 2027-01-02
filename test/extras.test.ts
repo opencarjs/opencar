@@ -16,6 +16,7 @@ import {
 
 import { Car } from '../src/Car.js';
 import type { CarConfigInput } from '../src/config/index.js';
+import { presets } from '../src/config/presets.js';
 import { cameraViews, ChaseCamera, type ChaseCameraOptions } from '../src/extras/ChaseCamera.js';
 import { Clouds } from '../src/extras/Clouds.js';
 import { DriverControls } from '../src/extras/DriverControls.js';
@@ -98,6 +99,7 @@ describe('TireEffects', () => {
         from: corner(0).add(corner(1)).divideScalar(2),
         to: corner(2).add(corner(3)).divideScalar(2),
         strength: ring.data[i * ring.size + 2 * 8 + 6]!,
+        width: corner(2).distanceTo(corner(3)),
       };
     });
   };
@@ -152,6 +154,60 @@ describe('TireEffects', () => {
     const wheel = car.simulation.wheels[2].contactPoint;
     expect(Math.min(...marks.map(({ to }) => to.distanceTo(wheel)))).toBeLessThan(0.3);
     everyNumberIsSound(effects);
+  });
+
+  it('make marks as wide as the footprint looks along its way', () => {
+    /** Slides with locked wheels, its nose turned away from the way it goes by this many degrees. */
+    const widthAt = (degrees: number): number => {
+      const car = new Car(),
+        effects = watching([car]);
+      car.reset({ quaternion: turned((degrees * Math.PI) / 180) });
+      car.simulation.body.velocity.set(0, 0, 12);
+      play([car], effects, 0.25, () => Object.assign(car.input, { handbrake: 1, brake: 1 }));
+      const { front, rear } = car.config.tires,
+        widths = pieces(effects)
+          .map(({ width }) => width / ((front.width + rear.width) / 2))
+          .sort((a, b) => a - b);
+      return widths[Math.floor(widths.length / 2)]!;
+    };
+    const [straight, askew, broadside] = [widthAt(0), widthAt(45), widthAt(90)];
+    expect(straight).toBeWithin(0.85, 1.05);
+    // A footprint is some 15 cm long, and these tires are wider than that.
+    expect(broadside).toBeWithin(0.45, 0.8);
+    expect(askew).toBeGreaterThan(straight);
+  });
+
+  it('begin a mark where the car stood when its wheels spin', () => {
+    const car = new Car([presets.muscle, { assists: { tractionControl: false } }]),
+      effects = watching([car]);
+    play([car], effects, 0.5);
+    const wheel = car.simulation.wheels[2].contactPoint.clone();
+    play([car], effects, 1, () => Object.assign(car.input, { throttle: 1 }));
+    const first = pieces(effects).sort((a, b) => a.from.distanceTo(wheel) - b.from.distanceTo(wheel))[0]!;
+    expect(first.from.distanceTo(wheel)).toBeLessThan(0.3);
+    expect(Math.max(...pieces(effects).map(({ strength }) => strength))).toBeGreaterThan(0.6);
+  });
+
+  it('draw more with the outer wheel in a bend', () => {
+    const car = new Car({ tires: { front: { slidingGrip: 0.9 } } }),
+      effects = watching([car]);
+    car.reset({ speed: 22 });
+    play([car], effects, 1.2, (_, time) => Object.assign(car.input, { steer: Math.min(1, 3 * time), throttle: 0.3 }));
+    // To the right, so the left wheel carries most.
+    const near = (wheel: 0 | 1): number => {
+      const { contactPoint } = car.simulation.wheels[wheel];
+      return pieces(effects).sort((a, b) => a.to.distanceTo(contactPoint) - b.to.distanceTo(contactPoint))[0]!.strength;
+    };
+    expect(near(0)).toBeGreaterThan(near(1) * 1.2);
+  });
+
+  it('show no sign of the cycles of ABS', () => {
+    const car = new Car(),
+      effects = watching([car]);
+    car.reset({ speed: 14 });
+    play([car], effects, 1, () => Object.assign(car.input, { brake: 1 }));
+    const strengths = pieces(effects).map(({ strength }) => strength);
+    expect(Math.max(...strengths, 0)).toBeLessThan(0.35);
   });
 
   it('join the pieces of a mark without gaps', () => {

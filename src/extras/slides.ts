@@ -1,4 +1,4 @@
-import { clamp01, lerp } from '../physics/math.js';
+import { clamp01, lerp, smoothstep } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
 import type { TireCondition } from '../state/carState.js';
 
@@ -16,6 +16,28 @@ export function slideOf(w: Wheel): number {
   const speed = w.tire.slidingPower / (w.load * Math.max(0.05, w.groundGrip));
   return ramp(w.tire.slip, 1, 2) * ramp(speed, 0.6, 4);
 }
+
+/**
+ * How dark a mark the tire leaves on dry ground, 0 to 1. A spot gets darker the longer, harder and faster rubber rubs
+ * over it. So wheels that spin as the car sets off leave more than those of a fast car that slides a little.
+ * @param speed of the wheel over the ground, in m/s
+ */
+export function inkOf(w: Wheel, speed: number): number {
+  if (!w.grounded || w.load <= 0) return 0;
+  const { slip, slidingPower } = w.tire,
+    rubbing = slidingPower / (w.load * Math.max(0.05, w.groundGrip)),
+    // With nearly all of the grip in use, the rear of the footprint lets go.
+    letGo = smoothstep(0.85, 1.5, slip),
+    // Slow rubbing leaves the rubber too cold to stick to the road. Loose ground gives way at any speed.
+    heat = w.surface.looseness >= LOOSE ? 1 : rubbing / (rubbing + 1.5),
+    // 1 is a locked wheel, which drags its whole footprint over each spot.
+    dragged = rubbing / Math.max(speed, 0.3);
+  return letGo * (1 - Math.exp(-5 * heat * dragged * Math.min(2, w.load / w.usualLoad)));
+}
+
+/** Metres from the front to the rear edge of the footprint. Its ends carry little, so it is shorter than it looks. */
+export const footprintOf = ({ deflection, rollingRadius }: Wheel): number =>
+  0.75 * 2 * Math.sqrt(2 * rollingRadius * deflection);
 
 /** How wet the ground under a wheel is, 0 to 1. */
 export const wetnessOf = (w: Wheel): number => (w.surfaceName === 'wet' ? 1 : w.wet.amount);

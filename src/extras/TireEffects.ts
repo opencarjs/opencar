@@ -1,13 +1,13 @@
 import { Color, type DataTexture, Group, Vector3 } from 'three';
 
 import type { Car } from '../Car.js';
-import { ease, frameTime } from '../physics/math.js';
+import { clamp, ease, frameTime } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
 import { type Cloud, Clouds } from './Clouds.js';
 import { createNoise } from './noise.js';
 import { type PieceKind, pieceLife, Pieces, SPARK_LIFE } from './Pieces.js';
 import { SkidMarks, Trail } from './SkidMarks.js';
-import { AT, LOOSE, nothing, slideOf, type Thrown, thrownBy, wetnessOf } from './slides.js';
+import { AT, footprintOf, inkOf, LOOSE, nothing, slideOf, type Thrown, thrownBy, wetnessOf } from './slides.js';
 import { type SurfaceLook, SurfaceLooks } from './surfaceLooks.js';
 
 /** All cars share these amounts. Once one is used up, the oldest makes room, so more cars never cost more memory. */
@@ -64,6 +64,13 @@ const PIECES = [
   [AT.dirt, 'dirt'],
   [AT.drops, 'drops'],
 ] as const satisfies readonly (readonly [number, PieceKind])[];
+/**
+ * Width of a mark as a share of that of the tire. Its shoulders hardly press on the road. A little of this is lost to
+ * the soft edges.
+ */
+const TREAD = 0.95;
+/** Metres over which a mark gets darker or lighter. */
+const BLUR = 0.6;
 /** What a bare rim scratches into the ground. */
 const SCRATCH = new Color('#a9adb0'),
   RUBBER = [new Color('#0d0d0e'), new Color('#1a1a1b')],
@@ -94,6 +101,7 @@ export class TireEffects extends Group {
   private readonly room: { readonly puffs: number; readonly pieces: number; readonly sparks: number };
   private readonly at = new Vector3();
   private readonly velocity = new Vector3();
+  private readonly axle = new Vector3();
   /** What all cars ask for, as the number that would be in the air at once. */
   private readonly asked = { puffs: 0, pieces: 0, sparks: 0 };
   private gone = false;
@@ -223,12 +231,13 @@ export class TireEffects extends Group {
       conditions = car.state.getState().tires,
       speed = body.velocity.length(),
       // A wheel that moved further than this was put somewhere else, or is back from a jump.
-      reach = 1 + 2 * speed * dt,
-      quick = ease(dt, 0.03);
+      reach = 1 + 2 * speed * dt;
     for (let i = 0; i < tracks.length; i++) {
       const track = tracks[i]!,
         w = wheels[i]!,
-        slide = slideOf(w);
+        slide = slideOf(w),
+        length = footprintOf(w),
+        over = body.velocityAt(w.contactPoint, this.velocity).length();
       if (watched.jumped || track.last.distanceTo(w.contactPoint) > reach) {
         track.thrown.fill(0);
         track.ink = 0;
@@ -237,21 +246,23 @@ export class TireEffects extends Group {
         thrownBy(w, conditions[i]!, speed, slide, track.thrown);
         // Nothing is left on the roof of another car.
         const rim = conditions[i] === 'gone' && w.load > 0 && w.surface.looseness < LOOSE,
-          ink = w.groundBody || !w.grounded ? 0 : rim ? Math.max(0.5, slide) : slide;
-        // A tire that hops would leave dashes otherwise.
-        track.ink += (ink - track.ink) * quick;
+          ink = w.groundBody || !w.grounded ? 0 : rim ? Math.max(0.5, slide) : inkOf(w, over);
+        // A tire that hops would leave dashes otherwise, and so would ABS, of which real marks show no sign.
+        track.ink += (ink - track.ink) * ease(dt, clamp(BLUR / Math.max(over, 0.1), 0.03, 0.2));
         this.ask(track.thrown);
       }
       const bare = w.tire.bare > 0.5,
         look = this.looks.of(w.surfaceName, w.surface),
         wet = w.surface.looseness < LOOSE ? wetnessOf(w) : 0,
-        strength = track.ink < 0.05 ? 0 : 0.78 * track.ink * (bare ? 1 : 1 - 0.75 * wet);
+        strength = track.ink < 0.03 ? 0 : 0.78 * track.ink * (bare ? 1 : 1 - 0.75 * wet);
       this.marks.draw(
         track.trail,
         w,
         strength,
         bare ? SCRATCH : look.mark,
-        w.tireConfig.width * (bare ? 0.06 : 0.44),
+        this.axle.set(Math.cos(w.steerAngle), 0, -Math.sin(w.steerAngle)).applyQuaternion(body.quaternion),
+        w.tireConfig.width * (bare ? 0.12 : TREAD),
+        bare ? 0.03 : length,
         reach,
       );
     }
