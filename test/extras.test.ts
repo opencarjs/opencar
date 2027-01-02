@@ -396,6 +396,39 @@ describe('TireEffects', () => {
     expect(torn()).toBe(0);
   });
 
+  it('scratch a line with each edge of a bare rim, and none in between', () => {
+    const car = carAt(0, 15),
+      effects = watching([car]),
+      [, , wheel] = car.simulation.wheels,
+      { width } = wheel.tireConfig;
+    play([car], effects, 0.2);
+    car.blowTire(2);
+    wheel.tire.shredded = 1;
+    play([car], effects, 1.2, () => Object.assign(car.input, { throttle: 0.3 }));
+    expect(car.state.getState().tires[2]).toBe('gone');
+    const { contactPoint } = wheel,
+      // How far each piece of the last metres is from the middle of the wheel.
+      beside = pieces(effects)
+        .filter(({ to, strength }) => strength > 0.1 && contactPoint.z - to.z < 5)
+        .map(({ to, width: wide }) => ({ to, wide, off: to.x - contactPoint.x }));
+    for (const side of [1, -1]) {
+      const line = beside.filter(({ off }) => off * side > 0);
+      expect(line.length).toBeGreaterThan(3);
+      for (const { off, wide, to } of line) {
+        expect(off * side).toBeWithin(0.36 * width, 0.5 * width);
+        expect(wide).toBeLessThan(0.15 * width);
+        expect(to.y).toBeWithin(0, 0.03);
+      }
+    }
+    // New tires take a moment to fill, and leave nothing after that.
+    car.repair();
+    const roll = (): void => play([car], effects, 1, () => Object.assign(car.input, { throttle: 0 }));
+    roll();
+    const before = marksOf(effects);
+    roll();
+    expect(marksOf(effects)).toBe(before);
+  });
+
   it('turn smoke into spray on wet roads, and into a splash in puddles', () => {
     const wetly = (water: number): { tall: number; strength: number; smoke: number } => {
       const car = carAt(0, 25),
