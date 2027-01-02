@@ -1,0 +1,87 @@
+import { clamp01, lerp } from '../physics/math.js';
+import type { Wheel } from '../physics/Wheel.js';
+import type { TireCondition } from '../state/carState.js';
+
+/** Ground at least this loose is thrown about, and leaves dust instead of smoke. */
+export const LOOSE = 0.3;
+/** From this depth on, in mm, a wheel does not wet itself but hits a puddle. */
+const PUDDLE = 2;
+
+/** How far `value` is on its way between two others, 0 to 1. */
+export const ramp = (value: number, from: number, to: number): number => clamp01((value - from) / (to - from));
+
+/** How hard a tire slides, 0 to 1. Needs both a sliding tread and real speed between tread and ground. */
+export function slideOf(w: Wheel): number {
+  if (!w.grounded || w.load <= 0) return 0;
+  const speed = w.tire.slidingPower / (w.load * Math.max(0.05, w.groundGrip));
+  return ramp(w.tire.slip, 1, 2) * ramp(speed, 0.6, 4);
+}
+
+/** How wet the ground under a wheel is, 0 to 1. */
+export const wetnessOf = (w: Wheel): number => (w.surfaceName === 'wet' ? 1 : w.wet.amount);
+
+/**
+ * What a wheel throws into the air, and where each is in a {@link Thrown}. Clouds come first and go from 0 to about
+ * 1.5, the rest is in pieces per second.
+ */
+export const AT = {
+  /** Burnt rubber. */
+  smoke: 0,
+  /** From loose ground. */
+  dust: 1,
+  /** From wet roads. */
+  spray: 2,
+  /** Water that is pushed out of a puddle to the sides, 0 to 1. */
+  splash: 3,
+  /** Fine water that hangs in the air behind a fast car, 0 to 1. */
+  mist: 4,
+  /** Little rolls of rubber that a sliding tire leaves on dry pavement. */
+  crumbs: 5,
+  /** Pieces of a burst tire that is coming apart. */
+  chunks: 6,
+  /** Stones, earth, blades of grass or snow. */
+  dirt: 7,
+  /** Drops of water. */
+  drops: 8,
+  /** From a bare rim on hard ground. */
+  sparks: 9,
+} as const;
+/** Plain numbers in one array, because this is worked out for every wheel in every frame and must not make garbage. */
+export type Thrown = Float64Array;
+export const nothing = (): Thrown => new Float64Array(Object.keys(AT).length);
+
+/**
+ * Works out what a wheel throws up right now, and writes it into `out`.
+ * @param speed of the car, in m/s
+ * @param slide how hard the tire slides, from {@link slideOf}
+ */
+export function thrownBy(w: Wheel, condition: TireCondition, speed: number, slide: number, out: Thrown): Thrown {
+  out.fill(0);
+  if (!w.grounded || w.load <= 0) return out;
+  const { looseness } = w.surface,
+    { temperature } = w.tire,
+    turning = Math.max(speed, Math.abs(w.spin) * w.rollingRadius),
+    wet = wetnessOf(w),
+    gone = condition === 'gone';
+  if (condition === 'blown') out[AT.chunks] = ramp(turning, 2, 25) * (5 + 25 * w.tire.shredded);
+  // Loose ground swallows the water.
+  const standing = looseness < LOOSE ? w.waterDepth : w.waterDepth * 0.3,
+    splash = ramp(standing, PUDDLE, PUDDLE * 3) * ramp(speed, 4, 24);
+  out[AT.splash] = splash;
+  if (looseness >= LOOSE) {
+    // Dust rises all along the way, and not from mud.
+    out[AT.dust] = Math.max(slide, 1.8 * looseness * ramp(speed, 7, 30)) * lerp(1, 0.15, wet);
+    out[AT.dirt] = looseness * (30 * ramp(turning, 4, 30) + 60 * slide);
+    return out;
+  }
+  out[AT.spray] = wet * (1.5 * ramp(turning, 5, 32) + 0.3 * slide);
+  // The rear of the car pulls it up.
+  if (w.axle === 'rear') out[AT.mist] = wet * ramp(speed, 12, 45);
+  out[AT.drops] = wet * (130 * ramp(turning, 4, 30) + 40 * slide) + 260 * splash;
+  // Cold rubber hardly smokes, wet rubber even less, and steel not at all.
+  if (!gone) out[AT.smoke] = slide * (0.5 + ramp(temperature, 70, 170)) * lerp(1, 0.06, wet);
+  if (w.surfaceName === 'ice') return out;
+  if (gone) out[AT.sparks] = lerp(1, 0.4, wet) * (420 * ramp(turning, 1.5, 22) + 200 * slide);
+  else out[AT.crumbs] = (1 - wet) * slide * (14 + 30 * ramp(temperature, 80, 180));
+  return out;
+}
