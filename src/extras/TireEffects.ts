@@ -7,7 +7,7 @@ import { type Cloud, Clouds } from './Clouds.js';
 import { createNoise } from './noise.js';
 import { type PieceKind, pieceLife, Pieces, SPARK_LIFE } from './Pieces.js';
 import { SkidMarks, Trail } from './SkidMarks.js';
-import { AT, footprintOf, inkOf, LOOSE, nothing, slideOf, type Thrown, thrownBy, wetnessOf } from './slides.js';
+import { AT, footOf, footprintOf, inkOf, LOOSE, nothing, slideOf, type Thrown, thrownBy, wetnessOf } from './slides.js';
 import { type SurfaceLook, SurfaceLooks } from './surfaceLooks.js';
 
 /** All cars share these amounts. Once one is used up, the oldest makes room, so more cars never cost more memory. */
@@ -296,7 +296,10 @@ export class TireEffects extends Group {
     // Next to the car rather than inside of it, where its doors would cut the puff in two.
     at.set(w.side * 0.2 + some() * 0.25, 0.1 + 0.1 * Math.random(), some() * 0.25)
       .applyQuaternion(quaternion)
-      .add(velocity.lerpVectors(track.last, w.contactPoint, Math.random()));
+      // In the air, both of these stay behind.
+      .add(
+        w.grounded ? velocity.lerpVectors(track.last, w.contactPoint, Math.random()) : footOf(simulation, w, velocity),
+      );
     if (kind === AT.splash) {
       // To both sides of the wheel, further on the outside.
       const out = Math.random() < 0.7 ? w.side : -w.side;
