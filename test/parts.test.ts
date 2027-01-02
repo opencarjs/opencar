@@ -275,12 +275,13 @@ describe('lamps of the built-in car', () => {
     const car = new Car();
     const glowing = (): number => meshes(car, 'brake').filter((m) => m.material.emissive.r > 0).length;
     drive(car, 0.1);
-    expect(meshes(car, 'brake')).toHaveLength(3);
-    expect(glowing()).toBe(2);
+    // One for both sides, and the third.
+    expect(meshes(car, 'brake')).toHaveLength(2);
+    expect(glowing()).toBe(1);
     car.reset({ speed: 20 });
     car.input.brake = 1;
     drive(car, 0.1);
-    expect(glowing()).toBe(3);
+    expect(glowing()).toBe(2);
   });
 
   it('leave room for any lamp a part brings along', () => {

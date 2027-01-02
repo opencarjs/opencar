@@ -12,6 +12,7 @@ import type {
   GearboxCondition,
   LightSwitch,
   LightSwitches,
+  Rain,
   Wind,
 } from './carState.js';
 
@@ -112,6 +113,10 @@ export interface CarEventMap {
   draft: { readonly strength: number };
   /** The wind changed. Your game sends this, see `car.emit`. */
   wind: Wind;
+  /** It started or stopped raining. Your game sends this, see `car.emit`. */
+  rain: Rain;
+  /** An axle began to float on water. Fired once until both its tires have grip again. */
+  aquaplaning: { readonly axle: 'front' | 'rear'; readonly speed: number };
   /** Air got under the nose and is throwing the car over. Fired once until it is upright again. */
   blowover: { readonly speed: number };
   /** The car is rolling over. Fired once until it is upright again. */
@@ -125,11 +130,13 @@ export interface CarEventMap {
 }
 
 /** Events that come from your game rather than from the car. */
-export type GameEventName = 'draft' | 'wind';
+export type GameEventName = 'draft' | 'wind' | 'rain';
 export interface GameEventMap {
   draft: { readonly strength: number };
   /** Leave out `gusts` for a steady wind. */
   wind: { readonly velocity: Wind['velocity']; readonly gusts?: number };
+  /** Depth of the water on the road and, on top of it, in puddles, in mm. */
+  rain: { readonly water: number; readonly puddles?: number };
 }
 export type CarEventName = keyof CarEventMap;
 export type CarEventListener<K extends CarEventName> = (event: CarEventMap[K]) => void;

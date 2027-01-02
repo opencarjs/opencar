@@ -138,7 +138,7 @@ const tire = (d: { width: number; radius: number; grip: number; peak: number }) 
       /** Share of sliding power that ends up in this tire. */
       slipHeating: unit(0.5),
       coolingAtRest: nonNegative(12, 'W/K'),
-      coolingPerSpeed: nonNegative(2.2, 'W/K per m/s'),
+      coolingPerSpeed: nonNegative(1.5, 'W/K per m/s'),
       /** Heat that passes between tread and road. */
       roadContact: nonNegative(10, 'W/K'),
       /** Grip multiplier against tread temperature. */
@@ -163,6 +163,15 @@ const tire = (d: { width: number; radius: number; grip: number; peak: number }) 
         [0.7, 0.95],
         [1, 0.6],
       ]),
+    }),
+    /** How it copes with water on the road, see `car.emit('rain', { water })`. Worn tires do worse. */
+    water: object({
+      /** Speed from which a new tire begins to float on deep water. Wide tires and light cars want less. */
+      floatSpeed: positive(23, 'm/s'),
+      /** Depth of water that new tread and the pores of the road take up, so that nothing floats. */
+      drains: nonNegative(1, 'mm'),
+      /** Share of the grip that a floating tire keeps. */
+      floatGrip: unit(0.08),
     }),
     /** How flat spots form. They only do with `tireDamage.flatSpots` on. */
     flatSpots: object({
@@ -275,6 +284,8 @@ const surface = object({
   digIn: nonNegative(0),
   /** Share of the grip that a bald tire loses here. Tread clears water away and bites into loose ground. */
   baldLoss: unit(0),
+  /** Share of the grip that is left when it rains. */
+  wetGrip: num(0.75, { min: 0, max: 2 }),
   /** Set this where the ground does not follow `simulation.roadTemperature`. */
   temperature: optional(num(0, { min: -100, max: 300, unit: 'degC' })),
 });
@@ -741,12 +752,37 @@ export const carSchema = object({
 
   /** Ground types by name. A world reports one of these names for each hit. Add your own freely. */
   surfaces: record(surface, {
-    asphalt: { grip: 1, roughness: 0.0015 },
-    concrete: { grip: 0.96, roughness: 0.001 },
-    wet: { grip: 0.68, roughness: 0.0015, baldLoss: 0.5 },
-    dirt: { grip: 0.68, rollingResistance: 0.03, roughness: 0.014, looseness: 0.7, digIn: 1.3, baldLoss: 0.2 },
-    gravel: { grip: 0.6, rollingResistance: 0.045, roughness: 0.016, looseness: 1, digIn: 1.4, baldLoss: 0.2 },
-    grass: { grip: 0.5, rollingResistance: 0.06, roughness: 0.02, looseness: 0.55, digIn: 1.3, baldLoss: 0.35 },
+    asphalt: { grip: 1, roughness: 0.0015, wetGrip: 0.76 },
+    concrete: { grip: 0.96, roughness: 0.001, wetGrip: 0.74 },
+    // In any weather, so rain changes nothing.
+    wet: { grip: 0.68, roughness: 0.0015, baldLoss: 0.5, wetGrip: 1 },
+    dirt: {
+      grip: 0.68,
+      rollingResistance: 0.03,
+      roughness: 0.014,
+      looseness: 0.7,
+      digIn: 1.3,
+      baldLoss: 0.2,
+      wetGrip: 0.72,
+    },
+    gravel: {
+      grip: 0.6,
+      rollingResistance: 0.045,
+      roughness: 0.016,
+      looseness: 1,
+      digIn: 1.4,
+      baldLoss: 0.2,
+      wetGrip: 0.95,
+    },
+    grass: {
+      grip: 0.5,
+      rollingResistance: 0.06,
+      roughness: 0.02,
+      looseness: 0.55,
+      digIn: 1.3,
+      baldLoss: 0.35,
+      wetGrip: 0.7,
+    },
     snow: {
       grip: 0.32,
       rollingResistance: 0.04,
@@ -754,9 +790,10 @@ export const carSchema = object({
       looseness: 0.5,
       digIn: 0.7,
       baldLoss: 0.45,
+      wetGrip: 0.9,
       temperature: -3,
     },
-    ice: { grip: 0.12, looseness: 0.05, baldLoss: 0.15, temperature: -5 },
+    ice: { grip: 0.12, looseness: 0.05, baldLoss: 0.15, wetGrip: 0.6, temperature: -5 },
   }),
 
   audio: object({
@@ -888,10 +925,16 @@ export const carSchema = object({
   }),
 
   visuals: object({
+    /** Shape of the built-in body. A look only: sizes come from `chassis`, and it drives the same. Windows and mirrors break where this has them. */
+    body: oneOf(['coupe', 'hatchback', 'muscle', 'rally', 'pickup'], 'coupe'),
     paint: color('#c8281e'),
     paintMetalness: unit(0.35),
     paintRoughness: unit(0.38),
     trim: color('#15171a'),
+    /** On the number plates: up to ten letters, digits, dots and dashes. */
+    plate: text('OPENCAR'),
+    /** Two stripes over bonnet and boot. Leave it out for none. */
+    stripes: optional(color('#f2f3ee')),
     glass: color('#0b1014'),
     rim: color('#b9bdc2'),
     caliper: color('#e0a11b'),

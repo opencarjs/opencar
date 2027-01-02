@@ -72,6 +72,7 @@ const KNOWN: Readonly<Record<Exclude<keyof CarState, 'parts'>, (value: unknown) 
   leaks: anything,
   draft: anything,
   wind: anything,
+  rain: anything,
 };
 
 /** What an event means for the state. Pure, and the only place that knows. */
@@ -156,11 +157,14 @@ function reduce(state: CarState, { name, event }: CarEvent): Partial<CarState> {
       return { draft: event.strength };
     case 'wind':
       return { wind: event };
+    case 'rain':
+      return { rain: event };
     case 'attitude':
       return { attitude: event.to };
     case 'blowover':
     case 'rollover':
     case 'kerb':
+    case 'aquaplaning':
     case 'load':
     case 'collision':
       return {};

@@ -1,5 +1,5 @@
-/** Everything a first scene needs: ground, light, a car, keys, a camera that follows, and sound. */
-import { Car, MeshWorld } from 'opencarjs';
+/** Everything a first scene needs: ground, light, a car, controls, a camera that follows, skid marks and sound. */
+import { Car, ChaseCamera, DriverControls, MeshWorld, TireEffects } from 'opencarjs';
 import * as THREE from 'three';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -30,31 +30,34 @@ scene.add(level);
 const car = new Car({}, { world: new MeshWorld(level) });
 scene.add(car);
 
+// Skid marks, smoke and dust.
+const effects = new TireEffects();
+effects.watch(car);
+scene.add(effects);
+
+// WASD or arrows, Space for the handbrake, or a controller, which also shakes. Anything else you name yourself.
+const controls = new DriverControls({
+  bindings: { reset: { keys: ['KeyR'], pad: ['view'] }, camera: { keys: ['KeyV'], pad: ['rightBumper'] } },
+  onAction: (action) => (action === 'reset' ? car.reset() : chase.view++),
+});
+
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1500);
+const chase = new ChaseCamera(camera);
 const listener = new THREE.AudioListener();
 camera.add(listener);
 // Browsers only allow sound after a click or a key press.
 addEventListener('click', () => void car.enableAudio(listener), { once: true });
 
-const keys = new Set<string>();
-addEventListener('keydown', (event) => {
-  keys.add(event.code);
-  if (event.code === 'KeyR') car.reset();
-});
-addEventListener('keyup', (event) => keys.delete(event.code));
-const held = (...codes: string[]): number => (codes.some((code) => keys.has(code)) ? 1 : 0);
-
 // On a phone: hold to drive, slide sideways to steer, and use a second finger to brake.
-const fingers = new Map<number, { from: number; to: number }>();
-addEventListener('pointerdown', ({ pointerType, pointerId, clientX }) => {
-  if (pointerType === 'touch') fingers.set(pointerId, { from: clientX, to: clientX });
-});
-addEventListener('pointermove', ({ pointerId, clientX }) => {
-  const finger = fingers.get(pointerId);
-  if (finger) finger.to = clientX;
-});
-for (const type of ['pointerup', 'pointercancel'] as const)
-  addEventListener(type, ({ pointerId }) => fingers.delete(pointerId));
+let fingers = 0,
+  from = 0,
+  to = 0;
+for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const)
+  addEventListener(type, ({ touches }) => {
+    to = touches[0]?.clientX ?? 0;
+    if (fingers === 0 || touches.length < fingers) from = to;
+    fingers = touches.length;
+  });
 
 const resize = (): void => {
   renderer.setSize(innerWidth, innerHeight);
@@ -64,27 +67,21 @@ const resize = (): void => {
 addEventListener('resize', resize);
 resize();
 
-const behind = new THREE.Vector3();
 let before = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = Math.max(0, now - before) / 1000;
   before = now;
-
-  const [finger] = fingers.values();
-  car.input.throttle = finger && fingers.size === 1 ? 1 : held('ArrowUp', 'KeyW');
-  car.input.brake = fingers.size > 1 ? 1 : held('ArrowDown', 'KeyS'); // drives backwards once the car stands still
-  car.input.steer = finger ? (finger.to - finger.from) / 80 : held('ArrowRight', 'KeyD') - held('ArrowLeft', 'KeyA');
-  car.input.handbrake = held('Space');
+  controls.update(car, dt);
+  // Braking on drives backwards once the car stands still.
+  if (fingers > 0)
+    Object.assign(car.input, { throttle: +(fingers === 1), brake: +(fingers > 1), steer: (to - from) / 80 });
   car.update(dt);
-
   // Over the edge of the world.
   if (car.position.y < -10) car.reset({ position: new THREE.Vector3() });
 
-  behind.set(0, 2.4, -6.5).applyQuaternion(car.quaternion).add(car.position);
-  behind.y = Math.max(behind.y, car.position.y + 1.5);
-  camera.position.lerp(behind, 1 - Math.exp(-6 * dt));
-  camera.lookAt(car.position.x, car.position.y + 1, car.position.z);
+  effects.update(dt);
+  chase.update(car, dt, controls.look);
   sun.target.position.copy(car.position);
-  sun.position.copy(car.position).add(behind.set(8, 20, -6));
+  sun.position.copy(car.position).add({ x: 8, y: 20, z: -6 });
   renderer.render(scene, camera);
 });

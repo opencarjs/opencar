@@ -71,8 +71,8 @@ export class CarView extends Group {
   private shownBody: CarState['body'] | null = null;
   private beams: Beams | null = null;
   private readonly ownedMaterials: Material[] = [];
-  /** The cracks. Textures of your own model are yours. */
-  private readonly ownTexture: Texture | null = null;
+  /** Cracks and number plates. Textures of your own model are yours. */
+  private readonly ownTextures: (Texture | null)[] = [];
   /** Undoes what was done to your own model. */
   private readonly giveBack: (() => void)[] = [];
   private skin: SoftSkin | null = null;
@@ -99,7 +99,7 @@ export class CarView extends Group {
       this.bodywork = group;
       this.pieces = pieces;
       this.glassLooks = { intact: materials.glass, cracked: materials.cracked };
-      this.ownTexture = materials.cracked.map;
+      this.ownTextures.push(materials.cracked.map, materials.plate.map);
     }
     // A carrier keeps whatever transform the model's own root has.
     const carrier = new Group(),
@@ -264,6 +264,14 @@ export class CarView extends Group {
         geometry,
         Array.isArray(material) ? material.map((each) => each.clone()) : material.clone(),
       );
+      // Our pictures go when the car does, so a piece takes its own along.
+      for (const own of Array.isArray(copy.material) ? copy.material : [copy.material]) {
+        const { map } = own as Material & { map?: Texture | null };
+        if (!map || !this.ownTextures.includes(map)) continue;
+        const picture = map.clone();
+        (own as Material & { map: Texture }).map = picture;
+        own.addEventListener('dispose', () => picture.dispose());
+      }
       copy.castShadow = copy.receiveShadow = true;
       group.add(copy);
     }
@@ -375,7 +383,7 @@ export class CarView extends Group {
     for (const undo of this.giveBack) undo();
     for (const { tire } of this.wheelModels) tire?.dispose();
     for (const material of this.ownedMaterials) material.dispose();
-    this.ownTexture?.dispose();
+    for (const texture of this.ownTextures) texture?.dispose();
     const free = (root: Object3D): void =>
       root.traverse((object) => {
         if (isMesh(object)) object.geometry.dispose();

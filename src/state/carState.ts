@@ -93,6 +93,14 @@ export interface Wind {
   readonly gusts: number;
 }
 
+/** Water on the ground. Roads all around the car get it, and loose ground turns slippery. */
+export interface Rain {
+  /** Depth of the water on a level road, in mm. 0.3 is a wet road, 1 heavy rain. */
+  readonly water: number;
+  /** How much deeper puddles are, in mm. Where they lie is up to `puddleAt`. */
+  readonly puddles: number;
+}
+
 /** Which way up the car is. */
 export const attitudeMachine = createMachine('upright', {
   upright: { side: 'onSide', roof: 'onRoof' },
@@ -154,6 +162,8 @@ export interface CarState<P extends object = Readonly<Record<string, string>>> {
   readonly draft: number;
   /** Set by your game with `car.emit('wind', { velocity })`. */
   readonly wind: Wind;
+  /** Set by your game with `car.emit('rain', { water })`. */
+  readonly rain: Rain;
   /** Wheels whose tires have no tread left, at least on one edge, lowest first. */
   readonly baldTires: readonly WheelIndex[];
   /** What state each added part is in, by name. */
@@ -184,5 +194,6 @@ export const initialCarState = (): CarState => ({
   attitude: attitudeMachine.initial,
   draft: 0,
   wind: { velocity: [0, 0, 0], gusts: 0 },
+  rain: { water: 0, puddles: 0 },
   parts: {},
 });

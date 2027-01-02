@@ -28,10 +28,10 @@ export const presets = {
     suspension: { front: { antiRollBar: 13_500 }, rear: { antiRollBar: 33_000, springRate: 32_000 } },
     tires: { front: { lateralGrip: 1.16 }, rear: { width: 0.235, radius: 0.33, lateralGrip: 1.14 } },
     audio: { engine: { model: '2.0-tsi-ea888' } },
-    visuals: { paint: '#1f6fd6' },
+    visuals: { body: 'hatchback', paint: '#1f6fd6' },
   },
 
-  /** Big cross-plane V8, soft suspension. Try it with `assists.tractionControl` off. */
+  /** Big cross-plane V8, soft suspension, and a solid rear axle on leaf springs. Try it with `assists.tractionControl` off. */
   muscle: {
     name: 'Muscle',
     chassis: {
@@ -78,7 +78,7 @@ export const presets = {
     },
     suspension: {
       front: { springRate: 32_000, bumpDamping: 2100, reboundDamping: 3500, antiRollBar: 30_000 },
-      rear: { springRate: 33_000, bumpDamping: 2100, reboundDamping: 3500, antiRollBar: 12_000 },
+      rear: { type: 'leafSpring', springRate: 33_000, bumpDamping: 2100, reboundDamping: 3500, antiRollBar: 12_000 },
     },
     brakes: { front: { maxTorque: 3000 }, rear: { maxTorque: 1700 } },
     aero: { dragArea: 0.8 },
@@ -87,7 +87,7 @@ export const presets = {
       rear: { width: 0.305, longitudinalGrip: 1.28, lateralGrip: 1.22 },
     },
     audio: { engine: { model: 'muscle-v8' } },
-    visuals: { paint: '#22262c', caliper: '#c0261c' },
+    visuals: { body: 'muscle', paint: '#22262c', stripes: '#b4b9be', caliper: '#c0261c' },
   },
 
   /** All-wheel-drive turbo on long-travel suspension and gravel tires. */
@@ -158,7 +158,121 @@ export const presets = {
     aero: { dragArea: 0.8 },
     assists: { abs: false, tractionControl: false, stabilityControl: false },
     audio: { engine: { model: 'rally-five-cylinder' }, transmission: { straightCut: 0.9, whineVolume: 0.8 } },
-    visuals: { paint: '#f2f3ee', rim: '#e9e6da' },
+    visuals: { body: 'rally', paint: '#f2f3ee', rim: '#e9e6da' },
+  },
+
+  /** Heavy four-wheel-drive pickup with a lazy V8, a leaf-sprung rear axle and tall tires, for rough ground. */
+  pickup: {
+    name: 'Pickup',
+    chassis: {
+      mass: 2180,
+      frontWeight: 0.57,
+      centerOfMassHeight: 0.68,
+      length: 5.5,
+      width: 2,
+      height: 1.86,
+      wheelbase: 3.35,
+      trackFront: 1.7,
+      trackRear: 1.7,
+      groundClearance: 0.27,
+    },
+    engine: {
+      torqueCurve: [
+        [0, 220],
+        [1000, 360],
+        [2000, 440],
+        [3600, 475],
+        [4600, 440],
+        [5600, 360],
+        [6200, 260],
+      ],
+      idleRpm: 650,
+      limiterRpm: 5900,
+      inertia: 0.3,
+      frictionTorque: 34,
+      turbo: { enabled: false },
+      thermal: {
+        heatCapacity: 95_000,
+        coolantHeatCapacity: 50_000,
+        radiator: { coolingAtRest: 500, coolingPerSpeed: 75 },
+      },
+    },
+    transmission: {
+      gears: [4.2, 2.6, 1.8, 1.35, 1, 0.75],
+      finalDrive: 3.55,
+      shiftTime: 0.2,
+      launchRpm: 2400,
+      clutchTorque: 950,
+      upshiftRpmLight: 2200,
+      upshiftRpmFull: 5500,
+      downshiftRpmFull: 2700,
+      thermal: { coolingPerSpeed: 4 },
+    },
+    drivetrain: {
+      layout: 'awd',
+      frontTorqueSplit: 0.4,
+      centerDifferential: { type: 'limitedSlip', preload: 120, powerLock: 0.4, coastLock: 0.3 },
+      rearDifferential: { type: 'limitedSlip', preload: 80, powerLock: 0.4, coastLock: 0.2 },
+    },
+    steering: { maxAngle: 36 },
+    suspension: {
+      front: {
+        type: 'doubleWishbone',
+        springRate: 52_000,
+        bumpTravel: 0.13,
+        droopTravel: 0.15,
+        rideHeight: 0.02,
+        bumpDamping: 3600,
+        reboundDamping: 5600,
+        antiRollBar: 20_000,
+      },
+      rear: {
+        type: 'leafSpring',
+        springRate: 50_000,
+        bumpTravel: 0.14,
+        droopTravel: 0.16,
+        rideHeight: 0.02,
+        bumpDamping: 3300,
+        reboundDamping: 5200,
+        antiRollBar: 4000,
+      },
+    },
+    brakes: {
+      front: { maxTorque: 4300, discRadius: 0.18, discMass: 12 },
+      rear: { maxTorque: 2500, discRadius: 0.175, discMass: 10 },
+      handbrakeTorque: 3400,
+    },
+    aero: { dragArea: 1.3, downforceAreaFront: 0, downforceAreaRear: 0 },
+    tires: {
+      front: {
+        radius: 0.405,
+        rimRadius: 0.235,
+        width: 0.275,
+        mass: 52,
+        inertia: 3,
+        nominalLoad: 5400,
+        lateralGrip: 0.98,
+        longitudinalGrip: 1.04,
+        peakSlipAngle: 9.5,
+        peakSlipRatio: 0.13,
+        rollingResistance: 0.015,
+      },
+      rear: {
+        radius: 0.405,
+        rimRadius: 0.235,
+        width: 0.275,
+        mass: 52,
+        inertia: 3,
+        nominalLoad: 5400,
+        lateralGrip: 1,
+        longitudinalGrip: 1.04,
+        peakSlipAngle: 8.5,
+        peakSlipRatio: 0.13,
+        rollingResistance: 0.015,
+      },
+    },
+    audio: { engine: { model: 'muscle-v8', overrides: { crackle: 0.2, rasp: 0.8 } } },
+    visuals: { body: 'pickup', paint: '#31536b', rim: '#9da1a6' },
   },
 } as const satisfies Record<string, CarConfigInput>;
 

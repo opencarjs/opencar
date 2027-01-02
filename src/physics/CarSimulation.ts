@@ -35,6 +35,7 @@ import { Drivetrain } from './Drivetrain.js';
 import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
 import { clamp, clamp01, DEG, ease, frameTime, lerp, noise3, sampleCurve, smoothstep } from './math.js';
+import { noWater, soak, waterAt } from './Rain.js';
 import { RigidBody } from './RigidBody.js';
 import { asFields, asList, loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import { combinedMass, SoftBody } from './SoftBody.js';
@@ -131,6 +132,7 @@ const SAVED = [
   'accumulator',
   'dragThrottle',
   'tumbling',
+  'floating',
 ] as const;
 const SAVED_BODY = ['position', 'quaternion', 'velocity', 'angularVelocity'] as const;
 const SAVED_CORNER = ['sinceKerb', 'hit'] as const;
@@ -144,6 +146,9 @@ const RIM_STRENGTH = 600_000;
 
 /** Distance in metres from the steering axis to the middle of the contact patch. */
 const SCRUB_RADIUS = 0.03;
+
+/** Most that water slows a car down with each of its wheels, in m/s^2. */
+const MOST_DRAG = 15;
 
 /** Steepest ground a wheel can stand on, as the cosine against the car's up axis. */
 const MIN_GROUND_COSINE = 0.25;
@@ -188,7 +193,7 @@ export class CarSimulation {
   /** True while the pedals are swapped because the car is reversing. */
   reversing = false;
 
-  private readonly events = new EventSpine();
+  protected readonly events = new EventSpine();
   private readonly lights = new Lights(this.events);
   private readonly fluidSystems = new Fluids(this.events);
   /** Fastest hit near the engine so far in this crash, and how long ago the last one was. */
@@ -209,11 +214,13 @@ export class CarSimulation {
   /** Seconds simulated, and when the car last touched what. */
   private clock = 0;
   private readonly touched = new Map<unknown, number>();
-  /** How often the car was put somewhere. */
-  private placed = 0;
+  /** How often the car was put somewhere. Tells a jump from a drive. */
+  placed = 0;
   private dragThrottle = 0;
   /** From the start of a blowover or rollover until the car stands on its wheels again. */
   private tumbling = false;
+  /** Which axles float on water, until they have grip again. */
+  private readonly floating = { front: false, rear: false };
   private readonly groundHit = new RayHit();
   private readonly up = new Vector3();
   private readonly forward = new Vector3();
@@ -236,6 +243,8 @@ export class CarSimulation {
     mountSpeed: 0,
     groundSpeed: 0,
     reach: 0,
+    /** Depth of water that the world says is there, if it says so. */
+    water: null as number | null,
     /** Slope of the tire where it rests on the edge of a kerb, positive if that is in front. */
     slope: 0,
     /** Force from that edge against the way it rolls, added up over the sub-steps. */
@@ -484,6 +493,16 @@ export class CarSimulation {
       this.events.emit('draft', { strength });
       return true;
     }
+    if (name === 'rain') {
+      const { water, puddles = 0 } = event as GameEventMap['rain'],
+        next = {
+          water: clamp(valid(water, 'depth of the water'), 0, 100),
+          puddles: clamp(valid(puddles, 'depth of the puddles'), 0, 1000),
+        };
+      if (next.water === state.rain.water && next.puddles === state.rain.puddles) return false;
+      this.events.emit('rain', next);
+      return true;
+    }
     const { velocity, gusts = 0 } = event as GameEventMap['wind'];
     const [x, y, z] = velocity.map((v) => valid(v, 'velocity of the wind')) as [number, number, number],
       next = { velocity: [x, y, z] as const, gusts: clamp01(valid(gusts, 'gusts')) };
@@ -505,6 +524,12 @@ export class CarSimulation {
   private hasBurst(wheel: WheelIndex): boolean {
     const condition = this.events.state.tires[wheel];
     return condition === 'blown' || condition === 'gone';
+  }
+
+  /** How wet the roads are, from 0 (dry) to 1 (wet through), without what the world itself says. For effects and sounds. */
+  get wetness(): number {
+    const { water, puddles } = this.events.state.rain;
+    return smoothstep(0, 0.35, Math.max(water, puddles * 0.05));
   }
 
   /** What the car drives on. May be swapped at any time. */
@@ -799,6 +824,14 @@ export class CarSimulation {
         tire.tread.forEach((worn, i) => (tire.tread[i] = Math.max(worn, clamp01(wear))));
   }
 
+  /** Temperature of the ground under a wheel. Rain brings a road to that of the air. */
+  private roadUnder({ surface, wet }: Wheel): number {
+    const { ambientTemperature, roadTemperature } = this.config.simulation;
+    return (
+      surface.temperature ?? (wet.amount > 0 ? lerp(roadTemperature, ambientTemperature, wet.amount) : roadTemperature)
+    );
+  }
+
   /** Everything that has a temperature, in degC. Lists go front left, front right, rear left, rear right. */
   get temperatures(): CarTemperatures {
     const [fl, fr, rl, rr] = this.wheels;
@@ -806,7 +839,7 @@ export class CarSimulation {
     const { engine, coolant, transmission, clutch, differentials } = this.drivetrain.heat;
     return {
       air: this.config.simulation.ambientTemperature,
-      road: each((w) => w.surface.temperature ?? this.config.simulation.roadTemperature),
+      road: each((w) => this.roadUnder(w)),
       tires: each((w) => w.tire.temperature),
       brakes: each((w) => w.brakeTemperature),
       brakeLines: each((w) => w.brakeLineTemperature),
@@ -931,8 +964,10 @@ export class CarSimulation {
               w.surface.rollingResistance +
               w.tire.flatSpots.depth * w.tireConfig.flatSpots.rollingResistance +
               this.brokenTireResistance(w)) *
-            w.load *
-            w.rollingRadius
+              w.load *
+              w.rollingRadius +
+            // Water slows a floating wheel down until it stands still.
+            w.wet.floating * w.wet.drag * w.rollingRadius
           : 0;
         w.applyFriction(resistance, h);
       }
@@ -947,6 +982,7 @@ export class CarSimulation {
     for (const hit of [this.engineHit, this.gearboxHit]) if ((hit.age += dt) > 0.5) hit.speed = 0;
     this.updateState(brake, dt);
     this.watchAttitude();
+    this.watchWater();
 
     this.softBody?.step(body, this.centerOfMass, this.surroundings, dt);
   }
@@ -1004,7 +1040,7 @@ export class CarSimulation {
   }
 
   private steer(dt: number): void {
-    const { steering: s, chassis: c } = this.config;
+    const { steering: s } = this.config;
     let limit = s.maxAngle * DEG * clamp01(sampleCurve(s.speedLimit, Math.abs(this.forwardSpeed)));
     // In a slide, steering into it may always reach the way the car really goes, and a bit further.
     if (this.forwardSpeed > 3) {
@@ -1015,7 +1051,13 @@ export class CarSimulation {
       target = -Math.sign(push) * clamp01(sampleCurve(s.curve, Math.abs(push))) * limit,
       rate = Math.min(s.rate * DEG, Math.max(0, sampleCurve(s.response, Math.abs(this.forwardSpeed))) * limit) * dt;
     this.steerAngle += clamp(target - this.steerAngle, -rate, rate);
-    const tan = Math.tan(this.steerAngle);
+    this.align();
+  }
+
+  /** Turns and leans each wheel, by `steerAngle`, its suspension and what is bent. */
+  protected align(): void {
+    const { steering: s, chassis: c } = this.config,
+      tan = Math.tan(this.steerAngle);
     for (const w of this.wheels) {
       const ackermann =
         w.axle === 'front'
@@ -1098,7 +1140,7 @@ export class CarSimulation {
     if (config.assists.stabilityControl && this.forwardSpeed > 5 && !(this.input.handbrake > 0.1)) {
       // Compare the turn rate with what the steering asks for, and brake one wheel to correct it.
       // On slippery ground a car cannot turn as fast as it is asked to. Pulling it round anyway would spin it.
-      const grip = config.tires.front.lateralGrip * Math.min(wheels[0].surface.grip, wheels[1].surface.grip),
+      const grip = config.tires.front.lateralGrip * Math.min(wheels[0].groundGrip, wheels[1].groundGrip),
         limit = (grip * 9.81) / speed;
       const wanted = clamp(
         (speed * Math.tan(this.steerAngle)) / (config.chassis.wheelbase * (1 + (speed / 28) ** 2)),
@@ -1161,6 +1203,7 @@ export class CarSimulation {
         w.contactNormal.copy(normal);
         w.surfaceName = w.hit.surface;
         w.groundBody = w.hit.body;
+        c.water = w.hit.water;
         t.c.copy(w.hit.velocity);
         edge = offset;
       }
@@ -1195,7 +1238,10 @@ export class CarSimulation {
     c.pushed = 0;
     c.mountSpeed = body.velocityAt(c.mount, t.v).dot(up);
     c.lift = c.fx = c.fy = c.power = 0;
-    if (!w.grounded) return;
+    if (!w.grounded) {
+      w.dryOff();
+      return;
+    }
     w.surface = this.config.surfaces[w.surfaceName] ?? this.config.surfaces['asphalt']!;
     if (w.surface.roughness > 0) {
       const p = w.contactPoint;
@@ -1206,6 +1252,14 @@ export class CarSimulation {
     body.velocityAt(w.contactPoint, t.v).sub(t.c);
     c.vx = t.v.dot(c.heading);
     c.vy = t.v.dot(c.leftward);
+    const { rain } = this.events.state,
+      { x, z } = w.contactPoint;
+    // There may be ground below a wheel that does not touch it.
+    if (w.load <= 0) w.dryOff();
+    else {
+      w.waterDepth = c.water ?? (rain.water + rain.puddles > 0 ? waterAt(rain, x, z) : 0);
+      soak(w.wet, w.waterDepth, Math.hypot(c.vx, c.vy), w.load, w.tire.wearUnderLoad, w.tireConfig, w.surface);
+    }
     if (step > 0.03 && edge * c.vx > 0 && !w.groundBody) this.reportKerb(w, Math.abs(c.vx), 'front');
     // Lean of the wheel to its own right, measured from the road.
     const lean = -w.side * w.camber;
@@ -1287,7 +1341,7 @@ export class CarSimulation {
       w.load = Math.max(0, w.tireStiffness * w.deflection + rim - tire.verticalDamping * (w.hubSpeed - c.groundSpeed));
     }
     const vx = c.vx + w.twistSpeed;
-    w.tire.update(w.load, vx, c.vy + this.rocking(w), w.spin * radius - vx, c.lean, flat, w.surface, h);
+    w.tire.update(w.load, vx, c.vy + this.rocking(w), w.spin * radius - vx, c.lean, flat, w.surface, h, w.wet);
     w.spin -= (w.tire.forceX * radius * h) / tire.inertia;
     if (w.surface.digIn > 0) {
       // Broadside, the tires push up a ridge. Going mostly forwards, they ride over it.
@@ -1364,7 +1418,7 @@ export class CarSimulation {
   private applyWheelForces(substeps: number, dt: number): void {
     const { body, up, tmp: t } = this,
       speed = body.velocity.length(),
-      { ambientTemperature: air, roadTemperature } = this.config.simulation;
+      { ambientTemperature: air } = this.config.simulation;
     this.steeringTorque = 0;
     this.drivetrain.updateHeat(air, speed, dt);
     for (const w of this.wheels) {
@@ -1372,11 +1426,14 @@ export class CarSimulation {
       body.addForceAt(t.a.copy(up).multiplyScalar(c.lift / substeps), c.mount);
       if (w.grounded) {
         // The body carries only its sprung mass, so scale road forces to keep the whole car's acceleration.
-        const k = this.sprungRatio / substeps;
+        const k = this.sprungRatio / substeps,
+          // Water pushes against the way the wheel goes. Very light cars would be thrown about by deep water.
+          water =
+            (this.sprungRatio * Math.min(w.wet.drag, MOST_DRAG * body.mass)) / Math.max(1, Math.hypot(c.vx, c.vy));
         t.a
           .copy(c.heading)
-          .multiplyScalar(c.fx * k)
-          .addScaledVector(c.leftward, c.fy * k);
+          .multiplyScalar(c.fx * k - water * c.vx)
+          .addScaledVector(c.leftward, c.fy * k - water * c.vy);
         body.addForceAt(t.a, w.contactPoint);
         // Standing on another car or on something else that gives way, the wheel presses on it.
         if (w.groundBody)
@@ -1389,8 +1446,8 @@ export class CarSimulation {
           w.groundBody?.applyImpulseAt(t.a.multiplyScalar(-dt), w.contactPoint);
         }
       }
-      w.roadTemperature = w.surface.temperature ?? roadTemperature;
-      w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, dt);
+      w.roadTemperature = this.roadUnder(w);
+      w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, dt, w.wet.amount);
       w.updateBrakeHeat(this.config, speed, dt);
       // A flat spot jolts its wheel, which tugs at the steering from its side.
       if (w.axle === 'front' && w.grounded)
@@ -1424,14 +1481,15 @@ export class CarSimulation {
     // A new tire takes a moment to fill and to lift the car, or the car would jump.
     tire.bare = Math.max(0, tire.bare - dt / 0.6);
     tire.pressure = Math.min(1, tire.pressure + dt / 0.6);
+    // Leaning presses one edge down, and so does cornering, which rolls the tire over its outer one.
+    tire.pressed = w.grounded
+      ? clamp(-w.side * (corner.lean * 6 + (0.35 * tire.forceY) / Math.max(w.load, 1)), -0.9, 0.9)
+      : 0;
     const sliding = Math.hypot(corner.vx, corner.vy);
     const locked = flatSpots && w.grounded && sliding > 1 && Math.abs(w.spin) * c.radius < sliding * 0.04;
     // A locked wheel loses its tread in one place, which is the flat spot.
-    if (wear && !locked && corner.power > 0) {
-      // Leaning presses one edge down, and so does cornering, which rolls the tire over its outer one.
-      const outward = -w.side * (corner.lean * 6 + (0.35 * tire.forceY) / Math.max(w.load, 1));
-      tire.scrub((rate * corner.power * dt) / this.config.simulation.tireSubsteps, clamp(outward, -0.9, 0.9));
-    }
+    if (wear && !locked && corner.power > 0)
+      tire.scrub((rate * corner.power * dt) / this.config.simulation.tireSubsteps, tire.pressed);
     if (locked) {
       tire.flatSpots.grind(w.rotation, (rate * spots.rate * tire.slidingPower * dt) / 1e6, blowout.flatSpotDepth);
       const { depth } = tire.flatSpots;
@@ -1486,6 +1544,21 @@ export class CarSimulation {
     if (to !== attitude) events.emit('attitude', { from: attitude, to });
   }
 
+  /** Notices when an axle starts to float. */
+  private watchWater(): void {
+    for (const axle of ['front', 'rear'] as const) {
+      const first = axle === 'front' ? 0 : 2,
+        a = this.wheels[first],
+        b = this.wheels[first + 1]!,
+        both = a.grounded && b.grounded ? Math.min(a.wet.floating, b.wet.floating) : 0;
+      if (this.floating[axle]) this.floating[axle] = Math.max(a.wet.floating, b.wet.floating) > 0.1;
+      else if (both > 0.5) {
+        this.floating[axle] = true;
+        this.events.emit('aquaplaning', { axle, speed: this.body.velocity.length() });
+      }
+    }
+  }
+
   /** Lights the right lamps, and catches what changed without an event, such as the gear after a reset. */
   private updateState(brake: number, dt: number): void {
     const { drivetrain, body, events } = this;
@@ -1496,7 +1569,7 @@ export class CarSimulation {
         brake,
         steer: this.input.steer,
         yawRate: body.angularVelocity.dot(this.up),
-        wet: this.wheels.some((w) => w.grounded && w.surfaceName === 'wet'),
+        wet: this.wheels.some((w) => w.grounded && (w.surfaceName === 'wet' || w.waterDepth > 0.15)),
       },
       dt,
     );
@@ -1519,19 +1592,29 @@ export class CarSimulation {
   }
 }
 
-/** Saves from 0.2.0 know nothing about the health of the gearbox, and those from 0.3.0 nothing about leaf springs and center clutches. */
+/**
+ * Saves from 0.2.0 know nothing about the health of the gearbox, those from 0.3.0 nothing about leaf springs and
+ * center clutches, and those from 0.4.0 nothing about rain.
+ */
 function upgrade(save: CarSave): CarSave {
   // Not a save at all. Whoever reads it says so better.
   if (typeof save !== 'object' || save === null) return save;
   const fill = (part: Saved | undefined, missing: SavedFields): Saved | undefined =>
     typeof part === 'object' && part !== null && !Array.isArray(part) ? { ...missing, ...(part as SavedFields) } : part;
+  const withTire = (wheel: Saved): Saved | undefined => {
+    const filled = fill(wheel, {}) as SavedFields | undefined,
+      tire = filled?.['tire'];
+    return tire === undefined ? wheel : { ...filled, tire: fill(tire, { pressed: 0 })! };
+  };
   return {
     ...save,
-    car: fill(save['car'], { gearboxHit: { speed: 0, age: 0 } }),
+    car: fill(save['car'], { gearboxHit: { speed: 0, age: 0 }, floating: { front: false, rear: false } }),
     drivetrain: fill(save['drivetrain'], { gearboxHealth: 1, axleSpeed: 0, centerTorque: 0, moved: 0 }),
-    state: fill(save['state'], { gearboxCondition: 'healthy' }),
+    state: fill(save['state'], { gearboxCondition: 'healthy', rain: { water: 0, puddles: 0 } }),
     wheels: Array.isArray(save['wheels'])
-      ? save['wheels'].map((wheel: Saved) => fill(wheel, { stuck: 0, twist: 0, twistSpeed: 0 }))
+      ? save['wheels'].map((wheel: Saved) =>
+          fill(withTire(wheel), { stuck: 0, twist: 0, twistSpeed: 0, waterDepth: 0, wet: { ...noWater() } }),
+        )
       : save['wheels'],
   } as CarSave;
 }

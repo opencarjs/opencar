@@ -6,6 +6,7 @@ import { type PushableBody, RayHit, type VehicleWorld } from '../world/VehicleWo
 import { clamp, clamp01, smoothstep } from './math.js';
 import type { RigidBody } from './RigidBody.js';
 import { loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
+import type { Surroundings } from './Surroundings.js';
 
 /** Natural frequency of bodywork vibration, rad/s. */
 const RINGING = 2 * Math.PI * 13;
@@ -74,6 +75,10 @@ export class SoftBody {
   damage = 0;
 
   private readonly velocity: Float64Array;
+  /** Where the nodes were before this step. */
+  private readonly before: Float64Array;
+  /** How far each node is displaced for good, in metres. */
+  private readonly bent: Float64Array;
   private readonly patch: Float64Array;
   private readonly strength: Float64Array;
   private readonly surfaceNodes: readonly number[];
@@ -104,6 +109,8 @@ export class SoftBody {
     this.patch = new Float64Array(count * 3);
     this.strength = new Float64Array(count);
     this.velocity = new Float64Array(count * 3);
+    this.before = new Float64Array(count * 3);
+    this.bent = new Float64Array(count);
     this.planes = new Float64Array(count * 4);
     this.touching = new Uint8Array(count);
     const surface: number[] = [],
@@ -201,6 +208,7 @@ export class SoftBody {
   repair(): void {
     this.nodes.set(this.rest);
     this.anchors.set(this.rest);
+    this.bent.fill(0);
     this.velocity.fill(0);
     this.touching.fill(0);
     this.measureBeams();
@@ -223,6 +231,7 @@ export class SoftBody {
     if (saved === null && this.maxDamage === 0 && !this.awake) return;
     this.repair();
     if (saved !== null) loadFields(this, SAVED, saved, where);
+    for (let p = 0; p < this.anchors.length; p += 3) this.measureBend(p);
     this.contacts = 0;
   }
 
@@ -280,23 +289,50 @@ export class SoftBody {
    * Finds contacts and adds crush forces to the body. `centerOfMass` is in the car's frame.
    * After integrating velocity, call {@link resolveHardContacts} and then {@link describeImpact}.
    */
-  step(body: RigidBody, centerOfMass: Vector3, world: VehicleWorld, dt: number): void {
+  step(body: RigidBody, centerOfMass: Vector3, world: VehicleWorld | Surroundings, dt: number): void {
     const t = this.t,
       s = this.config.softBody;
     this.hard.length = 0;
     const origin = t.origin.copy(centerOfMass).negate().applyQuaternion(body.quaternion).add(body.position);
-    t.half.copy(this.size).multiplyScalar(0.5);
-    t.center.copy(this.min).add(t.half).applyQuaternion(body.quaternion).add(origin);
+    this.measure(t.center, t.half);
+    t.center.applyQuaternion(body.quaternion).add(origin);
     t.half.addScalar(0.03);
     const near = world.mayOverlap?.(t.center, t.half, body.quaternion) ?? true;
     this.contacts = 0;
-    if (near) this.collide(body, origin, world, dt);
+    let close = near ? world : null;
+    if (near && 'within' in world) close = world.within(t.center, t.half, body.quaternion);
+    if (close) this.collide(body, origin, close, dt);
     else if (this.awake) this.touching.fill(0);
     if (this.contacts > 0) {
       this.awake = true;
       this.calm = 0;
     }
     if (this.awake) this.relax(dt, s);
+  }
+
+  /** The box around the body in the car's frame, with bent metal that stands out of it. */
+  private measure(center: Vector3, half: Vector3): void {
+    const { anchors, min, size } = this;
+    let x0 = min.x,
+      y0 = min.y,
+      z0 = min.z,
+      x1 = x0 + size.x,
+      y1 = y0 + size.y,
+      z1 = z0 + size.z;
+    if (this.maxDamage > 0)
+      for (let p = 0; p < anchors.length; p += 3) {
+        const x = anchors[p]!,
+          y = anchors[p + 1]!,
+          z = anchors[p + 2]!;
+        if (x < x0) x0 = x;
+        else if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        else if (y > y1) y1 = y;
+        if (z < z0) z0 = z;
+        else if (z > z1) z1 = z;
+      }
+    center.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    half.set((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2);
   }
 
   private collide(body: RigidBody, origin: Vector3, world: VehicleWorld, dt: number): void {
@@ -439,12 +475,18 @@ export class SoftBody {
     a[p] = a[p]! + x * moved;
     a[p + 1] = a[p + 1]! + y * moved;
     a[p + 2] = a[p + 2]! + z * moved;
+    this.measureBend(p);
     return distance - moved;
   }
 
+  private measureBend(p: number): void {
+    const { anchors: a, rest: r } = this;
+    this.bent[p / 3] = Math.hypot(a[p]! - r[p]!, a[p + 1]! - r[p + 1]!, a[p + 2]! - r[p + 2]!);
+  }
+
   private relax(dt: number, s: CarConfig['softBody']): void {
-    const { nodes: x, velocity: v, anchors: a, rest: r, beams, beamLength, planes, touching } = this;
-    const before = x.slice();
+    const { nodes: x, velocity: v, anchors: a, rest: r, before, bent, beams, beamLength, planes, touching } = this;
+    before.set(x);
     const pull = RINGING * RINGING * dt;
     for (let i = 0; i < x.length; i++) {
       v[i] = v[i]! + (a[i]! - x[i]!) * pull;
@@ -498,23 +540,28 @@ export class SoftBody {
         }
       }
     }
-    const keep = Math.exp(-s.damping * dt);
+    const keep = Math.exp(-s.damping * dt),
+      // Few nodes get near the limit, and `Math.hypot` is slow. A little less, so that rounding cannot hide one.
+      nearLimit = 0.999 * s.elasticLimit ** 2;
     let fastest = 0,
       worst = 0,
       total = 0;
     for (let p = 0; p < x.length; p += 3) {
       for (let i = p; i < p + 3; i++) {
-        v[i] = clamp(((x[i]! - before[i]!) / dt) * keep, -25, 25);
-        fastest = Math.max(fastest, Math.abs(v[i]!));
+        const speed = clamp(((x[i]! - before[i]!) / dt) * keep, -25, 25);
+        v[i] = speed;
+        fastest = Math.max(fastest, Math.abs(speed));
       }
       const ex = x[p]! - a[p]!,
         ey = x[p + 1]! - a[p + 1]!,
-        ez = x[p + 2]! - a[p + 2]!,
-        e = Math.hypot(ex, ey, ez);
-      if (e > s.elasticLimit) this.yieldAnchor(p, ex / e, ey / e, ez / e, e - s.elasticLimit, s.maxDeformation);
-      const bent = Math.hypot(a[p]! - r[p]!, a[p + 1]! - r[p + 1]!, a[p + 2]! - r[p + 2]!);
-      worst = Math.max(worst, bent);
-      total += bent;
+        ez = x[p + 2]! - a[p + 2]!;
+      if (ex * ex + ey * ey + ez * ez > nearLimit) {
+        const e = Math.hypot(ex, ey, ez);
+        if (e > s.elasticLimit) this.yieldAnchor(p, ex / e, ey / e, ez / e, e - s.elasticLimit, s.maxDeformation);
+      }
+      const far = bent[p / 3]!;
+      worst = Math.max(worst, far);
+      total += far;
     }
     this.maxDamage = worst;
     this.damage = s.maxDeformation > 0 ? total / (x.length / 3) / s.maxDeformation : 0;

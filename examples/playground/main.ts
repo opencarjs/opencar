@@ -22,6 +22,7 @@ import {
 
 import {
   activeAero,
+  AutoDriver,
   type BodyPart,
   Car,
   type CarCommand,
@@ -35,26 +36,32 @@ import {
   MeshWorld,
   popUpLights,
   presets,
+  resolveCarConfig,
   Rewind,
+  Route,
+  Rumble,
+  TireEffects,
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
-import { Circuit } from './circuit.js';
+import { Circuit, ROAD } from './circuit.js';
 import { conceptConfig, loadConceptCar } from './conceptCar.js';
 import { type Action, Controls, lookWithMouse } from './controls.js';
+import { GhostLaps } from './GhostLap.js';
 import { Grass } from './Grass.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
 import { LeakEffects } from './LeakEffects.js';
 import { findStart, readTrack, UnusableTrack } from './ownTrack.js';
-import { Picture, shine } from './Picture.js';
+import { mirrors, Picture, shine } from './Picture.js';
 import { Rivals } from './Rivals.js';
 import { createScenery, START } from './scenery.js';
 import { type CarName, createTabs, type Feel, type Stunt } from './settings.js';
-import { SkidEffects } from './SkidEffects.js';
+import { pack, unpack } from './share.js';
 import { Sky, type TimeOfDay } from './Sky.js';
 import { TouchPad } from './TouchPad.js';
 import { createTrack } from './track.js';
 import { breeze } from './trees.js';
+import { Weather, type WeatherName } from './Weather.js';
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.shadowMap.enabled = true;
@@ -113,19 +120,36 @@ scene.add(heaven);
 /** Mountains take no light, so they are dimmed by hand. */
 const hazy: Mesh<BufferGeometry, MeshBasicMaterial>[] = [];
 let time: TimeOfDay = 'day';
-function setTime(name: TimeOfDay): void {
-  time = name;
-  const { horizon, sky: glow, light, color, shine: mirror, road, hills, sun: stand } = TIMES[name];
-  mist.color.set(horizon);
-  heaven.set(name, mist.color, stand);
-  // The picture of another time may still be on its way.
-  void heaven.load(renderer).then(() => (scene.environment = heaven.environment));
+/** What the air looks like in the rain. */
+const RAIN_HAZE = new Color('#8d979f'),
+  tint = new Color(),
+  OVERCAST = { day: 1, evening: 0.62, night: 0.045 } as const;
+/** Lights the scene for the time of day, and for the clouds in front of it. */
+function light(clouds: number): void {
+  const { horizon, sky: glow, light: strength, color, shine: mirror, road, hills } = TIMES[time];
+  mist.color.set(horizon).lerp(tint.copy(RAIN_HAZE).multiplyScalar(OVERCAST[time]), clouds * 0.9);
+  mist.near = 160 - 130 * clouds;
+  mist.far = 1150 - 560 * clouds;
   shine.value = road;
-  scene.environmentIntensity = mirror;
-  sky.intensity = glow;
-  sun.intensity = light;
+  // At night hardly anything is left that puddles could mirror.
+  scene.environmentIntensity = mirror * (1 - (time === 'night' ? 0.6 : 0.1) * clouds);
+  // Clouds scatter the light: shadows fade, and the sky does more of the work.
+  sky.intensity = glow * (1 + 0.9 * clouds);
+  sun.intensity = strength * (1 - 0.86 * clouds);
   sun.color.set(color);
-  for (const mesh of hazy) mesh.material.color.copy(mesh.userData['day'] as Color).multiply(new Color(hills));
+  for (const mesh of hazy)
+    mesh.material.color
+      .copy(mesh.userData['day'] as Color)
+      .multiply(tint.set(hills))
+      .lerp(tint.copy(mist.color).multiplyScalar(0.62), clouds * 0.85);
+}
+/** The picture of another time may still be on its way. */
+const relight = (): void => void heaven.load(renderer).then(() => (scene.environment = heaven.environment));
+function setTime(name: TimeOfDay, clouds = 0): void {
+  time = name;
+  light(clouds);
+  heaven.set(name, mist.color, TIMES[name].sun);
+  relight();
 }
 setTime('day');
 const picture = new Picture(renderer);
@@ -144,6 +168,9 @@ function hear(): AudioListener | null {
   }
 }
 
+const weather = new Weather(listener);
+scene.add(weather);
+
 const circuit = new Circuit(),
   ourTrack = new Group().add(createTrack(), createScenery(circuit)),
   track = new Group().add(ourTrack);
@@ -157,7 +184,7 @@ track.traverse((object) => {
 const world = new MeshWorld(track, { filter: (mesh) => mesh.userData['solid'] !== false });
 const grass = new Grass(world);
 scene.add(grass);
-const skids = new SkidEffects();
+const skids = new TireEffects({ sparkLight: true });
 scene.add(skids);
 const loose = new LooseParts(world),
   leaks = new LeakEffects(world);
@@ -177,6 +204,8 @@ let volume = 1;
 const DEMO: CarConfigInput = {
   // By day, the daytime running lights do.
   visuals: { headlights: false },
+  // On wet roads, a red light flashes at the back.
+  lights: { rainLight: { automatic: true } },
   // Off in the library, but worth seeing here.
   tireDamage: { flatSpots: true, wear: true, blowouts: true },
   // Six times as fast as usual, or a set of tires would outlast most visits.
@@ -197,11 +226,20 @@ const DEMO: CarConfigInput = {
 };
 /** What is fitted to the car, chosen in the menu. */
 const extras = { wing: true, popUps: true };
-const buildParts = (): CarPart[] => [...(extras.wing ? [activeAero()] : []), ...(extras.popUps ? popUpLights() : [])];
+/** Pop-up lights need a flat nose without lamps, and a wing needs a boot. */
+const FITS = { wing: ['coupe', 'muscle'], popUps: ['coupe'] } as const;
+const fits = (part: keyof typeof FITS, { visuals }: CarConfigInput): boolean =>
+  (FITS[part] as readonly string[]).includes(visuals?.body ?? 'coupe');
+const buildParts = (config: CarConfigInput): CarPart[] => [
+  ...(extras.wing && fits('wing', config) ? [activeAero()] : []),
+  ...(extras.popUps && fits('popUps', config) ? popUpLights() : []),
+];
 type AnyCar = Car<readonly CarPart[]>;
+const layersOf = (config: CarConfigInput | readonly CarConfigInput[]): readonly CarConfigInput[] =>
+  Array.isArray(config) ? (config as readonly CarConfigInput[]) : [config as CarConfigInput];
 const buildCar = (config: CarConfigInput | readonly CarConfigInput[]): AnyCar =>
   // The wing and the pop-up lights are made for the built-in body.
-  new Car(config, model ? { world, model } : { world, parts: buildParts() });
+  new Car(config, model ? { world, model } : { world, parts: buildParts(resolveCarConfig(...layersOf(config))) });
 let car = buildCar([presets[preset], DEMO, bend()]);
 scene.add(car);
 const rivals = new Rivals(car, world, circuit);
@@ -210,6 +248,17 @@ rivals.amount = matchMedia('(pointer: coarse)').matches ? 1 : 3;
 scene.add(rivals);
 
 const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track, circuit);
+const configOf = (name: CarName): CarConfigInput => (name === 'concept' ? conceptConfig : presets[name]);
+const ghosts = new GhostLaps(
+  hud.laps,
+  () => describeCar(),
+  (text) => {
+    const saved = unpack(text, configOf);
+    // The concept car is a file of its own, so its ghost borrows the looks of ours.
+    return saved && [configOf(saved.car), saved.tuning];
+  },
+);
+scene.add(ghosts);
 const BODY_NAMES: Readonly<Record<BodyPart, string>> = {
   frontBumper: 'Front bumper',
   rearBumper: 'Rear bumper',
@@ -237,11 +286,9 @@ function listen(): void {
   const current = car;
   current.on('blowout', ({ wheel }) => {
     hud.say(`${WHEEL_NAMES[wheel]} tire burst`);
-    skids.burst(current, wheel);
   });
   current.on('tireLost', ({ wheel }) => {
     hud.say(`${WHEEL_NAMES[wheel]} tire came off`);
-    skids.lose(current, wheel);
   });
   current.on('bald', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire is bald`));
   current.on('part', ({ part, to }) => {
@@ -270,6 +317,9 @@ function listen(): void {
   current.on('differentialBreak', ({ differential }) =>
     hud.say(`${differential[0]!.toUpperCase()}${differential.slice(1)} differential broken`),
   );
+  current.on('aquaplaning', ({ axle }) => {
+    if (axle === 'front') hud.say('Aquaplaning');
+  });
   current.on('blowover', ({ speed }) => hud.say(`Blown over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('rollover', ({ speed }) => hud.say(`Rolled over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('tireRepair', () => hud.say('New tires fitted'));
@@ -281,8 +331,13 @@ listen();
 function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: number): void {
   const { position, quaternion } = car,
     { lights, wind, draft } = car.state.getState();
+  // Throws before the old car is gone if this one cannot be built.
+  resolveCarConfig(...layersOf(config));
   car.dispose();
   car = buildCar(config);
+  // A lap with two cars is no lap.
+  hud.laps.reset();
+  ghosts.reset();
   rivals.replacePlayer(car);
   car.reset({ position, quaternion, speed });
   scene.add(car);
@@ -297,6 +352,7 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
 }
 async function choosePreset(name: CarName): Promise<void> {
   const before = preset;
+  if (name !== preset) tuning = {};
   preset = name;
   let next: CarModel | null = null;
   if (name === 'concept') {
@@ -315,10 +371,28 @@ async function choosePreset(name: CarName): Promise<void> {
   model = next;
   replaceCar(chosen(), 0);
 }
+/** What came with a link, until another car is chosen. */
+let tuning: CarConfigInput = {};
+/** The car as it is now, as short text. */
+function describeCar(): string {
+  return pack({ car: preset, feel, time, weather: weather.kind }, resolveCarConfig(...chosen({})), car.config);
+}
+/** Copies a link to exactly this car. */
+async function share(): Promise<void> {
+  const link = new URL(location.href);
+  link.hash = describeCar();
+  history.replaceState(null, '', link);
+  try {
+    await navigator.clipboard.writeText(link.href);
+    hud.say('Link to this car copied');
+  } catch {
+    // Not every page may use the clipboard. The address bar has it as well.
+    hud.say('The link is in the address bar');
+  }
+}
 /** Everything that was chosen, on top of each other. */
-function chosen(): readonly CarConfigInput[] {
-  const config = preset === 'concept' ? conceptConfig : presets[preset];
-  return [config, DEMO, feel === 'real' ? {} : feels[feel], bend(), { audio: { masterVolume: volume } }];
+function chosen(own = tuning): readonly CarConfigInput[] {
+  return [configOf(preset), DEMO, feel === 'real' ? {} : feels[feel], bend(), own, { audio: { masterVolume: volume } }];
 }
 function chooseFeel(name: Feel): void {
   feel = name;
@@ -333,9 +407,9 @@ function paintCar(paint: HexColor): void {
   });
 }
 /** Fits or removes parts. Keeps the tuning and the speed, but the car comes back repaired. */
-function refit(): void {
+function refit(part: keyof typeof extras): void {
   replaceCar(car.config, car.speed);
-  hud.say('Refitted and repaired');
+  hud.say(extras[part] && (model || !fits(part, car.config)) ? 'That does not fit this car' : 'Refitted and repaired');
 }
 
 /** Browsers allow sound after the first click or key press, so that is when the engine starts. */
@@ -360,14 +434,22 @@ for (const type of ['pointerdown', 'pointerup', 'keydown'])
     } else if (listener?.context.state === 'suspended') void listener.context.resume();
   });
 
+/** What the car does, in the hands of whoever has a controller. */
+const rumble = new Rumble();
+/** Drives the player's car around the circuit while it is switched on. */
+let autopilot: AutoDriver | null = null,
+  route: Route | null = null,
+  driven: AnyCar | null = null;
 const rig = new CameraRig(camera);
 rig.shake = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Where a reset puts the car. */
 let start = { position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) };
 const reset = (): void => {
   car.reset(start);
+  autopilot?.reset();
   rivals.reset();
   hud.laps.reset();
+  ghosts.reset();
   rig.snap();
   picture.cut();
 };
@@ -390,6 +472,10 @@ async function useTrack(file: File | null): Promise<void> {
       rivals.amount = 0;
       track.clear();
       track.add(own.root);
+      // Its roads get wet as ours do, with puddles where the car feels them.
+      for (const { material } of own.roads)
+        for (const each of Array.isArray(material) ? material : [material])
+          if ('isMeshStandardMaterial' in each) mirrors(each, '0.0', '1.0', true);
       world.rebuild();
       grass.mow();
       start = findStart(own, world);
@@ -408,12 +494,14 @@ async function useTrack(file: File | null): Promise<void> {
   }
   lowest = new Box3().setFromObject(track).min.y;
   rivals.onCircuit = hud.onCircuit = file === null;
+  if (file) setAutopilot(false);
   reset();
   hud.say(file ? 'Drive!' : 'Back on our track');
 }
 const visitInfield = (): void => {
   car.reset({ position: new Vector3(0, 0, -30), quaternion: new Quaternion() });
   hud.laps.reset();
+  ghosts.reset();
   rig.snap();
   picture.cut();
 };
@@ -443,6 +531,7 @@ function stunt(kind: Stunt): void {
   car.reset({ position, quaternion });
   car.simulation.body.velocity.copy(velocity);
   hud.laps.reset();
+  ghosts.reset();
   rig.snap();
   picture.cut();
   menu.close();
@@ -466,11 +555,19 @@ const actions: Readonly<Record<Action, () => void>> = {
 };
 function switchTime(name: TimeOfDay): void {
   const on = name === 'night';
-  setTime(name);
+  setTime(name, weather.now.clouds);
+  weather.brightness = name === 'night' ? 0.16 : name === 'evening' ? 0.75 : 1;
   skids.brightness = on ? 0.06 : 1;
   leaks.brightness = on ? 0.12 : 1;
   // Nobody wants to start the night in the dark.
   if (on && car.state.getState().lights.headlights === 'off') car.send('headlights.low');
+}
+function switchWeather(name: WeatherName): void {
+  weather.change(name);
+  if (name === 'rain' || name === 'storm') {
+    hud.say(name === 'rain' ? 'It starts to rain' : 'A storm is coming');
+    if (time !== 'day' && car.state.getState().lights.headlights === 'off') car.send('headlights.low');
+  } else if (name === 'dry') hud.say('The road dries');
 }
 /** Browsers inside other apps may not have controllers, or not allow them. */
 function readGamepads(): readonly (Gamepad | null)[] {
@@ -527,7 +624,7 @@ const menu = new Menu(
       return volume;
     },
     set volume(value: number) {
-      volume = value;
+      volume = weather.volume = value;
       car.configure({ audio: { masterVolume: value } });
     },
     picture,
@@ -536,6 +633,12 @@ const menu = new Menu(
     },
     set time(name: TimeOfDay) {
       switchTime(name);
+    },
+    get weather() {
+      return weather.kind;
+    },
+    set weather(name: WeatherName) {
+      switchWeather(name);
     },
     extras,
     rivals,
@@ -548,6 +651,15 @@ const menu = new Menu(
     repair,
     recover,
     stunt,
+    rumble,
+    get autopilot() {
+      return autopilot !== null;
+    },
+    set autopilot(on: boolean) {
+      setAutopilot(on);
+    },
+    share: () => void share(),
+    ghosts,
   }),
   () => {
     controls.inMenu = false;
@@ -580,8 +692,32 @@ function openMenu(): void {
   menu.show();
 }
 
+function setAutopilot(on: boolean): void {
+  driven = null;
+  if (!on) autopilot = null;
+  else if (!hud.onCircuit) hud.say('It only knows our own track');
+  else {
+    route ??= new Route(
+      circuit.points.map((p) => p.position),
+      { closed: true, width: ROAD * 2 },
+    );
+    driven = car;
+    autopilot = new AutoDriver(car, route, { skill: 0.95 });
+  }
+}
 function drive(dt: number): void {
   controls.update(car.input, dt);
+  if (autopilot && !menu.open) {
+    const { throttle, brake, steer, handbrake } = car.input;
+    if (Math.max(throttle, brake, Math.abs(steer), handbrake) > 0.3) {
+      setAutopilot(false);
+      hud.say('You drive');
+    } else {
+      // A new car needs a driver who knows it.
+      if (driven !== car) setAutopilot(true);
+      autopilot?.update(dt, rivals.cars);
+    }
+  }
   if (menu.open) car.input.handbrake = 1;
   // With a manual clutch the engine can stall. Pressing the clutch starts it again.
   const { drivetrain } = car.simulation;
@@ -639,7 +775,7 @@ function move(dt: number): void {
     film = new Rewind(cast, { seconds: 30 });
     loose.sweep();
     for (const stop of watched) stop();
-    watched = cast.map((each) => loose.watch(each));
+    watched = cast.flatMap((each) => [loose.watch(each), skids.watch(each)]);
   }
   if (controls.rewinding) {
     if (!rewound) hud.say(film.available > 0.5 ? 'Rewinding' : 'Nothing to rewind');
@@ -657,6 +793,7 @@ function move(dt: number): void {
   rivals.update(dt);
   film.record(dt);
 }
+let clouded = false;
 function frame(dt: number): void {
   const passed = menu.open && frozen ? 0 : dt;
   if (passed > 0) move(passed);
@@ -667,15 +804,22 @@ function frame(dt: number): void {
   makeRoom(dt);
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).add(TIMES[time].sun);
-  skids.update(car, passed);
+  skids.update(passed);
+  rumble.update(car, passed, controls.gamepad);
   if (passed > 0) {
     loose.update(passed);
     leaks.update([car, ...rivals.cars], passed);
   }
   grass.visible = picture.quality === 'fine';
-  breeze.value += passed;
+  breeze.value += passed * (1 + weather.now.clouds);
+  if (weather.update(camera, [car, ...rivals.cars], passed)) light(weather.now.clouds);
+  if (weather.now.clouds > 0 || clouded) {
+    clouded = weather.now.clouds > 0;
+    if (heaven.cover(weather.now.clouds, mist.color, breeze.value)) relight();
+  }
   grass.update(camera.position, [car, ...rivals.cars], passed);
   hud.update(car, passed, rivals.cars, passed > 0 ? back : 0);
+  if (passed > 0) ghosts.update(car, passed, back);
   draw(passed);
 }
 function draw(dt = 0): void {
@@ -714,6 +858,11 @@ Object.assign(window, {
     rivals,
     choosePreset,
     setTime: switchTime,
+    setWeather: switchWeather,
+    setAutopilot,
+    drive,
+    ghosts,
+    weather,
     menu,
     openMenu,
     hud,
@@ -740,6 +889,15 @@ try {
   await renderer.compileAsync(scene, camera);
 } catch {
   // They will take their time on the first picture instead.
+}
+const shared = unpack(location.hash.slice(1), configOf);
+if (shared) {
+  feel = shared.feel;
+  switchTime(shared.time);
+  weather.change(shared.weather, true);
+  preset = shared.car;
+  ({ tuning } = shared);
+  await choosePreset(shared.car);
 }
 document.body.classList.remove('loading');
 renderer.setAnimationLoop(loop);

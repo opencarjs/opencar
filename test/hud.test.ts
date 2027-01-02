@@ -4,7 +4,7 @@ import { BoxGeometry, Group, Mesh, PlaneGeometry } from 'three';
 
 import { absWorks, dialAngle, scaleEnd } from '../examples/playground/hud/Dial.js';
 import { mapShapes } from '../examples/playground/hud/RoundMap.js';
-import { skidAmounts } from '../examples/playground/SkidEffects.js';
+import { slideOf } from '../src/extras/slides.js';
 import { Car, FlatWorld, presets, resolveCarConfig } from '../src/index.js';
 
 it('leaves room for some red on every rev counter, and keeps the needle on the scale', () => {
@@ -64,7 +64,7 @@ it('leaves skid marks where a tire slides, not where it rolls', () => {
   const car = new Car({ assists: { tractionControl: false } }, { world: new FlatWorld(0, 'ice') });
   const after = (frames: number): number[] => {
     for (let i = 0; i < frames; i++) car.update(1 / 60);
-    return skidAmounts(car);
+    return car.simulation.wheels.map(slideOf);
   };
   expect(after(60)).toEqual([0, 0, 0, 0]);
   car.input.throttle = 1;

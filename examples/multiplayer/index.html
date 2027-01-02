@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>opencar: drive together</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #b9cfe0;
+        color: #10151b;
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+      }
+      canvas {
+        display: block;
+      }
+      aside {
+        position: fixed;
+        left: 16px;
+        top: 16px;
+        max-width: 300px;
+        padding: 14px 18px 16px;
+        border-radius: 10px;
+        background: #f4f7f9e6;
+      }
+      h1 {
+        margin: 0;
+        font-size: 17px;
+      }
+      ol {
+        margin: 8px 0 12px;
+        padding-left: 20px;
+      }
+      button {
+        padding: 7px 14px;
+        border: 0;
+        border-radius: 6px;
+        background: #10151b;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      p {
+        margin: 12px 0 0;
+      }
+      a {
+        color: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <aside>
+      <h1>Drive together</h1>
+      <ol>
+        <li>Open this page in a second window.</li>
+        <li>Put both side by side. Browsers pause a window that you cannot see.</li>
+        <li>Click one and drive: arrow keys or WASD, Space for the handbrake, R to reset.</li>
+      </ol>
+      <button type="button">Open a second window</button>
+      <p role="status">Nobody else is here yet.</p>
+      <p><a href="https://github.com/opencarjs/opencar/blob/main/examples/multiplayer/main.ts">Code</a></p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

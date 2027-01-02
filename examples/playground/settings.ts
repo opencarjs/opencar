@@ -19,6 +19,7 @@ import {
 } from '../../src/index.js';
 import { CameraRig } from './CameraRig.js';
 import { BINDINGS } from './controls.js';
+import type { GhostLaps } from './GhostLap.js';
 import type { Units } from './hud/Dial.js';
 import type { Hud } from './hud/Hud.js';
 import type { ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
@@ -26,6 +27,7 @@ import { TELEMETRY_PAGES } from './hud/Telemetry.js';
 import type { Picture, Quality } from './Picture.js';
 import type { RivalMode, Rivals } from './Rivals.js';
 import type { TimeOfDay } from './Sky.js';
+import type { WeatherName } from './Weather.js';
 
 const PAINTS = {
   '#c8281e': 'Signal red',
@@ -100,11 +102,12 @@ export interface Game {
   readonly rig: CameraRig;
   readonly hud: Hud;
   time: TimeOfDay;
+  weather: WeatherName;
   /** Occlusion, reflections, glow and blur, or none of them. */
   readonly picture: Picture;
   /** What is fitted to the car. Call `refit` after changing it. */
   readonly extras: { wing: boolean; popUps: boolean };
-  refit(): void;
+  refit(part: 'wing' | 'popUps'): void;
   readonly rivals: Rivals;
   reset(): void;
   /** Puts the car among the ramps and the strips of ice and gravel. */
@@ -115,6 +118,14 @@ export interface Game {
   /** Throws the car into an accident and closes the menu to watch it. */
   stunt(kind: Stunt): void;
   repair(): void;
+  /** How much a controller shakes. */
+  readonly rumble: { strength: number };
+  /** Whether the car drives itself. */
+  autopilot: boolean;
+  /** The best lap, which drives along. */
+  readonly ghosts: GhostLaps;
+  /** Copies a link that brings others to this car as it is. */
+  share(): void;
 }
 
 function controlsTable(): HTMLElement {
@@ -269,6 +280,7 @@ export function createTabs(game: Game): readonly Tab[] {
       get: () => game.car.config.visuals.paint,
       set: (paint) => game.paintCar(paint as HexColor),
     },
+    { kind: 'action', label: 'Copy a link to this car', run: () => game.share() },
     { kind: 'action', label: 'Repair the car', run: () => game.repair() },
     ...(['wing', 'popUps'] as const).map((name): ToggleRow => ({
       kind: 'toggle',
@@ -276,7 +288,7 @@ export function createTabs(game: Game): readonly Tab[] {
       get: () => game.extras[name],
       set: (on) => {
         game.extras[name] = on;
-        game.refit();
+        game.refit(name);
       },
     })),
     { kind: 'action', label: 'Back to the start line', run: () => game.reset() },
@@ -611,13 +623,32 @@ export function createTabs(game: Game): readonly Tab[] {
           set: (mode) => (game.rivals.mode = mode as RivalMode),
         },
         { kind: 'action', label: 'Back to the grid', run: () => game.rivals.reset() },
+        {
+          kind: 'toggle',
+          label: 'Ghost of your best lap',
+          get: () => game.ghosts.enabled,
+          set: (on) => (game.ghosts.enabled = on),
+        },
+        { kind: 'action', label: 'Forget the best lap', run: () => game.ghosts.forget() },
         { kind: 'action', label: 'Show a head-on crash', run: () => game.stunt('headOn') },
         { kind: 'action', label: 'Show a crash from the side', run: () => game.stunt('sideOn') },
       ],
     },
     {
-      name: 'Air',
+      name: 'Weather',
       rows: [
+        {
+          kind: 'choice',
+          label: 'Weather',
+          options: [
+            { value: 'dry', label: 'Dry' },
+            { value: 'damp', label: 'After the rain' },
+            { value: 'rain', label: 'Rain' },
+            { value: 'storm', label: 'Storm' },
+          ] satisfies readonly { value: WeatherName; label: string }[],
+          get: () => game.weather,
+          set: (weather) => (game.weather = weather as WeatherName),
+        },
         {
           kind: 'range',
           label: 'Draft of a car in front',
@@ -701,6 +732,12 @@ export function createTabs(game: Game): readonly Tab[] {
           set: (value) => (game.gentleness = 3 - 2 * value),
           format: (value) => `${(value * 100).toFixed(0)} %`,
         },
+        {
+          kind: 'toggle',
+          label: 'The car drives itself',
+          get: () => game.autopilot,
+          set: (on) => (game.autopilot = on),
+        },
         toggle(
           'Anti-lock brakes',
           (c) => c.assists.abs,
@@ -756,6 +793,15 @@ export function createTabs(game: Game): readonly Tab[] {
           set: (blur) => (game.picture.blur = blur),
           format: fixed(0, ' %', 100),
         },
+        {
+          kind: 'range',
+          label: 'Controller vibration',
+          min: 0,
+          max: 1,
+          get: () => game.rumble.strength,
+          set: (strength) => (game.rumble.strength = strength),
+          format: fixed(0, ' %', 100),
+        },
         { kind: 'toggle', label: 'Camera shake', get: () => game.rig.shake, set: (on) => (game.rig.shake = on) },
         pick(
           'Telemetry',
@@ -781,6 +827,6 @@ export function createTabs(game: Game): readonly Tab[] {
         },
       ],
     },
-    { name: 'Controls', rows: [], content: controlsTable() },
+    { name: 'Keys', rows: [], content: controlsTable() },
   ];
 }

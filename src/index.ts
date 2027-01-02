@@ -44,6 +44,7 @@ export type {
   Lamps,
   LightSwitch,
   LightSwitches,
+  Rain,
   TireCondition,
   Wind,
 } from './state/carState.js';
@@ -74,6 +75,7 @@ export type { SoftBody } from './physics/SoftBody.js';
 export type { Air } from './physics/Air.js';
 export type { FlatFace, FlatSpots } from './physics/FlatSpots.js';
 export type { Tire } from './physics/Tire.js';
+export { PUDDLE_TILE, puddleAt, waterAt, type Wetness } from './physics/Rain.js';
 export type { AxleName, Wheel } from './physics/Wheel.js';
 export { activeAero, type ActiveAeroOptions } from './parts/activeAero.js';
 export {
@@ -91,3 +93,10 @@ export type { LampMeshes } from './view/lamps.js';
 export { CarView, type CarModel } from './view/CarView.js';
 export { FlatWorld, type PushableBody, RayHit, type VehicleWorld } from './world/VehicleWorld.js';
 export { MeshWorld, type MeshWorldOptions } from './world/MeshWorld.js';
+export { AutoDriver, type AutoDriverOptions, type DrivenCar, type DriverTarget } from './drive/AutoDriver.js';
+export type { RouteLine } from './drive/line.js';
+export { Route, type RouteOptions, type RoutePoint, type RouteSpot } from './drive/Route.js';
+export * from './extras/index.js';
+export * from './net/index.js';
+export { CombinedWorld } from './world/CombinedWorld.js';
+export { type HeightGridOptions, HeightWorld, type HeightWorldOptions } from './world/HeightWorld.js';

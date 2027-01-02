@@ -1,6 +1,7 @@
 import type { SurfaceConfig, TireConfig } from '../config/index.js';
 import { FlatSpots } from './FlatSpots.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, smoothstep } from './math.js';
+import { noWater, type Wetness } from './Rain.js';
 import { asFields, loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 
 const SAVED = [
@@ -19,7 +20,9 @@ const SAVED = [
   'pressure',
   'shredded',
   'bare',
+  'pressed',
 ] as const;
+const DRY: Readonly<Wetness> = noWater();
 /** Combined slip, in multiples of peak slip, beyond which the contact patch stops winding up. */
 const MAX_SLIP = 6;
 
@@ -52,6 +55,8 @@ export class Tire {
   temperature = 0;
   /** How worn the tread is on its inner edge, in the middle and on its outer edge. 0 is new, 1 worn through. */
   readonly tread: [inner: number, middle: number, outer: number] = [0, 0, 0];
+  /** Which edge is pressed down most right now: -1 is the inner one, 0 neither, 1 the outer one. */
+  pressed = 0;
   /** Harm from heat and hits, from 0 to 1. At 1 the tire bursts. */
   damage = 0;
   /** Air left, from 1 down to 0 after a blowout. */
@@ -68,6 +73,21 @@ export class Tire {
   }
   set wear(wear: number) {
     this.tread.fill(wear);
+  }
+  /** Wear of the tread that carries the car right now. In corners that is mostly the outer edge. */
+  get wearUnderLoad(): number {
+    const [inner, middle, outer] = this.tread,
+      { pressed } = this;
+    return (inner * (1 - pressed) + middle + outer * (1 + pressed)) / 3;
+  }
+  /** Share of the grip left by the tread. Each strip of it grips by itself, and the one pressed down most counts most. */
+  private treadGrip(baldLoss: number): number {
+    const [inner, middle, outer] = this.tread,
+      { pressed } = this,
+      { grip, baldAt } = this.config.wear;
+    if (inner + middle + outer === 0) return grip[0]![1];
+    const of = (wear: number): number => sampleCurve(grip, wear) * (1 - baldLoss * clamp01(wear / baldAt) ** 2);
+    return (of(inner) * (1 - pressed) + of(middle) + of(outer) * (1 + pressed)) / 3;
   }
   /** Wear where the tread is thinnest. */
   get deepestWear(): number {
@@ -124,7 +144,7 @@ export class Tire {
   /** The tire left the ground. */
   release(): void {
     this.stretchX = this.stretchY = this.forceX = this.forceY = 0;
-    this.slipRatio = this.slipAngle = this.slip = this.slidingPower = this.aligningTorque = 0;
+    this.slipRatio = this.slipAngle = this.slip = this.slidingPower = this.aligningTorque = this.pressed = 0;
   }
 
   /**
@@ -133,6 +153,7 @@ export class Tire {
    * @param vs tread speed minus road speed, along the heading
    * @param lean sine of the tire's lean to the right of the road normal
    * @param flat depth of the flat spot on the road right now, in metres
+   * @param wet what water on the road does to it
    */
   update(
     load: number,
@@ -143,6 +164,7 @@ export class Tire {
     flat: number,
     surface: SurfaceConfig,
     dt: number,
+    wet: Readonly<Wetness> = DRY,
   ): void {
     if (load <= 0) return this.release();
     const c = this.config,
@@ -172,18 +194,14 @@ export class Tire {
     this.slip = s;
 
     const slidingSpeed = Math.hypot(vs, vy) * smoothstep(0.7, 1.5, s);
-    const { wear } = this,
-      treadGrip =
-        wear === 0
-          ? c.wear.grip[0]![1]
-          : sampleCurve(c.wear.grip, wear) * (1 - surface.baldLoss * clamp01(wear / c.wear.baldAt) ** 2);
     const grip =
       (surface.grip *
+        wet.grip *
         this.wholeness *
         (1 - c.flatSpots.gripLoss * clamp01(flat / c.blowout.flatSpotDepth)) *
         clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
         (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *
-        treadGrip) /
+        this.treadGrip(Math.max(surface.baldLoss, wet.baldLoss))) /
       (1 + c.slidingSpeedFalloff * slidingSpeed);
     const limitX = load * grip * c.longitudinalGrip,
       limitY = load * grip * c.lateralGrip;
@@ -223,13 +241,22 @@ export class Tire {
     this.flatSpots.load(asFields(saved, where)['flatSpots'], `${where}.flatSpots`);
   }
 
-  /** Advances the temperature using power averaged over the step. */
-  updateCondition(slidingPower: number, load: number, speed: number, air: number, road: number, dt: number): void {
+  /** Advances the temperature using power averaged over the step. `wet` is from 0 (dry) to 1. */
+  updateCondition(
+    slidingPower: number,
+    load: number,
+    speed: number,
+    air: number,
+    road: number,
+    dt: number,
+    wet = 0,
+  ): void {
     const { thermal: t, rollingResistance, nominalLoad } = this.config;
     if (t.enabled) {
-      const heating = t.slipHeating * slidingPower + 0.5 * rollingResistance * load * speed;
+      const heating = t.slipHeating * slidingPower + rollingResistance * load * speed;
       const toAir = t.coolingAtRest + t.coolingPerSpeed * speed,
-        toRoad = t.roadContact * Math.min(2, load / nominalLoad);
+        // Water takes far more heat with it than the road does.
+        toRoad = t.roadContact * (1 + 5 * wet) * Math.min(2, load / nominalLoad);
       // Implicit in temperature, so extreme cooling settings stay stable.
       this.temperature =
         (this.temperature + (dt / t.heatCapacity) * (heating + toAir * air + toRoad * road)) /

@@ -58,9 +58,11 @@ export function createTrack(): Group {
   const concrete = new MeshStandardMaterial({ color: '#b9b5aa', roughness: 0.9 });
   const marker = new MeshStandardMaterial({ color: '#e2622f', roughness: 0.7 });
 
+  const floor = new MeshStandardMaterial({ map: pavement(), color: '#b4b6b8', roughness: 0.95 });
+  mirrors(floor, 'shine * 0.4', '1.0', true);
   add(
     new PlaneGeometry(INFIELD.x1 - INFIELD.x0, INFIELD.z1 - INFIELD.z0).rotateX(-Math.PI / 2),
-    new MeshStandardMaterial({ map: pavement(), color: '#b4b6b8', roughness: 0.95 }),
+    floor,
     (INFIELD.x0 + INFIELD.x1) / 2,
     0,
     (INFIELD.z0 + INFIELD.z1) / 2,

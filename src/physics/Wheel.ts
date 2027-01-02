@@ -7,9 +7,11 @@ import type { WheelIndex } from '../state/events.js';
 import { type PushableBody, RayHit } from '../world/VehicleWorld.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, towardsZero } from './math.js';
 import { exchangeHeat } from './PowertrainHeat.js';
+import { noWater, type Wetness } from './Rain.js';
 import { asFields, loadFields, type Saved, type SavedFields, saveFields } from './snapshot.js';
 import { Tire } from './Tire.js';
 
+const DRY: Readonly<Wetness> = noWater();
 /** How far the edge of the rim stands out over `rimRadius`, in metres. */
 const FLANGE = 0.006;
 const SAVED = [
@@ -37,6 +39,8 @@ const SAVED = [
   'stuck',
   'twist',
   'twistSpeed',
+  'waterDepth',
+  'wet',
 ] as const;
 /** How far the leaves of a spring bend before they slip on each other, in metres. */
 const LEAF_GIVE = 0.003;
@@ -93,6 +97,10 @@ export class Wheel {
   grounded = false;
   surface: SurfaceConfig = defaultCarConfig.surfaces['asphalt']!;
   surfaceName = 'asphalt';
+  /** Depth of the water under it, in mm. */
+  waterDepth = 0;
+  /** What that water does to its tire. */
+  readonly wet: Wetness = noWater();
   /** Temperature of the ground under it in degC. */
   roadTemperature = 0;
   readonly contactPoint = new Vector3();
@@ -161,6 +169,7 @@ export class Wheel {
     this.load = this.staticLoad;
     this.deflection = 0;
     this.stuck = this.twist = this.twistSpeed = 0;
+    this.dryOff();
     this.grounded = false;
     this.absRelease = 1;
     this.absSlip = 0;
@@ -221,6 +230,17 @@ export class Wheel {
       (1 + (dt / this.unsprung) * (damping + stiffness * dt));
     this.twist += this.twistSpeed * dt;
     return stiffness * this.twist + damping * this.twistSpeed;
+  }
+
+  /** No water under it, as in the air. */
+  dryOff(): void {
+    this.waterDepth = 0;
+    Object.assign(this.wet, DRY);
+  }
+
+  /** How much grip the ground gives right now: that of its surface, and less in the wet. */
+  get groundGrip(): number {
+    return this.surface.grip * this.wet.grip;
   }
 
   /** Radius it rolls on: that of the tire, or of the rim once the tire is gone. */

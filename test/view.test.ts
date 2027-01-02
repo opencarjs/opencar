@@ -19,6 +19,7 @@ import { Car } from '../src/Car.js';
 import { resolveCarConfig } from '../src/config/index.js';
 import { presets } from '../src/config/presets.js';
 import { FlatSpots } from '../src/physics/FlatSpots.js';
+import { bodyPartNames } from '../src/state/carState.js';
 import { BodyShape } from '../src/view/bodyModel.js';
 import { Spokes, TireMesh } from '../src/view/wheelModel.js';
 import { FlatWorld } from '../src/world/VehicleWorld.js';
@@ -219,10 +220,48 @@ describe('built-in model', () => {
     for (const config of [flat, ...Object.values(presets)]) {
       const shape = new BodyShape(resolveCarConfig(config));
       for (let s = -1; s <= 1; s += 0.05) {
-        const heights = shape.section(s).map(([, y]) => y);
+        const all = shape.section(s).map(([, y]) => y),
+          // Behind its rail, the bed of a pickup goes down again.
+          heights = shape.isOpen(s) ? all.slice(0, -7) : all;
         heights.slice(1).forEach((y, i) => expect(y).toBeGreaterThanOrEqual(heights[i]! - 1e-9));
       }
     }
+  });
+
+  it('has a body for every style, each with all lamps and all parts that can come off', () => {
+    const outlines = new Set<string>();
+    for (const body of ['coupe', 'hatchback', 'muscle', 'rally', 'pickup'] as const) {
+      const car = new Car({ visuals: { body, stripes: '#ffffff' } }),
+        lit = new Set<string>();
+      let meshes = 0;
+      car.view.bodywork.traverse((object) => {
+        if (!(object instanceof Mesh)) return;
+        meshes++;
+        lit.add(object.name);
+        const { position, normal } = (object.geometry as BufferGeometry).attributes;
+        for (const values of [position!.array, normal!.array])
+          expect(Array.from(values).every(Number.isFinite), `${body} ${object.name}`).toBe(true);
+      });
+      for (const name of [
+        'drl',
+        'lowBeam',
+        'highBeam',
+        'frontFog',
+        'tail',
+        'brake',
+        'reverse',
+        'rearFog',
+        'left',
+        'right',
+      ])
+        expect([...lit], body).toContain(name);
+      // Every mesh is drawn by itself, and once more for its shadow.
+      expect(meshes, body).toBeLessThan(75);
+      for (const part of bodyPartNames) expect(car.view.copyPiece(part), `${body} ${part}`).not.toBeNull();
+      outlines.add(JSON.stringify(new BodyShape(car.config).section(-0.5)));
+      car.dispose();
+    }
+    expect(outlines.size).toBe(5);
   });
 
   it('turns the faces of the tire outwards', () => {

@@ -1,3 +1,5 @@
+import { DEAD_ZONES, latestPad, live, padButtons as PAD } from '../../src/extras/gamepad.js';
+import { isForPage, isShortcut, towards } from '../../src/extras/keys.js';
 import type { CarCommand, CarInput } from '../../src/index.js';
 
 /** Keyboard and gamepad, close to the defaults of Forza Horizon. Shown as it is in the menu. */
@@ -88,27 +90,10 @@ const CAPTURED = new Set([
   'PageDown',
 ]);
 
-/** Button numbers of the W3C standard gamepad, which is how browsers report every Xbox One and Elite controller. */
-const PAD = {
-  a: 0,
-  b: 1,
-  x: 2,
-  y: 3,
-  lb: 4,
-  rb: 5,
-  lt: 6,
-  rt: 7,
-  view: 8,
-  menu: 9,
-  up: 12,
-  down: 13,
-  left: 14,
-  right: 15,
-} as const;
 const PAD_ACTIONS: readonly (readonly [button: number, action: Action | CarCommand])[] = [
   [PAD.b, 'shiftUp'],
   [PAD.x, 'shiftDown'],
-  [PAD.rb, 'camera'],
+  [PAD.rightBumper, 'camera'],
   [PAD.menu, 'menu'],
   [PAD.view, 'repair'],
   [PAD.up, 'headlights.next'],
@@ -120,29 +105,12 @@ const PAD_STEPS: readonly (readonly [button: number, step: Step])[] = [
   [PAD.a, 'accept'],
   [PAD.b, 'back'],
   [PAD.menu, 'back'],
-  [PAD.rb, 'nextTab'],
-  [PAD.lb, 'previousTab'],
+  [PAD.rightBumper, 'nextTab'],
+  [PAD.leftBumper, 'previousTab'],
 ];
 /** A held direction repeats in the menu: first after a pause, then quickly. */
 const REPEAT_DELAY = 0.38,
   REPEAT_INTERVAL = 0.07;
-
-/** Worn sticks rest a little off centre, and triggers do not always reach their ends. */
-const STEER_DEAD_ZONE = 0.12,
-  LOOK_DEAD_ZONE = 0.25,
-  TRIGGER_DEAD_ZONE = 0.04;
-
-/** Rescales what lies between the dead zone and nearly full travel to 0..1, so that nothing jumps at the edge. */
-const live = (value: number, deadZone: number): number =>
-  Math.max(0, Math.min(1, (Math.abs(value) - deadZone) / (0.97 - deadZone)));
-
-/** Is this key meant for the menu control that has the focus? */
-function belongsToMenu({ target, code }: KeyboardEvent): boolean {
-  const { tagName, type } = (target ?? {}) as Partial<HTMLInputElement>;
-  if (tagName === 'SELECT' || (tagName === 'INPUT' && type !== 'checkbox')) return true;
-  // Buttons and checkboxes only need a few keys, so you can drive on after clicking one.
-  return (tagName === 'BUTTON' || tagName === 'INPUT') && ['Space', 'Enter', 'Tab'].includes(code);
-}
 
 export interface ControlsOptions {
   /** Where key events arrive. */
@@ -169,6 +137,8 @@ export class Controls {
   /** Pedals and steering as worked by keys. */
   private readonly eased = { throttle: 0, brake: 0, steer: 0 };
   private pad: { readonly index: number; pressed: readonly boolean[] } | null = null;
+  /** The controller as it was read last. */
+  private latest: Gamepad | null = null;
   private device: Device = 'keyboard';
   private direction: Step | null = null;
   private repeatIn = 0;
@@ -180,9 +150,13 @@ export class Controls {
     options.keys.addEventListener('blur', () => this.held.clear());
   }
 
+  /** The controller that the player drives with, for `Rumble`. Null with the keyboard, and in the menu. */
+  get gamepad(): Gamepad | null {
+    return this.device === 'gamepad' && !this.inMenu ? this.latest : null;
+  }
+
   private keyDown(event: KeyboardEvent): void {
-    // Leave browser shortcuts alone. Shift+Tab always moves the focus, to reach the menus by keyboard.
-    if (event.ctrlKey || event.altKey || event.metaKey || (event.code === 'Tab' && event.shiftKey)) return;
+    if (isShortcut(event)) return;
     if (this.inMenu) {
       const step = KEY_STEPS[event.code];
       if (!step) return;
@@ -192,7 +166,7 @@ export class Controls {
       if (!event.repeat || ['up', 'down', 'left', 'right'].includes(step)) this.options.onStep?.(step);
       return;
     }
-    if (belongsToMenu(event)) return;
+    if (isForPage(event)) return;
     if (CAPTURED.has(event.code)) event.preventDefault();
     if (event.repeat) return;
     this.held.add(event.code);
@@ -222,31 +196,28 @@ export class Controls {
     }
     const key = (...codes: readonly string[]): number => +codes.some((code) => this.held.has(code));
     const { eased, touch } = this;
-    const towards = (now: number, target: number, rate: number): number =>
-      now + Math.max(-rate * dt, Math.min(rate * dt, target - now));
-    // Keys are on or off, so ease them like a foot and a hand would.
-    eased.throttle = towards(eased.throttle, Math.max(key('KeyW', 'ArrowUp'), touch.throttle), 6);
-    eased.brake = towards(eased.brake, Math.max(key('KeyS', 'ArrowDown'), touch.brake), 7);
+    eased.throttle = towards(eased.throttle, Math.max(key('KeyW', 'ArrowUp'), touch.throttle), 6 * dt);
+    eased.brake = towards(eased.brake, Math.max(key('KeyS', 'ArrowDown'), touch.brake), 7 * dt);
     eased.steer = towards(
       eased.steer,
       touch.steer || key('KeyD', 'ArrowRight') - key('KeyA', 'ArrowLeft'),
-      touch.steer ? 14 : 8,
+      (touch.steer ? 14 : 8) * dt,
     );
 
     const pad = this.readPad();
     const axis = (i: number): number => pad?.axes[i] ?? 0,
       button = (i: number): number => pad?.buttons[i]?.value ?? 0;
-    const stick = Math.sign(axis(0)) * live(axis(0), STEER_DEAD_ZONE);
+    const stick = Math.sign(axis(0)) * live(axis(0), DEAD_ZONES.steer);
     // Triggers and sticks are smooth already, so they go straight through.
-    input.throttle = Math.max(eased.throttle, live(button(PAD.rt), TRIGGER_DEAD_ZONE));
-    input.brake = Math.max(eased.brake, live(button(PAD.lt), TRIGGER_DEAD_ZONE));
+    input.throttle = Math.max(eased.throttle, live(button(PAD.rightTrigger), DEAD_ZONES.pedals));
+    input.brake = Math.max(eased.brake, live(button(PAD.leftTrigger), DEAD_ZONES.pedals));
     input.steer = stick || eased.steer;
     input.handbrake = Math.max(key('Space'), button(PAD.a), touch.handbrake);
-    input.clutch = Math.max(key('ShiftLeft', 'ShiftRight'), button(PAD.lb));
+    input.clutch = Math.max(key('ShiftLeft', 'ShiftRight'), button(PAD.leftBumper));
     this.rewinding = key('KeyR') > 0 || button(PAD.y) > 0.5 || touch.rewind > 0;
 
     const tilt = Math.hypot(axis(2), axis(3)),
-      reach = live(tilt, LOOK_DEAD_ZONE);
+      reach = live(tilt, DEAD_ZONES.look);
     this.look.x = reach > 0 ? (axis(2) / tilt) * reach : touch.look.x || key('Numpad6') - key('Numpad4');
     this.look.y = reach > 0 ? (-axis(3) / tilt) * reach : touch.look.y || key('Numpad8') - key('Numpad2');
     if (pad && (stick !== 0 || reach > 0 || pad.buttons.some((b) => b.value > 0.1))) this.use('gamepad');
@@ -254,10 +225,8 @@ export class Controls {
 
   /** Picks the controller used last and fires actions for newly pressed buttons. */
   private readPad(): Gamepad | null {
-    let pad: Gamepad | null = null;
-    for (const candidate of this.options.gamepads())
-      if (candidate?.connected && candidate.mapping === 'standard' && !(pad && pad.timestamp >= candidate.timestamp))
-        pad = candidate;
+    const pad = latestPad(this.options.gamepads());
+    this.latest = pad;
     if (!pad) {
       this.pad = null;
       return null;

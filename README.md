@@ -29,7 +29,7 @@ car.input.steer = -0.2; // -1 left .. 1 right
 car.update(dt);
 ```
 
-With a game controller, steer by the left stick and bend its curve, so that small movements do little:
+With a game controller, bend the curve of the left stick, so that small movements do little:
 
 ```ts
 const car = new Car({
@@ -50,12 +50,9 @@ const car = new Car({
     ], // m/s -> how often per second the wheels could turn that far
   },
 });
-
-// Every frame:
-car.input.steer = navigator.getGamepads()[0]?.axes[0] ?? 0;
 ```
 
-All three have defaults. `speedLimit` keeps the car calm at high speed. Lower `response` only for input that comes in jumps, because every bit of it is felt as delay. The same goes for a camera that trails behind: let it follow within about 50 ms, or the car feels like a ship.
+All three have defaults. `speedLimit` keeps the car calm at high speed. Lower `response` only for input that comes in jumps, because every bit of it is felt as delay. The same goes for a camera of your own that trails behind: let it follow within about 50 ms, or the car feels like a ship.
 
 Browsers only allow sound after a click or key press:
 
@@ -73,19 +70,53 @@ import { Car, MeshWorld } from 'opencarjs';
 const car = new Car({}, { world: new MeshWorld(levelGroup), position: new THREE.Vector3(0, 0, 10) });
 ```
 
+And these save you the rest of a first scene:
+
+```ts
+import { ChaseCamera, DriverControls, TireEffects } from 'opencarjs';
+
+const controls = new DriverControls(); // WASD, arrows or a controller
+const chase = new ChaseCamera(camera);
+const effects = new TireEffects(); // skid marks, smoke, dust, spray and sparks
+effects.watch(car);
+scene.add(effects);
+
+// Every frame:
+controls.update(car, dt);
+car.update(dt);
+effects.update(dt);
+chase.update(car, dt);
+```
+
 `MeshWorld` reads any static meshes, and leaves cars in the same scene out. Set `mesh.userData.surface = 'gravel'` (or `ice`, `grass`, `wet` and so on) to change the grip, and call `world.rebuild()` when you move or add something, for example once a model has loaded.
+
+For hills and open worlds, give it the height of each place instead. There is nothing to build, so the world can be endless:
+
+```ts
+import { CombinedWorld, HeightWorld, MeshWorld } from 'opencarjs';
+
+const hills = new HeightWorld((x, z) => 4 * Math.sin(x / 30), {
+  surface: (x, z) => (Math.abs(x) < 4 ? 'dirt' : 'grass'),
+  water: (x, z) => (z > 200 && z < 210 ? 150 : 0), // mm: a ford
+});
+const world = new CombinedWorld(hills, new MeshWorld(housesAndBridges));
+```
+
+`HeightWorld.fromGrid(heights, { columns, rows, size })` reads a height map. Keep the function fast, because a car asks for a few hundred heights in every physics step.
 
 ### Examples
 
 Each is one short file to copy from.
 
-| Example                                                                                        | Shows                                                                    |
-| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))            | A complete first scene: ground, light, keys, camera, sound               |
-| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts)) | A `.glb` with its own wheels, lamps, and parts that come off             |
-| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))               | Driving on Rapier colliders and pushing its bodies                       |
-| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))     | The starter as components                                                |
-| [New York](https://opencarjs.vercel.app/newyork/) ([code](examples/newyork/taxi.ts))           | Driving in a world that exists already: Mr.doob's city, with its traffic |
+| Example                                                                                         | Shows                                                                    |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))             | A complete first scene: ground, light, keys, camera, sound               |
+| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts))  | A `.glb` with its own wheels, lamps, and parts that come off             |
+| [Endless hills](https://opencarjs.vercel.app/terrain/) ([code](examples/terrain/main.ts))       | A landscape from a height function, with trees to run into               |
+| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))                | Driving on Rapier colliders and pushing its bodies                       |
+| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))      | The starter as components                                                |
+| [Multiplayer](https://opencarjs.vercel.app/multiplayer/) ([code](examples/multiplayer/main.ts)) | Several windows drive together, without a server                         |
+| [New York](https://opencarjs.vercel.app/newyork/) ([code](examples/newyork/taxi.ts))            | Driving in a world that exists already: Mr.doob's city, with its traffic |
 
 To move the car, call `car.reset({ position, quaternion })`. Setting `car.position` has no effect, because the physics overwrites it.
 
@@ -121,7 +152,7 @@ const car = new Car([
 car.configure({ suspension: { front: { springRate: 60_000 } } }); // while driving
 ```
 
-Presets come in two kinds. `presets` say which car it is: `gt`, `hotHatch`, `muscle` or `rally`. `feels` say how it plays:
+Presets come in two kinds. `presets` say which car it is: `gt`, `hotHatch`, `muscle`, `rally` or `pickup`. `feels` say how it plays:
 
 ```ts
 import { Car, feels, presets } from 'opencarjs';
@@ -153,9 +184,21 @@ The games are named to give you an idea. opencar has nothing to do with them and
 | `softBody`               | Crush strength, yield, lattice resolution, creasing       |
 | `surfaces`               | Grip and roughness by name. Add your own                  |
 | `audio`                  | Engine model and its parts, gearbox, tires, wind, impacts |
-| `visuals`, `simulation`  | Colours, physics rate, gravity                            |
+| `visuals`, `simulation`  | Body style, colours, physics rate, gravity                |
 
 [`src/config/carSchema.ts`](src/config/carSchema.ts) lists every option with its default.
+
+### Body styles
+
+![A pickup, a rally car, a hatchback, a coupe and a muscle car on a wet road in the evening](https://opencarjs.vercel.app/cars.jpg)
+
+```ts
+const car = new Car({
+  visuals: { body: 'muscle', paint: '#c9501c', stripes: '#15171a', plate: 'HELLO 1' },
+});
+```
+
+`body` is `coupe`, `hatchback`, `muscle`, `rally` or `pickup`. It is a look, and the car drives the same with any of them: sizes come from `chassis`. Only windows and mirrors break where the style has them. The presets bring their own. All of them are built in code, bend in crashes and have every lamp, so there is still nothing to download. For your own artwork, see [Your own model](#your-own-model).
 
 ### Drive, engine position and brake balance
 
@@ -456,6 +499,25 @@ car.state.subscribe(
 car.recover(); // back onto the wheels where it lies, damage and all
 ```
 
+## Rain
+
+```ts
+car.emit('rain', { water: 0.6, puddles: 5 }); // mm on the road, and how much deeper the puddles are
+car.on('aquaplaning', ({ axle, speed }) => {}); // 'front' or 'rear' began to float
+
+const { waterDepth, wet } = car.simulation.wheels[0];
+wet.floating; // 0 to 1
+```
+
+0.3 mm is a wet road, 1 mm heavy rain. Like the wind, it stays through a `reset`, because it belongs to your world. Send it to every car.
+
+- **Grip:** brakes need about 30% more room on wet tarmac. `wetGrip` in `surfaces` says how much is left on each kind of ground: a lot on gravel, less on dirt and grass.
+- **Aquaplaning:** tread takes up the first millimetre. On deeper water, new tires begin to float at about 85 km/h, half-worn ones a little sooner, and bald ones at 60. They then neither steer nor brake. `tires.front.water` has the limits, which are fitted to published figures.
+- **Drag:** deep water slows the car down. With only two wheels in a puddle it pulls to that side.
+- Tires and road cool down, and with `lights.rainLight.automatic: true` the rain light comes on.
+
+Puddles lie where `puddleAt(x, z)` says, from 0 to 1. It repeats every `PUDDLE_TILE` metres, so one small texture of it can draw them anywhere: [`Weather.ts`](examples/playground/Weather.ts) shows how. If your world knows better, set `hit.water` in `raycast`, or `mesh.userData.water` for a `MeshWorld`.
+
 ## Parts and scripts
 
 Parts add behaviour, a look, or both. Two come with opencar:
@@ -544,6 +606,88 @@ Both cars crumple, and the heavier one pushes the lighter one along. `draft: tru
 
 `SimulationGroup` does the same for `CarSimulation`s.
 
+## Controls, camera and effects
+
+All of these are optional, and none of them needs the others.
+
+```ts
+const controls = new DriverControls({
+  // Changes and adds to the layout in `driverBindings`. `null` takes something away.
+  bindings: { reset: { keys: ['KeyR'], pad: ['view'] }, clutch: null },
+  onAction: (action) => car.reset(), // 'reset': everything that is not for the car itself
+});
+controls.paused = true; // while a menu is open
+```
+
+- **`DriverControls`** reads the keyboard and controllers: pedals, steering, gears and lights. A controller also shakes with kerbs, crashes, ABS, shifts and sliding tires: `rumble` says how much, from 0 to 1, and is 0.42 unless you change it. For your own controls, `new Rumble().update(car, dt)` does only that. Firefox and some controllers cannot, and then it does nothing.
+- **`ChaseCamera`** follows closely, stays above the ground and out of walls. `chase.view++` goes through near, far, bonnet and bumper, or through your own `views`. Crashes shake it and speed widens its view, except for people who ask their system for less motion. `shake` and `widen` decide for everybody.
+- **`TireEffects`** draws for as many cars as it watches, with a fixed budget that they share. Ground that you named yourself gets its looks from `surfaces`, as in `new TireEffects({ surfaces: { mud: { cloud: '#6b5138' } } })`. Turn `brightness` down at night. It needs `WebGLRenderer`.
+
+## Multiplayer
+
+Whoever drives a car simulates it, and sends the others 50 to 90 bytes about 20 times a second:
+
+```ts
+import { packCar, RemoteCar } from 'opencarjs';
+
+// Where it is driven:
+socket.send(packCar(car, performance.now() / 1000));
+
+// Everywhere else:
+const remote = new RemoteCar(config); // the same config and parts as over there
+scene.add(remote);
+socket.binaryType = 'arraybuffer';
+socket.onmessage = ({ data }) => remote.receive(data);
+
+// Every frame:
+remote.update(dt);
+if (remote.silentFor > 5) remote.dispose(); // gone, most likely
+```
+
+A `RemoteCar` is a `Car` in every way but driving: it has lamps, sound, state and events, and `TireEffects` can watch it. It plays 0.1 to 0.3 s in the past, just enough for your connection, so late and lost packets do not show. Clocks need not agree. `receive` returns `false` for anything that is not a good packet, and never throws.
+
+In a `CarGroup`, your car can hit it. It does not give way, because its own player decides where it goes. Dents do not travel, but lost bumpers, broken glass and burst tires do. opencar brings no server: any that passes messages on will do, and the [example](examples/multiplayer/main.ts) shows the two lines to change.
+
+## Ghosts
+
+```ts
+import { GhostCar, GhostLap, GhostRecorder } from 'opencarjs';
+
+const recorder = new GhostRecorder(car);
+recorder.record(dt); // every frame, after car.update
+const lap = recorder.finish(); // at the line. The next lap begins at once
+
+const ghost = new GhostCar(lap, config, { opacity: 0.35 });
+scene.add(ghost);
+ghost.time = secondsSinceTheLine;
+
+localStorage.setItem('lap', JSON.stringify(lap));
+const again = GhostLap.from(JSON.parse(localStorage.getItem('lap')!));
+```
+
+A minute takes about 20 KB. Ghosts are see-through, cast no shadow, and nothing can hit them. `recorder.back(seconds)` goes along with a `Rewind`.
+
+## Drivers
+
+```ts
+import { AutoDriver, Route } from 'opencarjs';
+
+const route = new Route(points, { closed: true, width: 11 }); // down the middle of the road
+
+const racer = new AutoDriver(car, route, { skill: 0.9 });
+const traffic = new AutoDriver(van, route, { lane: -2, skill: 0.2, maxSpeed: 14 }); // keeps right
+const police = new AutoDriver(cop, player, { gap: 4 }); // goes after a car, or anything with a position
+
+// In your loop, before the cars:
+for (const driver of [racer, traffic, police]) driver.update(dt, cars);
+```
+
+A driver works the pedals and the wheel, nothing else, so it obeys the same physics as you. It finds a racing line, works out from the config how fast the car can take each bend, and brakes in time. In the rain it slows down, puddles included. Given the other cars, it passes them or keeps its distance. It backs out when it is stuck, and puts a car that has rolled over back on its wheels.
+
+`skill` goes from 0, a careful driver on a public road, to 1, who uses nearly everything: the default car laps the demo's track in 99 s with 0 and in 70 s with 1. All options can be changed while driving, `goal` too: `null` parks the car. The same inputs give the same drive. Call `driver.reset()` after you move its car.
+
+Drivers need an automatic gearbox. They do not see walls and other obstacles before they touch them, so keep those off the route.
+
 ## Save, load and rewind
 
 ```ts
@@ -602,31 +746,31 @@ Add the optional `mayOverlap` to skip bodywork rays when nothing is near.
 
 ## Reference
 
-|                                                                                                                         |                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `car.input`                                                                                                             | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                                                                                                                                                                                             |
-| `car.speed`, `rpm`, `gear`                                                                                              | m/s, rpm, and -1 for reverse                                                                                                                                                                                                                                                                                                                                    |
-| `car.simulation.wheels`                                                                                                 | Load, slip, temperatures and more per wheel, front left first                                                                                                                                                                                                                                                                                                   |
-| `car.simulation.steeringTorque`                                                                                         | For force feedback                                                                                                                                                                                                                                                                                                                                              |
-| `car.on(name, fn)`                                                                                                      | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `bald`, `blowout`, `tireLost`, `tireRepair`, `leak`, `refill`, `engineDamage`, `fuelLevel`, `bodyPart`, `load`, `gearBreak`, `gearboxDamage`, `clutchDamage`, `differentialBreak`, `kerb`, `draft`, `wind`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
-| `car.send(command)`, `car.state`                                                                                        | Switches and parts, and the store they live in                                                                                                                                                                                                                                                                                                                  |
-| `car.repairTires(...wheels)`                                                                                            | New tires while driving. All of them without arguments                                                                                                                                                                                                                                                                                                          |
-| `car.emit('draft', { strength })`                                                                                       | Tells the car about another's draft, 0 to 1                                                                                                                                                                                                                                                                                                                     |
-| `car.emit('wind', { velocity, gusts })`                                                                                 | Tells the car about the wind, in m/s                                                                                                                                                                                                                                                                                                                            |
-| `car.air`                                                                                                               | Drag, downforce, lift and draft                                                                                                                                                                                                                                                                                                                                 |
-| `car.recover()`                                                                                                         | Back onto the wheels, damage and all                                                                                                                                                                                                                                                                                                                            |
-| `car.temperatures`                                                                                                      | Air, road, tires, brakes, brake fluid, engine, coolant, gearbox, clutch and differentials in °C                                                                                                                                                                                                                                                                 |
-| `car.fluids`                                                                                                            | What is left of each fluid, from 1 to 0                                                                                                                                                                                                                                                                                                                         |
-| `car.breakBodyPart(part, how)`                                                                                          | A bumper, mirror or window                                                                                                                                                                                                                                                                                                                                      |
-| `car.fuel`, `setFuel(litres)`                                                                                           | What is in the tank and what the engine burns                                                                                                                                                                                                                                                                                                                   |
-| `car.leak(fluid)`, `refill(...fluids)`                                                                                  | Open a leak, or seal and fill up                                                                                                                                                                                                                                                                                                                                |
-| `car.damageEngine(amount)`, `damageGearbox(amount)`, `breakGear(gear)`, `wearClutch(amount)`, `breakDifferential(name)` | Until `car.repair()`                                                                                                                                                                                                                                                                                                                                            |
-| `car.wearTires(wear, ...wheels)`                                                                                        | Used tires, 0 (new) to 1 (worn through)                                                                                                                                                                                                                                                                                                                         |
-| `car.blowTire(wheel)`                                                                                                   | 0 to 3, front left first                                                                                                                                                                                                                                                                                                                                        |
-| `car.shiftUp()`, `shiftDown()`                                                                                          | Only with `transmission.mode: 'manual'`. The car then starts in neutral                                                                                                                                                                                                                                                                                         |
-| `car.reset({ position, quaternion, speed })`                                                                            | Move, repair, and optionally start rolling                                                                                                                                                                                                                                                                                                                      |
-| `car.save()`, `load(save)`                                                                                              | Everything about the car as plain data                                                                                                                                                                                                                                                                                                                          |
-| `car.repair()`, `configure()`, `dispose()`                                                                              |                                                                                                                                                                                                                                                                                                                                                                 |
+|                                                                                                                         |                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `car.input`                                                                                                             | `throttle`, `brake`, `steer`, `handbrake`, `clutch`                                                                                                                                                                                                                                                                                                                                    |
+| `car.speed`, `rpm`, `gear`                                                                                              | m/s, rpm, and -1 for reverse                                                                                                                                                                                                                                                                                                                                                           |
+| `car.simulation.wheels`                                                                                                 | Load, slip, temperatures and more per wheel, front left first                                                                                                                                                                                                                                                                                                                          |
+| `car.simulation.steeringTorque`                                                                                         | For force feedback                                                                                                                                                                                                                                                                                                                                                                     |
+| `car.on(name, fn)`                                                                                                      | `shift`, `collision`, `stall`, `start`, `repair`, `lights`, `part`, `flatSpot`, `bald`, `blowout`, `tireLost`, `tireRepair`, `leak`, `refill`, `engineDamage`, `fuelLevel`, `bodyPart`, `load`, `gearBreak`, `gearboxDamage`, `clutchDamage`, `differentialBreak`, `kerb`, `draft`, `wind`, `rain`, `aquaplaning`, `blowover`, `rollover`, `attitude`. Returns an unsubscribe function |
+| `car.send(command)`, `car.state`                                                                                        | Switches and parts, and the store they live in                                                                                                                                                                                                                                                                                                                                         |
+| `car.repairTires(...wheels)`                                                                                            | New tires while driving. All of them without arguments                                                                                                                                                                                                                                                                                                                                 |
+| `car.emit('draft', { strength })`                                                                                       | Tells the car about another's draft, 0 to 1                                                                                                                                                                                                                                                                                                                                            |
+| `car.emit('wind', { velocity, gusts })`                                                                                 | Tells the car about the wind, in m/s                                                                                                                                                                                                                                                                                                                                                   |
+| `car.air`                                                                                                               | Drag, downforce, lift and draft                                                                                                                                                                                                                                                                                                                                                        |
+| `car.recover()`                                                                                                         | Back onto the wheels, damage and all                                                                                                                                                                                                                                                                                                                                                   |
+| `car.temperatures`                                                                                                      | Air, road, tires, brakes, brake fluid, engine, coolant, gearbox, clutch and differentials in °C                                                                                                                                                                                                                                                                                        |
+| `car.fluids`                                                                                                            | What is left of each fluid, from 1 to 0                                                                                                                                                                                                                                                                                                                                                |
+| `car.breakBodyPart(part, how)`                                                                                          | A bumper, mirror or window                                                                                                                                                                                                                                                                                                                                                             |
+| `car.fuel`, `setFuel(litres)`                                                                                           | What is in the tank and what the engine burns                                                                                                                                                                                                                                                                                                                                          |
+| `car.leak(fluid)`, `refill(...fluids)`                                                                                  | Open a leak, or seal and fill up                                                                                                                                                                                                                                                                                                                                                       |
+| `car.damageEngine(amount)`, `damageGearbox(amount)`, `breakGear(gear)`, `wearClutch(amount)`, `breakDifferential(name)` | Until `car.repair()`                                                                                                                                                                                                                                                                                                                                                                   |
+| `car.wearTires(wear, ...wheels)`                                                                                        | Used tires, 0 (new) to 1 (worn through)                                                                                                                                                                                                                                                                                                                                                |
+| `car.blowTire(wheel)`                                                                                                   | 0 to 3, front left first                                                                                                                                                                                                                                                                                                                                                               |
+| `car.shiftUp()`, `shiftDown()`                                                                                          | Only with `transmission.mode: 'manual'`. The car then starts in neutral                                                                                                                                                                                                                                                                                                                |
+| `car.reset({ position, quaternion, speed })`                                                                            | Move, repair, and optionally start rolling                                                                                                                                                                                                                                                                                                                                             |
+| `car.save()`, `load(save)`                                                                                              | Everything about the car as plain data                                                                                                                                                                                                                                                                                                                                                 |
+| `car.repair()`, `configure()`, `dispose()`                                                                              |                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Hold the brake at a standstill to reverse. Turn that off with `assists.autoReverse: false`.
 
@@ -641,6 +785,14 @@ for (let i = 0; i < 240; i++) simulation.step(1 / 240);
 console.log(simulation.forwardSpeed); // after one second
 ```
 
+## Performance
+
+In the JavaScript engine of Chrome, on a fast desktop computer, a car takes about 0.6% of one core on a race track, 3% while it crashes, and 6% while it crashes with `feels.crash`. For many cars:
+
+- `simulation: { rate: 120 }` more than halves the cost. `softBody: { enabled: false }` saves another 5 to 20%, for cars that need no dents.
+- `lights: { beams: { enabled: false } }` saves three lights per car.
+- Turn sound on for the nearest cars only.
+
 ## Limits
 
 - Cars only hit each other inside a `CarGroup`, and at least one of the two needs its soft body. Their wheels are not part of the shape others feel.
@@ -654,12 +806,15 @@ Needs [Bun](https://bun.com) 1.5 or later.
 
 The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. `Esc` opens the menu, where you can change the car. A parked car keeps running meanwhile, a moving one freezes. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
 
-Its looks are yours to copy, too: [`Picture.ts`](examples/playground/Picture.ts) adds ambient occlusion, reflections on the road, glow and motion blur to any three.js scene, [`Sky.ts`](examples/playground/Sky.ts) draws a photographed sky from 142 KB, and [`Grass.ts`](examples/playground/Grass.ts) grows grass wherever a `VehicleWorld` has some. On slow machines the demo turns them off by itself. They are not part of the package.
+In the menu you can switch the weather, race the ghost of your best lap, let the car drive itself, and copy a link that brings others to your exact car.
+
+Its looks are yours to copy, too: [`Picture.ts`](examples/playground/Picture.ts) adds ambient occlusion, reflections on the road, glow and motion blur to any three.js scene, [`Sky.ts`](examples/playground/Sky.ts) draws a photographed sky from 142 KB, and [`Grass.ts`](examples/playground/Grass.ts) grows grass wherever a `VehicleWorld` has some. [`Weather.ts`](examples/playground/Weather.ts) brings clouds, rain and wet roads. On slow machines the demo turns the effects off by itself. They are not part of the package.
 
 ```sh
 bun install
 bun run dev        # playground
 bun run test
+bun run bench      # what a car costs. Bun is quicker at this than browsers are
 bun run build
 bun run build:wasm # only after changing native/; needs Zig (pip install ziglang)
 ```

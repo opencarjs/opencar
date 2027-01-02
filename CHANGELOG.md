@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **Controls, camera and effects** are part of the library now, where you had to copy them from the demo: `DriverControls` for keyboard and controllers, with vibration (`Rumble`), `ChaseCamera`, which stays out of walls, and `TireEffects` for skid marks, smoke, dust, spray and sparks of any number of cars.
+- **Drivers.** `AutoDriver` races a `Route`, drives in traffic or goes after another car, as well as its `skill` allows. It brakes for bends and for rain, and passes slower cars.
+- **Multiplayer.** `packCar` puts a car into 50 to 90 bytes, and `RemoteCar` shows it elsewhere, smoothly over bad connections. [Try it](https://opencarjs.vercel.app/multiplayer/) with two windows.
+- **Ghosts.** `GhostRecorder` records a lap in about 20 KB per minute, and `GhostCar` drives it again.
+- **Terrain.** `HeightWorld` drives on a height function or a height map, endless if you like, and `CombinedWorld` puts several worlds together, such as hills and houses.
+- **Rain.** `car.emit('rain', { water: 0.6, puddles: 5 })` wets every road, in mm. Brakes need about 30% more room, puddles pull at the steering, and above about 85 km/h tires begin to float on deep water, worn ones sooner. The event is `aquaplaning`. `puddleAt` tells where the puddles are, so that you can draw them in the same places. `tires.*.water` and `surfaces.*.wetGrip` tune it, and `mesh.userData.water` makes a ford.
+- **Body styles.** `visuals.body` is `coupe`, `hatchback`, `muscle`, `rally` or `pickup`, and each preset wears its own. There are number plates with your text (`visuals.plate`) and stripes (`visuals.stripes`).
+- **A pickup:** `presets.pickup`, with four-wheel drive, leaf springs and an open bed.
+
+### Changed
+
+- `presets.muscle` has a solid rear axle on leaf springs. `suspension: { rear: { type: 'independent' } }` brings the old one back.
+- Tires warm up as they roll, to about 40 °C on a country road, where they used to stay near 30. In `feels.simulation` they start cold.
+- Every strip of tread grips by itself, so a tire that is bald on one edge has less grip in corners.
+- The built-in car is drawn with fewer meshes. Windows and mirrors break where each body has them.
+- Driving on meshes takes a quarter to a third less computing time, and `MeshWorld` loads about twice as fast.
+
+### Fixed
+
+- A perfectly level car could miss the ground of a `MeshWorld` at single places.
+- Bent metal that hangs down touches the ground of a `MeshWorld`, too.
+
+Saves from 0.2.0 to 0.4.0 still load.
+
 ## 0.4.0
 
 Cars drive differently from 0.3.0. If you tuned yours on top of the defaults, drive it again after the update.

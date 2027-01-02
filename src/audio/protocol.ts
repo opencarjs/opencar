@@ -39,6 +39,8 @@ export interface SoundState {
   contact: number;
   /** Average looseness of the ground, 0..1. */
   looseness: number;
+  /** How wet the ground is under the tires, 0..1. */
+  wetness: number;
 }
 
 export interface SoundLevels {

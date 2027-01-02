@@ -23,7 +23,7 @@ const taxi = await Bun.build({
   define,
 });
 if (!taxi.success) throw new AggregateError(taxi.logs, 'Could not build the taxi');
-// Other sites show these: the card next to links, the banner in the README. Their addresses have to stay the same.
-for (const picture of ['card.jpg', 'banner.jpg'])
+// Other sites show these: the card next to links, the other two in the README. Their addresses have to stay the same.
+for (const picture of ['card.jpg', 'banner.jpg', 'cars.jpg'])
   copyFileSync(`${examples}/playground/${picture}`, `${outdir}/${picture}`);
 console.log(`Built the playground, ${others.length} examples and New York`);

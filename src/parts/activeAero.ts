@@ -1,5 +1,6 @@
 import { BoxGeometry, ExtrudeGeometry, Group, Mesh, MeshStandardMaterial, type Object3D, Shape, Vector3 } from 'three';
 
+import { type BodyStyle, bodyStyles, styleOf } from '../config/bodyStyles.js';
 import type { CarConfig, Vec3 } from '../config/index.js';
 import { clamp, DEG } from '../physics/math.js';
 import { loadFields, saveFields } from '../physics/snapshot.js';
@@ -56,11 +57,14 @@ export function activeAero({
   'stowed' | 'raised' | 'braking' | 'broken',
   'raise' | 'stow' | 'brake' | 'break' | 'repair'
 > {
-  const place = (config: CarConfig): Vec3 => {
+  const on = (config: CarConfig, style: BodyStyle): Vec3 => {
     if (position) return position;
-    const shape = new BodyShape(config);
-    return [0, shape.section(-0.86).at(-1)![1] + 0.012, -0.86 * shape.length];
+    const shape = new BodyShape(config, style),
+      { wing: at } = style;
+    return [0, shape.section(at).at(-1)![1] + 0.012, at * shape.length];
   };
+  // Air pushes at the same place on every body, because its style is only a look.
+  const place = (config: CarConfig): Vec3 => on(config, bodyStyles.coupe);
   return definePart({
     name: 'wing',
     machine: wing,
@@ -102,7 +106,7 @@ export function activeAero({
           const root = new Group(),
             // A copy, because several cars may share this definition. In a group, because it may have a rotation of its own.
             blade = object ? new Group().add(object.clone()) : own!.blade,
-            [x, y, z] = pivot();
+            [x, y, z] = on(simulation.config, styleOf(simulation.config));
           root.add(blade);
           if (own) root.add(own.struts);
           root.position.set(x, y, z);
