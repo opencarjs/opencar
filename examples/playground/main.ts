@@ -26,7 +26,6 @@ import {
   AutoDriver,
   type BodyPart,
   Car,
-  type CarCommand,
   type CarConfig,
   type CarConfigInput,
   type CarModel,
@@ -37,6 +36,7 @@ import {
   LooseParts,
   MeshWorld,
   popUpLights,
+  type PresetName,
   presets,
   resolveCarConfig,
   Rewind,
@@ -47,13 +47,10 @@ import {
 import { CameraRig } from './CameraRig.js';
 import { Circuit, ROAD } from './circuit.js';
 import { conceptConfig, loadConceptCar } from './conceptCar.js';
-import { type Action, Controls, lookWithMouse } from './controls.js';
+import { type Action, lookWithMouse } from './controls.js';
 import { GhostLaps } from './GhostLap.js';
 import { Grass } from './Grass.js';
-import { icon, makeOf, showPad } from './hud/glyphs.js';
-import { Hud } from './hud/Hud.js';
-import { Menu } from './hud/Menu.js';
-import { QuickMenu } from './hud/QuickMenu.js';
+import { Cockpit, telemetryShortcut } from './hud/Cockpit.js';
 import { LeakEffects } from './LeakEffects.js';
 import { findStart, readTrack, UnusableTrack } from './ownTrack.js';
 import { mirrors, Picture, shine } from './Picture.js';
@@ -62,7 +59,6 @@ import { createScenery, START } from './scenery.js';
 import { type CarName, createTabs, type Feel, type Stunt } from './settings.js';
 import { pack, unpack } from './share.js';
 import { Sky, type TimeOfDay } from './Sky.js';
-import { TouchPad } from './TouchPad.js';
 import { createTrack } from './track.js';
 import { breeze } from './trees.js';
 import { Weather, type WeatherName } from './Weather.js';
@@ -257,10 +253,27 @@ const rivals = new Rivals(car, world, circuit);
 rivals.amount = matchMedia('(pointer: coarse)').matches ? 1 : 3;
 scene.add(rivals);
 
-const hud = new Hud(document.querySelector<HTMLElement>('#hud')!, track, circuit);
+const cockpit = new Cockpit({
+  car: () => car,
+  actions: () => actions,
+  course: { track, circuit },
+  onDevice: (device) => {
+    // A controller button does not count as permission for sound.
+    if (device === 'gamepad' && listener?.context.state === 'suspended') hud.say('Click once to turn the sound on');
+  },
+  onRest: (resting) => {
+    // Any direction counts: a car sliding sideways has no forward speed.
+    if (resting) frozen = car.simulation.body.velocity.length() > 1.5;
+    placePicture();
+  },
+});
+/** A car at speed freezes behind the menu. A parked one keeps running, so you see and hear what you change. */
+let frozen = false;
+const { hud, controls } = cockpit,
+  laps = hud.laps!;
 const configOf = (name: CarName): CarConfigInput => (name === 'concept' ? conceptConfig : presets[name]);
 const ghosts = new GhostLaps(
-  hud.laps,
+  laps,
   () => describeCar(),
   (text) => {
     const saved = unpack(text, configOf);
@@ -346,7 +359,7 @@ function replaceCar(config: CarConfigInput | readonly CarConfigInput[], speed: n
   car.dispose();
   car = buildCar(config);
   // A lap with two cars is no lap.
-  hud.laps.reset();
+  laps.reset();
   ghosts.reset();
   rivals.replacePlayer(car);
   car.reset({ position, quaternion, speed });
@@ -468,7 +481,7 @@ const reset = (): void => {
   car.reset(start);
   autopilot?.reset();
   rivals.reset();
-  hud.laps.reset();
+  laps.reset();
   ghosts.reset();
   rig.snap();
   picture.cut();
@@ -520,7 +533,7 @@ async function useTrack(file: File | null): Promise<void> {
 }
 const visitInfield = (): void => {
   car.reset({ position: new Vector3(0, 0, -30), quaternion: new Quaternion() });
-  hud.laps.reset();
+  laps.reset();
   ghosts.reset();
   rig.snap();
   picture.cut();
@@ -550,7 +563,7 @@ function stunt(kind: Stunt): void {
   if (kind === 'sideOn') rivals.stage(-7, -12, Math.PI / 2, 7);
   car.reset({ position, quaternion });
   car.simulation.body.velocity.copy(velocity);
-  hud.laps.reset();
+  laps.reset();
   ghosts.reset();
   rig.snap();
   picture.cut();
@@ -571,8 +584,8 @@ const actions: Readonly<Record<Action, () => void>> = {
   telemetryNext: () => telemetry.turn(1),
   telemetryPrevious: () => telemetry.turn(-1),
   night: () => switchTime(after(['day', 'evening', 'night'], time)),
-  quick: () => openQuickMenu(),
-  menu: () => openMenu(),
+  quick: () => cockpit.openShortcuts(),
+  menu: () => cockpit.openMenu(),
 };
 /** The one that follows, and after the last one the first. */
 const after = <T>(all: readonly T[], now: T): T => all[(all.indexOf(now) + 1) % all.length]!;
@@ -592,49 +605,107 @@ function switchWeather(name: WeatherName): void {
     if (time !== 'day' && car.state.getState().lights.headlights === 'off') car.send('headlights.low');
   } else if (name === 'dry') hud.say('The road dries');
 }
-/** Browsers inside other apps may not have controllers, or not allow them. */
-function readGamepads(): readonly (Gamepad | null)[] {
-  try {
-    return navigator.getGamepads();
-  } catch {
-    return [];
-  }
-}
-const isCommand = (action: Action | CarCommand): action is CarCommand => action.includes('.');
-const controls = new Controls({
-  keys: window,
-  gamepads: readGamepads,
-  onAction: (action) => (isCommand(action) ? car.send(action) : actions[action]()),
-  onStep: (step) => (quick.open ? quick : menu).step(step),
-  onDevice: (device) => {
-    document.body.dataset['device'] = device;
-    if (device === 'gamepad') showPad(makeOf(controls.padName));
-    // A controller button does not count as permission for sound.
-    if (device === 'gamepad' && listener?.context.state === 'suspended') hud.say('Click once to turn the sound on');
-  },
-});
 lookWithMouse(renderer.domElement, controls);
-const touchPad = new TouchPad(controls, (action) => actions[action]());
-document.querySelector('#hud')!.after(touchPad.element);
-addEventListener('pointerdown', ({ pointerType }) => {
-  if (pointerType === 'touch') controls.use('touch');
-});
-// Phones and tablets show their pedals right away.
-if (matchMedia('(pointer: coarse)').matches) controls.use('touch');
 
-/** A car at speed freezes behind the menu. A parked one keeps running, so you see and hear what you change. */
-let frozen = false;
-/** Hands the controls to a menu, or back to the car. */
-function rest(on: boolean): void {
-  // Any direction counts: a car sliding sideways has no forward speed.
-  if (on) frozen = car.simulation.body.velocity.length() > 1.5;
-  controls.inMenu = on;
-  document.body.classList.toggle('in-menu', menu.open);
-}
 const WEATHERS = { dry: 'Dry', damp: 'Damp', rain: 'Rain', storm: 'Storm' } as const,
   TIMES_OF_DAY = { day: 'Day', evening: 'Evening', night: 'Night' } as const;
-/** Clockwise from the top. What helps most often is chosen when the ring opens. */
-const quick = new QuickMenu(
+cockpit.furnish(
+  createTabs({
+    get car() {
+      return car;
+    },
+    get stock() {
+      return stockConfig();
+    },
+    resume: () => cockpit.menu.close(),
+    cars: [...(Object.keys(presets) as PresetName[]), 'concept'],
+    elsewhere: {
+      label: 'Endless hills',
+      hint: 'A dirt road through hills that never end, with the same cars. Opens another page.',
+      icon: 'hills',
+      address: '/terrain/',
+    },
+    get preset() {
+      return preset;
+    },
+    choosePreset: (name) => void choosePreset(name),
+    feels: {
+      get current() {
+        return feel;
+      },
+      choose: chooseFeel,
+    },
+    get gentleness() {
+      return gentleness;
+    },
+    set gentleness(value: number) {
+      gentleness = value;
+      car.configure(bend());
+    },
+    paintCar,
+    get volume() {
+      return volume;
+    },
+    set volume(value: number) {
+      volume = weather.volume = value;
+      car.configure({ audio: { masterVolume: value } });
+    },
+    picture,
+    outside: {
+      get time() {
+        return time;
+      },
+      set time(name: TimeOfDay) {
+        switchTime(name);
+      },
+      get weather() {
+        return weather.kind;
+      },
+      set weather(name: WeatherName) {
+        switchWeather(name);
+      },
+    },
+    extras: {
+      get wing() {
+        return extras.wing;
+      },
+      set wing(on: boolean) {
+        extras.wing = on;
+      },
+      get popUps() {
+        return extras.popUps;
+      },
+      set popUps(on: boolean) {
+        extras.popUps = on;
+      },
+      refit,
+    },
+    rivals,
+    rig,
+    hud,
+    restart: {
+      label: 'Back to the start line',
+      hint: 'Puts you and the others on the grid again. The lap starts over.',
+      run: reset,
+    },
+    visitInfield,
+    useTrack: (file) => void useTrack(file),
+    repair,
+    recover,
+    stunt,
+    rumble,
+    autopilot: {
+      get on() {
+        return autopilot !== null;
+      },
+      set on(wanted: boolean) {
+        setAutopilot(wanted);
+      },
+    },
+    share: () => void share(),
+    ghosts,
+  }),
+  // Clockwise from the top.
   [
     { label: 'Repair', icon: 'repair', run: repair },
     { label: 'Onto the wheels', icon: 'flip', run: recover },
@@ -645,13 +716,7 @@ const quick = new QuickMenu(
       state: () => (autopilot ? 'On' : 'Off'),
       run: () => setAutopilot(!autopilot),
     },
-    {
-      label: 'Telemetry',
-      icon: 'telemetry',
-      state: () => ({ off: 'Off', panel: 'Panel', full: 'Everything' })[telemetry.mode],
-      run: () => telemetry.cycle(),
-      stays: true,
-    },
+    telemetryShortcut(cockpit),
     {
       label: 'Hazard lights',
       icon: 'hazard',
@@ -668,96 +733,8 @@ const quick = new QuickMenu(
       stays: true,
     },
   ],
-  () => {
-    // In this order, or the stick that chose something would steer the car.
-    rest(false);
-    controls.pointing = false;
-  },
 );
-document.body.append(quick.element);
-function openQuickMenu(): void {
-  quick.show(hud.needs === 'recover' ? 1 : 0);
-  controls.pointing = true;
-  rest(true);
-}
-hud.onHelp = (help) => actions[help]();
-telemetry.onMode = (mode) => {
-  controls.paging = mode !== 'off';
-  document.body.dataset['telemetry'] = mode;
-};
-
-const menu = new Menu(
-  document.querySelector<HTMLDialogElement>('#menu')!,
-  createTabs({
-    get car() {
-      return car;
-    },
-    get stock() {
-      return stockConfig();
-    },
-    resume: () => menu.close(),
-    get preset() {
-      return preset;
-    },
-    choosePreset: (name) => void choosePreset(name),
-    get feel() {
-      return feel;
-    },
-    get gentleness() {
-      return gentleness;
-    },
-    set gentleness(value: number) {
-      gentleness = value;
-      car.configure(bend());
-    },
-    chooseFeel,
-    paintCar,
-    get volume() {
-      return volume;
-    },
-    set volume(value: number) {
-      volume = weather.volume = value;
-      car.configure({ audio: { masterVolume: value } });
-    },
-    picture,
-    get time() {
-      return time;
-    },
-    set time(name: TimeOfDay) {
-      switchTime(name);
-    },
-    get weather() {
-      return weather.kind;
-    },
-    set weather(name: WeatherName) {
-      switchWeather(name);
-    },
-    extras,
-    rivals,
-    refit,
-    rig,
-    hud,
-    reset,
-    visitInfield,
-    useTrack: (file) => void useTrack(file),
-    repair,
-    recover,
-    stunt,
-    rumble,
-    get autopilot() {
-      return autopilot !== null;
-    },
-    set autopilot(on: boolean) {
-      setAutopilot(on);
-    },
-    share: () => void share(),
-    ghosts,
-  }),
-  () => rest(false),
-);
-lookWithMouse(document.querySelector<HTMLElement>('#menu .stage')!, controls);
-document.querySelector('#menu-close')!.append(icon('close'));
-showPad('xbox');
+const { menu } = cockpit;
 // A track may also be dropped anywhere on the page.
 addEventListener('dragover', (event) => {
   event.preventDefault();
@@ -774,12 +751,6 @@ addEventListener('drop', (event) => {
   menu.close();
   void useTrack(file);
 });
-function openMenu(): void {
-  menu.show();
-  rest(true);
-  placePicture();
-}
-
 function setAutopilot(on: boolean): void {
   driven = null;
   if (!on) autopilot = null;
@@ -794,8 +765,8 @@ function setAutopilot(on: boolean): void {
   }
 }
 function drive(dt: number): void {
-  controls.update(car.input, dt);
-  if (autopilot && !resting()) {
+  cockpit.read(car.input, dt);
+  if (autopilot && !cockpit.resting) {
     const { throttle, brake, steer, handbrake } = car.input;
     if (Math.max(throttle, brake, Math.abs(steer), handbrake) > 0.3) {
       setAutopilot(false);
@@ -806,15 +777,11 @@ function drive(dt: number): void {
       autopilot?.update(dt, rivals.cars);
     }
   }
-  if (quick.open) quick.point(controls.stick);
-  if (resting()) car.input.handbrake = 1;
   // With a manual clutch the engine can stall. Pressing the clutch starts it again.
   const { drivetrain } = car.simulation;
   if (!drivetrain.ignition && car.input.clutch > 0.5) drivetrain.startEngine();
 }
 
-/** Whether a menu is open. */
-const resting = (): boolean => menu.open || quick.open;
 /** Looking back over the left shoulder puts the camera in front of the car. */
 const SHOWROOM = { x: -0.5, y: -0.72 };
 /** How far the picture moves aside for the menu, 0 to 1. */
@@ -890,11 +857,11 @@ function move(dt: number): void {
 }
 let clouded = false;
 function frame(dt: number): void {
-  const passed = resting() && frozen ? 0 : dt;
+  const passed = cockpit.resting && frozen ? 0 : dt;
   if (passed > 0) move(passed);
   // The menu shows the car from the front, except where you choose the camera.
   const showroom = menu.open && menu.current !== 'Settings' && rig.view < 2;
-  document.body.classList.toggle('showroom', showroom);
+  cockpit.element.classList.toggle('showroom', showroom);
   // The right stick and the mouse walk around the car.
   const { look } = controls;
   rig.update(car, showroom && look.x === 0 && look.y === 0 ? SHOWROOM : look, dt, world);
@@ -961,9 +928,9 @@ Object.assign(window, {
     ghosts,
     weather,
     menu,
-    quick,
-    openMenu,
-    openQuickMenu,
+    quick: cockpit.quick,
+    openMenu: () => cockpit.openMenu(),
+    openQuickMenu: () => cockpit.openShortcuts(),
     hud,
     controls,
     hooks,

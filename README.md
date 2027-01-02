@@ -128,15 +128,14 @@ A left-hand bend is banked with a positive number and off-camber with a negative
 
 Each is one short file to copy from.
 
-| Example                                                                                         | Shows                                                                    |
-| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))             | A complete first scene: ground, light, keys, camera, sound               |
-| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts))  | A `.glb` with its own wheels, lamps, and parts that come off             |
-| [Endless hills](https://opencarjs.vercel.app/terrain/) ([code](examples/terrain/main.ts))       | A landscape from a height function, with trees to run into               |
-| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))                | Driving on Rapier colliders and pushing its bodies                       |
-| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))      | The starter as components                                                |
-| [Multiplayer](https://opencarjs.vercel.app/multiplayer/) ([code](examples/multiplayer/main.ts)) | Several windows drive together, without a server                         |
-| [New York](https://opencarjs.vercel.app/newyork/) ([code](examples/newyork/taxi.ts))            | Driving in a world that exists already: Mr.doob's city, with its traffic |
+| Example                                                                                         | Shows                                                        |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| [Starter](https://opencarjs.vercel.app/starter/) ([code](examples/starter/main.ts))             | A complete first scene: ground, light, keys, camera, sound   |
+| [Your own model](https://opencarjs.vercel.app/own-model/) ([code](examples/own-model/main.ts))  | A `.glb` with its own wheels, lamps, and parts that come off |
+| [Endless hills](https://opencarjs.vercel.app/terrain/) ([code](examples/terrain/main.ts))       | A landscape from a height function, with trees to run into   |
+| [Rapier](https://opencarjs.vercel.app/rapier/) ([code](examples/rapier/main.ts))                | Driving on Rapier colliders and pushing its bodies           |
+| [React Three Fiber](https://opencarjs.vercel.app/react/) ([code](examples/react/main.tsx))      | The starter as components                                    |
+| [Multiplayer](https://opencarjs.vercel.app/multiplayer/) ([code](examples/multiplayer/main.ts)) | Several windows drive together, without a server             |
 
 To move the car, call `car.reset({ position, quaternion })`. Setting `car.position` has no effect, because the physics overwrites it.
 
@@ -827,6 +826,8 @@ Needs [Bun](https://bun.com) 1.5 or later.
 The playground drives like Forza Horizon 5: same default keys, and an Xbox One or Elite controller works as soon as you press a button. `Esc` or the Menu button opens the menu, where you can change the car. A parked car keeps running meanwhile, a moving one freezes. `M` or the View button opens a ring of shortcuts, such as repairs and the weather. [`controls.ts`](examples/playground/controls.ts) has the layout, and is yours to copy.
 
 `T` or the d-pad down opens the telemetry: first a panel with one page, then everything the car knows about itself at once. Page Up and Page Down, or the sides of the d-pad, turn the pages. [`readings.ts`](examples/playground/hud/readings.ts) has every value and where it comes from.
+
+`examples/terrain` uses the same gauges, menus and controls: [`Cockpit.ts`](examples/playground/hud/Cockpit.ts) puts them on a page, and the menu offers what the page can do.
 
 In the menu you can switch the weather, race the ghost of your best lap, let the car drive itself, and copy a link that brings others to your exact car.
 

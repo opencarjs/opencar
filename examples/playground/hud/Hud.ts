@@ -16,8 +16,9 @@ export class Hud {
   /** Turn this off on other tracks, which have no map and no lap times. */
   onCircuit = true;
   private readonly dial = new Dial();
-  private readonly map: RoundMap;
-  readonly laps: Laps;
+  private readonly map: RoundMap | null;
+  /** Only on a course. */
+  readonly laps: Laps | null;
   /** Called by the button that touch screens get when the car cannot go on. */
   onHelp: (help: 'repair' | 'recover') => void = () => undefined;
   private readonly message: HTMLElement;
@@ -26,15 +27,21 @@ export class Hud {
   private readonly help: HTMLElement;
   private messageTimer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(root: HTMLElement, track: Object3D, circuit: Circuit) {
-    this.map = new RoundMap(mapShapes(track), { line: circuit.points.map((p) => p.position), width: ROAD * 2 });
-    this.laps = new Laps(circuit);
+  constructor(root: HTMLElement, course?: { readonly track: Object3D; readonly circuit: Circuit }) {
+    this.map =
+      course === undefined
+        ? null
+        : new RoundMap(mapShapes(course.track), {
+            line: course.circuit.points.map((p) => p.position),
+            width: ROAD * 2,
+          });
+    this.laps = course === undefined ? null : new Laps(course.circuit);
     this.message = root.querySelector<HTMLElement>('#message')!;
     this.stuck = root.querySelector<HTMLElement>('#stuck')!;
     this.help = root.querySelector<HTMLElement>('#help')!;
     const left = root.querySelector<HTMLElement>('#left')!;
     left.append(
-      this.map.element,
+      ...(this.map ? [this.map.element] : []),
       make(
         'p',
         { className: 'keys' },
@@ -49,7 +56,7 @@ export class Hud {
       prompt('Rewind', ['R'], ['y']),
       prompt('Look around', ['Mouse'], ['rs']),
     );
-    root.append(this.dial.element, this.telemetry.element, this.laps.element);
+    root.append(this.dial.element, this.telemetry.element, ...(this.laps ? [this.laps.element] : []));
   }
 
   /** What would help the car right now, or null if nothing is wrong. */
@@ -111,11 +118,11 @@ export class Hud {
   update(car: Car, dt: number, others: readonly Car[] = [], back = 0): void {
     this.explain(car);
     this.dial.update(car, this.units);
-    this.map.update(car, others, this.onCircuit);
+    this.map?.update(car, others, this.onCircuit);
     if (back > 0) this.telemetry.motion.rewind(back);
     this.telemetry.update(car, back > 0 ? 0 : dt, this.units);
-    if (back > 0) this.laps.rewind(car, back);
-    const finished = this.onCircuit && back === 0 ? this.laps.update(car, dt) : null;
+    if (back > 0) this.laps?.rewind(car, back);
+    const finished = this.onCircuit && back === 0 ? this.laps?.update(car, dt) : null;
     if (finished) this.say(finished);
     // Whoever gets this fast has found the pedals.
     if (Math.abs(car.speed) > 12) this.help.classList.add('done');

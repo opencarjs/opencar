@@ -50,7 +50,7 @@ export const BINDINGS: readonly { readonly name: string; readonly rows: readonly
     rows: [
       { name: 'Repair', keys: ['F'], pad: [] },
       { name: 'Back onto the wheels', keys: ['U'], pad: [] },
-      { name: 'Back to the start', keys: ['Backspace'], pad: [] },
+      { name: 'Back to the start, or onto the road', keys: ['Backspace'], pad: [] },
       { name: 'Day, evening, night', keys: ['N'], pad: [] },
     ],
   },

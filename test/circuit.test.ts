@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 
 import { ACCESS, Circuit, INFIELD, ROAD, SHOULDER } from '../examples/playground/circuit.js';
 import { Rivals } from '../examples/playground/Rivals.js';
@@ -100,3 +100,40 @@ it('lets the rivals race a lap without leaving the road or hitting each other', 
   rivals.amount = 0;
   player.dispose();
 }, 60_000);
+
+it('lets the rivals race from the start, around a player who still waits at the line', () => {
+  const player = new Car({}, { world });
+  player.reset({ position: circuit.place(START - 2, 0), quaternion: circuit.facing(START - 2) });
+  player.input.handbrake = 1;
+  const rivals = new Rivals(player, world, circuit),
+    before = player.position.clone(),
+    passes = [0, 0, 0];
+  rivals.amount = 3;
+  const near = rivals.cars.map(() => false);
+  const waiting = (): boolean => near.includes(true) || Math.min(...passes) === 0;
+  for (let t = 0; t < 150 && waiting(); t += 1 / 60) {
+    rivals.update(1 / 60);
+    rivals.cars.forEach((car, i) => {
+      const close = car.position.distanceTo(player.position) < 9;
+      if (close && !near[i]) passes[i]! += 1;
+      near[i] = close;
+    });
+  }
+  expect(Math.min(...passes)).toBeGreaterThanOrEqual(1);
+  expect(player.position.distanceTo(before)).toBeLessThan(0.3);
+  for (const car of [player, ...rivals.cars]) expect(car.simulation.softBody!.maxDamage).toBeLessThan(0.05);
+  rivals.amount = 0;
+  player.dispose();
+}, 60_000);
+
+it('lets a car that was staged for a crash roll into the player, also while the others race', () => {
+  const player = new Car({}, { world });
+  player.reset({ position: new Vector3(0, 0, -30), quaternion: new Quaternion() });
+  const rivals = new Rivals(player, world, circuit);
+  rivals.stage(0.5, 0, Math.PI, 16);
+  player.simulation.body.velocity.set(0, 0, 16);
+  for (let t = 0; t < 3; t += 1 / 60) rivals.update(1 / 60);
+  expect(player.simulation.softBody!.maxDamage).toBeGreaterThan(0.1);
+  rivals.amount = 0;
+  player.dispose();
+});

@@ -71,13 +71,13 @@ function drawing(): SVGElement {
   );
 }
 
-/** Everything that can be pressed, as a drawing of the controller and as lists. */
-export function controlsPage(): HTMLElement {
+/** Everything that can be pressed, as a drawing of the controller and as lists, without what this page does not have. */
+export function controlsPage(without: readonly string[] = []): HTMLElement {
   const page = make('div', { className: 'controls' });
   page.append(drawing());
   for (const { name, rows } of BINDINGS) {
     const body = make('tbody');
-    for (const { name: does, keys, pad } of rows) {
+    for (const { name: does, keys, pad } of rows.filter((row) => !without.includes(row.name))) {
       const buttons = make('td', {}, ...pad.map(padGlyph));
       if (pad.length === 0) buttons.append(make('span', { className: 'elsewhere', textContent: 'Menu' }));
       body.append(

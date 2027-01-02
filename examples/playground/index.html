@@ -20,9 +20,11 @@
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./hud/fonts.css" />
+    <link rel="stylesheet" href="./hud/ui.css" />
     <link rel="stylesheet" href="./style.css" />
   </head>
-  <body class="loading" data-device="keyboard">
+  <body class="loading">
     <script>
       // Whatever goes wrong before the first picture, such as a browser without WebGL, should not look like loading.
       {
@@ -42,29 +44,6 @@
       <span>Building the track</span>
     </div>
     <div id="drop"><p>Drop a track to drive on it</p></div>
-    <div id="hud">
-      <div id="left"></div>
-      <p id="help" class="keys"></p>
-      <div id="stuck" role="status"></div>
-      <div id="message" role="status" popover="manual"></div>
-    </div>
-    <dialog id="menu" aria-labelledby="menu-title">
-      <header>
-        <h1 id="menu-title">OpenCar</h1>
-        <kbd class="keyboard">Q</kbd><span class="gamepad"><span class="pad" data-button="lb"></span></span>
-        <div role="tablist" aria-labelledby="menu-title"></div>
-        <kbd class="keyboard">E</kbd><span class="gamepad"><span class="pad" data-button="rb"></span></span>
-        <button id="menu-close" type="button" aria-label="Close the menu"></button>
-      </header>
-      <div class="board">
-        <div role="tabpanel" tabindex="-1"></div>
-        <p id="menu-hint" aria-live="polite"></p>
-      </div>
-      <div class="stage"></div>
-      <footer>
-        <p id="menu-keys" class="keys"></p>
-      </footer>
-    </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
 </html>

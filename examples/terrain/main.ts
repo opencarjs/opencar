@@ -1,17 +1,29 @@
-/** Endless hills from a function that gives the height of each place. The car drives on it, and tiles around it show it. */
+/**
+ * Endless hills from a function that gives the height of each place. The car drives on it, and tiles around it show it.
+ * Gauges, menus and controls are those of the playground. For your own game, `DriverControls` is the short way.
+ */
 import {
   Car,
+  type CarConfigInput,
   ChaseCamera,
   CombinedWorld,
-  DriverControls,
   HeightWorld,
+  type HexColor,
   MeshWorld,
+  type PresetName,
   presets,
+  resolveCarConfig,
+  Rewind,
+  Rumble,
   TireEffects,
 } from 'opencarjs';
 import * as THREE from 'three';
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+import { lookWithMouse } from '../playground/controls.js';
+import { Cockpit, telemetryShortcut } from '../playground/hud/Cockpit.js';
+import { createTabs } from '../playground/settings.js';
 
 const { smoothstep } = THREE.MathUtils;
 const noise = new ImprovedNoise();
@@ -187,9 +199,40 @@ while (extendLand());
 const trees = new MeshWorld(land, {
   filter: (mesh) => mesh.geometry === trunk && mesh.parent!.position.distanceTo(center) < 1.5 * SIZE,
 });
-const car = new Car([presets.rally, { visuals: { headlights: false } }], {
-  world: new CombinedWorld(new HeightWorld(height, { surface }), trees),
+const world = new CombinedWorld(new HeightWorld(height, { surface }), trees);
+let preset: PresetName = 'rally',
+  /** How much the steering holds back around the middle: 1 is not at all. */
+  gentleness = 1.7,
+  volume = 1;
+const bend = (): CarConfigInput => ({
+  steering: { curve: Array.from({ length: 11 }, (_, i) => [i / 10, (i / 10) ** gentleness] as const) },
 });
+/** What this page changes about every car. Everything can break here, as in the playground, but slowly. */
+const HILLS: CarConfigInput = {
+  visuals: { headlights: false },
+  tireDamage: { flatSpots: true, wear: true, blowouts: true },
+  bodyDamage: { panels: true, glass: true },
+  fuel: { consumption: true, rate: 4 },
+  mechanicalDamage: {
+    leaks: true,
+    engine: true,
+    gears: true,
+    gearbox: true,
+    clutch: true,
+    differentials: true,
+    rate: 0.35,
+  },
+};
+const chosen = (): readonly CarConfigInput[] => [presets[preset], HILLS, bend(), { audio: { masterVolume: volume } }];
+const effects = new TireEffects(),
+  rumble = new Rumble();
+scene.add(effects);
+
+/** The car, and what has to know when it is exchanged. */
+let car = new Car(chosen(), { world }),
+  stock = resolveCarConfig(...chosen()),
+  film = new Rewind([car], { seconds: 30 }),
+  unwatch = effects.watch(car);
 scene.add(car);
 /** Puts the car back on the road, as far along as it is. */
 const toRoad = (): void => {
@@ -201,50 +244,164 @@ const toRoad = (): void => {
 };
 toRoad();
 
-// Dust, stones and the tracks that the car leaves.
-const effects = new TireEffects();
-effects.watch(car);
-scene.add(effects);
-const controls = new DriverControls({
-  bindings: { road: { keys: ['KeyR'], pad: ['view'] }, camera: { keys: ['KeyV'], pad: ['rightBumper'] } },
-  onAction: (action) => (action === 'road' ? toRoad() : chase.view++),
-});
-
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1500);
 const chase = new ChaseCamera(camera);
 const listener = new THREE.AudioListener();
 camera.add(listener);
+let sound = false;
+const turnSoundOn = (): void => {
+  sound = true;
+  void car.enableAudio(listener);
+};
 // Browsers only allow sound after a click or a key press.
-addEventListener('click', () => void car.enableAudio(listener), { once: true });
+for (const type of ['click', 'keydown']) addEventListener(type, () => sound || turnSoundOn());
 
-// On a phone: hold to drive, slide sideways to steer, and use a second finger to brake.
-let fingers = 0,
-  from = 0,
-  to = 0;
-for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const)
-  addEventListener(type, ({ touches }) => {
-    to = touches[0]?.clientX ?? 0;
-    if (fingers === 0 || touches.length < fingers) from = to;
-    fingers = touches.length;
-  });
+function choose(name: PresetName): void {
+  const { position, quaternion } = car;
+  preset = name;
+  unwatch();
+  car.dispose();
+  car = new Car(chosen(), { world, position, quaternion });
+  stock = resolveCarConfig(...chosen());
+  film = new Rewind([car], { seconds: 30 });
+  unwatch = effects.watch(car);
+  scene.add(car);
+  if (sound) turnSoundOn();
+}
+const repair = (): void => {
+  car.repair();
+  cockpit.hud.say('Repaired');
+};
+const recover = (): void => car.recover();
+const nextCamera = (): void => {
+  chase.view++;
+  cockpit.hud.say(chase.views[chase.view]!.name);
+};
+/** Whether the hills stand still behind the menu. They only do at speed, so that a parked car shows what you change. */
+let frozen = false;
+const cockpit = new Cockpit({
+  car: () => car,
+  actions: () => ({
+    shiftUp: () => car.shiftUp(),
+    shiftDown: () => car.shiftDown(),
+    camera: nextCamera,
+    reset: toRoad,
+    repair,
+    recover,
+    telemetry: () => cockpit.hud.telemetry.cycle(),
+    telemetryNext: () => cockpit.hud.telemetry.turn(1),
+    telemetryPrevious: () => cockpit.hud.telemetry.turn(-1),
+    quick: () => cockpit.openShortcuts(),
+    menu: () => cockpit.openMenu(),
+  }),
+  onDevice: (device) => {
+    // A controller button does not count as permission for sound.
+    if (device === 'gamepad' && !sound) cockpit.hud.say('Click once to turn the sound on');
+  },
+  onRest: (resting) => {
+    if (resting) frozen = car.simulation.body.velocity.length() > 1.5;
+    placePicture();
+  },
+});
+cockpit.furnish(
+  createTabs({
+    get car() {
+      return car;
+    },
+    get stock() {
+      return stock;
+    },
+    cars: Object.keys(presets) as PresetName[],
+    get preset() {
+      return preset;
+    },
+    choosePreset: (name) => name !== 'concept' && choose(name),
+    paintCar: (color: HexColor) => car.configure({ visuals: { paint: color } }),
+    get gentleness() {
+      return gentleness;
+    },
+    set gentleness(value: number) {
+      gentleness = value;
+      car.configure(bend());
+    },
+    get volume() {
+      return volume;
+    },
+    set volume(value: number) {
+      volume = value;
+      car.configure({ audio: { masterVolume: value } });
+    },
+    rig: chase,
+    hud: cockpit.hud,
+    rumble,
+    resume: () => cockpit.menu.close(),
+    restart: { label: 'Back onto the road', hint: 'Turns the car the right way, as far along as it is.', run: toRoad },
+    recover,
+    repair,
+    elsewhere: {
+      label: 'Race track',
+      hint: 'Lap times, rivals, weather and night, with the same cars. Opens another page.',
+      icon: 'track',
+      address: '/',
+    },
+  }),
+  // Clockwise from the top.
+  [
+    { label: 'Repair', icon: 'repair', run: repair },
+    { label: 'Onto the wheels', icon: 'flip', run: recover },
+    { label: 'Onto the road', icon: 'restart', run: toRoad },
+    { label: 'Camera', icon: 'camera', run: nextCamera, state: () => chase.views[chase.view]!.name, stays: true },
+    telemetryShortcut(cockpit),
+    {
+      label: 'Hazard lights',
+      icon: 'hazard',
+      state: () => (car.state.getState().lights.indicators === 'hazard' ? 'On' : 'Off'),
+      run: () => void car.send('indicators.hazard'),
+      stays: true,
+    },
+  ],
+);
+lookWithMouse(renderer.domElement, cockpit.controls);
 
+/** Moves the picture aside, so that the menu does not hide the car. */
+function placePicture(): void {
+  if (cockpit.menu.open && innerWidth > 900)
+    camera.setViewOffset(innerWidth, innerHeight, -cockpit.menu.width / 2, 0, innerWidth, innerHeight);
+  else camera.clearViewOffset();
+}
 const resize = (): void => {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  placePicture();
 };
 addEventListener('resize', resize);
 resize();
 
-let before = performance.now();
+/** Looking back over the left shoulder puts the camera in front of the car. */
+const SHOWROOM = { x: -0.5, y: -0.72 };
+let before = performance.now(),
+  rewinding = false;
+/** Drives on, or back in time. Returns how many seconds were taken back. */
+function move(dt: number): number {
+  if (!cockpit.controls.rewinding) {
+    rewinding = false;
+    car.update(dt);
+    film.record(dt);
+    return 0;
+  }
+  if (!rewinding) cockpit.hud.say(film.available > 0.5 ? 'Rewinding' : 'Nothing to rewind');
+  rewinding = true;
+  const back = film.back(dt * 2) ? dt * 2 : 0;
+  car.render(dt);
+  return back;
+}
 renderer.setAnimationLoop((now) => {
-  const dt = Math.max(0, now - before) / 1000;
+  const dt = Math.min(0.1, Math.max(0, now - before) / 1000);
   before = now;
-  controls.update(car, dt);
-  // Braking on drives backwards once the car stands still.
-  if (fingers > 0)
-    Object.assign(car.input, { throttle: +(fingers === 1), brake: +(fingers > 1), steer: (to - from) / 80 });
-  car.update(dt);
+  cockpit.read(car.input, dt);
+  const passed = cockpit.resting && frozen ? 0 : dt,
+    back = passed > 0 ? move(passed) : 0;
 
   // One tile per frame, so that none of them takes long.
   const { x, z } = car.position;
@@ -254,9 +411,26 @@ renderer.setAnimationLoop((now) => {
   }
   extendLand();
 
-  effects.update(dt);
-  chase.update(car, dt, controls.look);
+  effects.update(passed);
+  rumble.update(car, passed, cockpit.controls.gamepad);
+  // The menu shows the car from the front, except where you choose the camera.
+  const { look } = cockpit.controls,
+    showroom = cockpit.menu.open && cockpit.menu.current !== 'Settings' && chase.view < 2;
+  cockpit.element.classList.toggle('showroom', showroom);
+  chase.update(car, dt, showroom && look.x === 0 && look.y === 0 ? SHOWROOM : look);
+  cockpit.hud.update(car, passed, [], back);
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).addScaledVector(toSun, 110);
   renderer.render(scene, camera);
+});
+// For the browser console.
+Object.assign(window, {
+  opencar: {
+    cockpit,
+    camera,
+    choose,
+    get car() {
+      return car;
+    },
+  },
 });

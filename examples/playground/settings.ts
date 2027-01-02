@@ -30,7 +30,7 @@ import type { Units } from './hud/Dial.js';
 import { make } from './hud/dom.js';
 import type { IconName } from './hud/glyphs.js';
 import type { Hud } from './hud/Hud.js';
-import type { ActionRow, ChoiceRow, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
+import type { ActionRow, ChoiceRow, Group, RangeRow, Row, Tab, ToggleRow } from './hud/Menu.js';
 import { peaks } from './hud/readings.js';
 import { TELEMETRY_PAGES, type TelemetryMode } from './hud/Telemetry.js';
 import type { Picture, Quality } from './Picture.js';
@@ -108,48 +108,62 @@ const PICTURES: Readonly<Record<CarName, string>> = {
   concept: conceptPicture,
 };
 
+/** The time of day and the weather. */
+export interface Outside {
+  time: TimeOfDay;
+  weather: WeatherName;
+}
+/** What a page lets the menu work. Whatever it leaves out does not show up there. */
 export interface Game {
   readonly car: Car<readonly CarPart[]>;
   /** The chosen car before anything about it was changed in the menu. */
   readonly stock: CarConfig;
-  /** Closes the menu. */
-  resume(): void;
+  /** What there is to choose from. */
+  readonly cars: readonly CarName[];
   readonly preset: CarName;
   choosePreset(name: CarName): void;
   paintCar(paint: HexColor): void;
-  readonly feel: Feel;
-  chooseFeel(name: Feel): void;
   /** 1 turns the wheels as far as the stick, more holds back around the middle. */
   gentleness: number;
   /** 0 to 1. */
   volume: number;
-  readonly rig: CameraRig;
+  readonly rig: { view: number; shake: boolean };
   readonly hud: Hud;
-  time: TimeOfDay;
-  weather: WeatherName;
-  /** Occlusion, reflections, glow and blur, or none of them. */
-  readonly picture: Picture;
-  /** What is fitted to the car. Call `refit` after changing it. */
-  readonly extras: { wing: boolean; popUps: boolean };
-  refit(part: 'wing' | 'popUps'): void;
-  readonly rivals: Rivals;
-  reset(): void;
-  /** Puts the car among the ramps and the strips of ice and gravel. */
-  visitInfield(): void;
-  /** Drives on a track from a file, or on ours again. */
-  useTrack(file: File | null): void;
-  recover(): void;
-  /** Throws the car into an accident and closes the menu to watch it. */
-  stunt(kind: Stunt): void;
-  repair(): void;
   /** How much a controller shakes. */
   readonly rumble: { strength: number };
-  /** Whether the car drives itself. */
-  autopilot: boolean;
+  /** Closes the menu. */
+  resume(): void;
+  /** Back to a good place to drive on from. */
+  readonly restart: { readonly label: string; readonly hint: string; run(): void };
+  recover(): void;
+  repair(): void;
+  /** Another page to drive on. */
+  readonly elsewhere: {
+    readonly label: string;
+    readonly hint: string;
+    readonly icon: IconName;
+    readonly address: string;
+  };
+
+  readonly feels?: { readonly current: Feel; choose(name: Feel): void };
+  readonly outside?: Outside;
+  /** Occlusion, reflections, glow and blur, or none of them. */
+  readonly picture?: Picture;
+  /** What is fitted to the car. Call `refit` after changing it. */
+  readonly extras?: { wing: boolean; popUps: boolean; refit(part: 'wing' | 'popUps'): void };
+  readonly rivals?: Rivals;
   /** The best lap, which drives along. */
-  readonly ghosts: GhostLaps;
+  readonly ghosts?: GhostLaps;
+  /** Whether the car drives itself. */
+  readonly autopilot?: { on: boolean };
+  /** Puts the car among the ramps and the strips of ice and gravel. */
+  readonly visitInfield?: () => void;
+  /** Drives on a track from a file, or on ours again. */
+  readonly useTrack?: (file: File | null) => void;
+  /** Throws the car into an accident and closes the menu to watch it. */
+  readonly stunt?: (kind: Stunt) => void;
   /** Copies a link that brings others to this car as it is. */
-  share(): void;
+  readonly share?: () => void;
 }
 
 /** The concept car's licence asks for this. */
@@ -166,13 +180,13 @@ function credit(): HTMLElement {
   );
 }
 
-function pickTrack(game: Game): void {
+function pickTrack(use: (file: File) => void): void {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.glb';
   input.addEventListener('change', () => {
     const file = input.files?.[0];
-    if (file) game.useTrack(file);
+    if (file) use(file);
   });
   input.click();
 }
@@ -256,15 +270,20 @@ export function createTabs(game: Game): readonly Tab[] {
   };
 
   /** As they were before anybody touched them. */
-  const { blur } = game.picture,
-    { strength: vibration } = game.rumble;
-  const autopilot: ToggleRow = {
-    kind: 'toggle',
-    label: 'The car drives itself',
-    hint: 'Takes you around our track. Steer, brake or press the gas to take over.',
-    get: () => game.autopilot,
-    set: (on) => (game.autopilot = on),
-  };
+  const { strength: vibration } = game.rumble,
+    { picture, extras, rivals, ghosts, outside, feels, useTrack, stunt, visitInfield, share, elsewhere } = game,
+    blur = picture?.blur ?? 0;
+  const autopilot: readonly ToggleRow[] = game.autopilot
+    ? [
+        {
+          kind: 'toggle',
+          label: 'The car drives itself',
+          hint: 'Takes you around our track. Steer, brake or press the gas to take over.',
+          get: () => game.autopilot!.on,
+          set: (on) => (game.autopilot!.on = on),
+        },
+      ]
+    : [];
   const telemetry: ChoiceRow = {
     kind: 'choice',
     label: 'Telemetry',
@@ -334,9 +353,9 @@ export function createTabs(game: Game): readonly Tab[] {
               'repair',
             ),
             action(
-              'Back to the start line',
-              'Puts you and the others on the grid again. The lap starts over.',
-              andDrive(() => game.reset()),
+              game.restart.label,
+              game.restart.hint,
+              andDrive(() => game.restart.run()),
               'restart',
             ),
             action(
@@ -345,27 +364,30 @@ export function createTabs(game: Game): readonly Tab[] {
               andDrive(() => game.recover()),
               'flip',
             ),
-            action(
-              'Go to the infield',
-              'Ramps, bumps, and strips of ice and gravel to try things on.',
-              andDrive(() => game.visitInfield()),
-              'infield',
-            ),
-            action(
-              'Copy a link to this car',
-              'Whoever opens it gets this car with your tuning, weather and time of day.',
-              () => game.share(),
-              'share',
-            ),
-            action(
-              'Taxi through New York',
-              'Another demo: the same physics in a whole city. Leaves this page.',
-              () => location.assign('/newyork/'),
-              'taxi',
-            ),
+            ...(visitInfield
+              ? [
+                  action(
+                    'Go to the infield',
+                    'Ramps, bumps, and strips of ice and gravel to try things on.',
+                    andDrive(visitInfield),
+                    'infield',
+                  ),
+                ]
+              : []),
+            ...(share
+              ? [
+                  action(
+                    'Copy a link to this car',
+                    'Whoever opens it gets this car with your tuning, weather and time of day.',
+                    share,
+                    'share',
+                  ),
+                ]
+              : []),
+            action(elsewhere.label, elsewhere.hint, () => location.assign(elsewhere.address), elsewhere.icon),
           ],
         },
-        { rows: [telemetry, autopilot] },
+        { rows: [telemetry, ...autopilot] },
       ],
     },
     {
@@ -377,19 +399,16 @@ export function createTabs(game: Game): readonly Tab[] {
               kind: 'choice',
               label: 'Car',
               hint: 'Another car comes as it was built, without your tuning.',
-              options: [
-                ...(Object.keys(presets) as PresetName[]).map((value) => {
-                  const preset: CarConfigInput = presets[value];
-                  return { value, label: preset.name ?? defaultCarConfig.name, image: PICTURES[value] };
-                }),
-                { value: 'concept', label: 'Concept', image: PICTURES.concept },
-              ],
+              options: game.cars.map((value) => {
+                const preset: CarConfigInput = value === 'concept' ? { name: 'Concept' } : presets[value];
+                return { value, label: preset.name ?? defaultCarConfig.name, image: PICTURES[value] };
+              }),
               get: () => game.preset,
               set: (name) => game.choosePreset(name as CarName),
             },
           ],
           facts,
-          content: credit(),
+          ...(game.cars.includes('concept') && { content: credit() }),
         },
         {
           rows: [
@@ -401,21 +420,25 @@ export function createTabs(game: Game): readonly Tab[] {
               stock: () => game.stock.visuals.paint,
               set: (paint) => game.paintCar(paint as HexColor),
             },
-            {
-              kind: 'choice',
-              label: 'Feel',
-              hint: 'How real it drives, from forgiving to strict. Takes back your tuning and paint.',
-              options: [
-                { value: 'real', label: 'Real' },
-                { value: 'arcade', label: 'Arcade' },
-                { value: 'simcade', label: 'Simcade' },
-                { value: 'simulation', label: 'Simulation' },
-                { value: 'crash', label: 'Crash' },
-                { value: 'drift', label: 'Drift' },
-              ] satisfies readonly { value: Feel; label: string }[],
-              get: () => game.feel,
-              set: (name) => game.chooseFeel(name as Feel),
-            },
+            ...(feels
+              ? [
+                  {
+                    kind: 'choice',
+                    label: 'Feel',
+                    hint: 'How real it drives, from forgiving to strict. Takes back your tuning and paint.',
+                    options: [
+                      { value: 'real', label: 'Real' },
+                      { value: 'arcade', label: 'Arcade' },
+                      { value: 'simcade', label: 'Simcade' },
+                      { value: 'simulation', label: 'Simulation' },
+                      { value: 'crash', label: 'Crash' },
+                      { value: 'drift', label: 'Drift' },
+                    ] satisfies readonly { value: Feel; label: string }[],
+                    get: () => feels.current,
+                    set: (name) => feels.choose(name as Feel),
+                  } satisfies ChoiceRow,
+                ]
+              : []),
           ],
         },
         {
@@ -477,19 +500,21 @@ export function createTabs(game: Game): readonly Tab[] {
               stock: () => game.stock.audio.engine.model,
               set: (model) => game.car.configure({ audio: { engine: { model: model as EngineModelId } } }),
             },
-            ...(['wing', 'popUps'] as const).map((name): ToggleRow => ({
-              kind: 'toggle',
-              label: name === 'wing' ? 'Active rear wing' : 'Pop-up headlights',
-              hint:
-                name === 'wing'
-                  ? 'Rises with speed and brakes with you. Fits the GT and the Muscle.'
-                  : 'They fold out with the headlights. Fits the GT.',
-              get: () => game.extras[name],
-              set: (on) => {
-                game.extras[name] = on;
-                game.refit(name);
-              },
-            })),
+            ...(extras
+              ? (['wing', 'popUps'] as const).map((name): ToggleRow => ({
+                  kind: 'toggle',
+                  label: name === 'wing' ? 'Active rear wing' : 'Pop-up headlights',
+                  hint:
+                    name === 'wing'
+                      ? 'Rises with speed and brakes with you. Fits the GT and the Muscle.'
+                      : 'They fold out with the headlights. Fits the GT.',
+                  get: () => extras[name],
+                  set: (on) => {
+                    extras[name] = on;
+                    extras.refit(name);
+                  },
+                }))
+              : []),
           ],
         },
         {
@@ -707,35 +732,39 @@ export function createTabs(game: Game): readonly Tab[] {
     {
       name: 'World',
       groups: [
-        {
-          name: 'Sky',
-          rows: [
-            {
-              kind: 'choice',
-              label: 'Weather',
-              hint: 'The road gets wet within seconds, with puddles to avoid. It dries a little slower.',
-              options: [
-                { value: 'dry', label: 'Dry' },
-                { value: 'damp', label: 'Damp' },
-                { value: 'rain', label: 'Rain' },
-                { value: 'storm', label: 'Storm' },
-              ] satisfies readonly { value: WeatherName; label: string }[],
-              get: () => game.weather,
-              set: (weather) => (game.weather = weather as WeatherName),
-            },
-            {
-              kind: 'choice',
-              label: 'Time of day',
-              options: [
-                { value: 'day', label: 'Day' },
-                { value: 'evening', label: 'Evening' },
-                { value: 'night', label: 'Night' },
-              ] satisfies readonly { value: TimeOfDay; label: string }[],
-              get: () => game.time,
-              set: (time) => (game.time = time as TimeOfDay),
-            },
-          ],
-        },
+        ...(outside
+          ? [
+              {
+                name: 'Sky',
+                rows: [
+                  {
+                    kind: 'choice',
+                    label: 'Weather',
+                    hint: 'The road gets wet within seconds, with puddles to avoid. It dries a little slower.',
+                    options: [
+                      { value: 'dry', label: 'Dry' },
+                      { value: 'damp', label: 'Damp' },
+                      { value: 'rain', label: 'Rain' },
+                      { value: 'storm', label: 'Storm' },
+                    ] satisfies readonly { value: WeatherName; label: string }[],
+                    get: () => outside.weather,
+                    set: (weather) => (outside.weather = weather as WeatherName),
+                  },
+                  {
+                    kind: 'choice',
+                    label: 'Time of day',
+                    options: [
+                      { value: 'day', label: 'Day' },
+                      { value: 'evening', label: 'Evening' },
+                      { value: 'night', label: 'Night' },
+                    ] satisfies readonly { value: TimeOfDay; label: string }[],
+                    get: () => outside.time,
+                    set: (time) => (outside.time = time as TimeOfDay),
+                  },
+                ],
+              } satisfies Group,
+            ]
+          : []),
         {
           name: 'Temperature',
           rows: [
@@ -774,7 +803,7 @@ export function createTabs(game: Game): readonly Tab[] {
             {
               kind: 'range',
               label: 'Comes from',
-              hint: '0° is from ahead on the start line, 90° from the right.',
+              hint: '0° is from ahead at the start, 90° from the right.',
               min: 0,
               max: 360,
               get: () => wind.from,
@@ -805,66 +834,74 @@ export function createTabs(game: Game): readonly Tab[] {
             },
           ],
         },
-        {
-          name: 'Track',
-          rows: [
-            action(
-              'Your own track (.glb)',
-              'Any 3D model you can drive on. You can also drop the file on the page.',
-              () => pickTrack(game),
-            ),
-            action('Back to our track', 'Brings the circuit, the lap times and the others back.', () =>
-              game.useTrack(null),
-            ),
-          ],
-        },
+        ...(useTrack
+          ? [
+              {
+                name: 'Track',
+                rows: [
+                  action(
+                    'Your own track (.glb)',
+                    'Any 3D model you can drive on. You can also drop the file on the page.',
+                    () => pickTrack(useTrack),
+                  ),
+                  action('Back to our track', 'Brings the circuit, the lap times and the others back.', () =>
+                    useTrack(null),
+                  ),
+                ],
+              } satisfies Group,
+            ]
+          : []),
       ],
     },
-    {
-      name: 'Rivals',
-      groups: [
-        {
-          name: 'Other cars',
-          rows: [
-            {
-              kind: 'choice',
-              label: 'How many',
-              hint: 'Each one costs about as much computing time as yours.',
-              options: ['0', '1', '2', '3', '4'].map((value) => ({ value, label: value })),
-              get: () => String(game.rivals.amount),
-              set: (amount) => (game.rivals.amount = Number(amount)),
-            },
-            {
-              kind: 'choice',
-              label: 'What they do',
-              options: [
-                { value: 'parked', label: 'Wait' },
-                { value: 'race', label: 'Race' },
-                { value: 'chase', label: 'Chase you' },
-              ],
-              get: () => game.rivals.mode,
-              set: (mode) => (game.rivals.mode = mode as RivalMode),
-            },
-            action('Back to the grid', 'Only the others. You stay where you are.', () => game.rivals.reset()),
-          ],
-        },
-        {
-          name: 'Your best lap',
-          rows: [
-            {
-              kind: 'toggle',
-              label: 'Ghost drives along',
-              hint: 'A see-through car shows your best lap on our track.',
-              get: () => game.ghosts.enabled,
-              set: (on) => (game.ghosts.enabled = on),
-            },
-            action('Forget the best lap', 'The next lap becomes the best. This cannot be undone.', () =>
-              game.ghosts.forget(),
-            ),
-          ],
-        },
-      ],
-    },
+    ...(rivals && ghosts
+      ? [
+          {
+            name: 'Rivals',
+            groups: [
+              {
+                name: 'Other cars',
+                rows: [
+                  {
+                    kind: 'choice',
+                    label: 'How many',
+                    hint: 'Each one costs about as much computing time as yours.',
+                    options: ['0', '1', '2', '3', '4'].map((value) => ({ value, label: value })),
+                    get: () => String(rivals.amount),
+                    set: (amount) => (rivals.amount = Number(amount)),
+                  },
+                  {
+                    kind: 'choice',
+                    label: 'What they do',
+                    options: [
+                      { value: 'parked', label: 'Wait' },
+                      { value: 'race', label: 'Race' },
+                      { value: 'chase', label: 'Chase you' },
+                    ],
+                    get: () => rivals.mode,
+                    set: (mode) => (rivals.mode = mode as RivalMode),
+                  },
+                  action('Back to the grid', 'Only the others. You stay where you are.', () => rivals.reset()),
+                ],
+              },
+              {
+                name: 'Your best lap',
+                rows: [
+                  {
+                    kind: 'toggle',
+                    label: 'Ghost drives along',
+                    hint: 'A see-through car shows your best lap on our track.',
+                    get: () => ghosts.enabled,
+                    set: (on) => (ghosts.enabled = on),
+                  },
+                  action('Forget the best lap', 'The next lap becomes the best. This cannot be undone.', () =>
+                    ghosts.forget(),
+                  ),
+                ],
+              },
+            ],
+          } satisfies Tab,
+        ]
+      : []),
     {
       name: 'Damage',
       groups: [
@@ -986,18 +1023,22 @@ export function createTabs(game: Game): readonly Tab[] {
             action('Seal leaks and fill up', 'Only the fluids and the fuel.', () => game.car.refill()),
           ],
         },
-        {
-          name: 'Crash on purpose',
-          rows: (
-            [
-              ['headOn', 'Head-on', 'Another car comes straight at you.'],
-              ['sideOn', 'From the side', 'You drive into the side of another car.'],
-              ['blowover', 'Blowover', 'The air gets under the nose at 300 km/h and lifts the car.'],
-              ['rollover', 'Rollover', 'The car slides sideways into gravel and digs in.'],
-              ['kerb', 'Trip over a kerb', 'The car slides sideways into a kerb.'],
-            ] as const
-          ).map(([kind, label, hint]) => action(label, hint, () => game.stunt(kind))),
-        },
+        ...(stunt
+          ? [
+              {
+                name: 'Crash on purpose',
+                rows: (
+                  [
+                    ['headOn', 'Head-on', 'Another car comes straight at you.'],
+                    ['sideOn', 'From the side', 'You drive into the side of another car.'],
+                    ['blowover', 'Blowover', 'The air gets under the nose at 300 km/h and lifts the car.'],
+                    ['rollover', 'Rollover', 'The car slides sideways into gravel and digs in.'],
+                    ['kerb', 'Trip over a kerb', 'The car slides sideways into a kerb.'],
+                  ] as const
+                ).map(([kind, label, hint]) => action(label, hint, () => stunt(kind))),
+              } satisfies Group,
+            ]
+          : []),
         {
           name: 'Break something',
           rows: [
@@ -1073,7 +1114,7 @@ export function createTabs(game: Game): readonly Tab[] {
               set: (value) => (game.gentleness = 3 - 2 * value),
               format: fixed(0, ' %', 100),
             },
-            autopilot,
+            ...autopilot,
           ],
         },
         {
@@ -1154,28 +1195,32 @@ export function createTabs(game: Game): readonly Tab[] {
               () => game.rig.view,
               (i) => (game.rig.view = i),
             ),
-            {
-              kind: 'choice',
-              label: 'Graphics',
-              hint: 'Fast leaves out reflections, glow, blur and grass.',
-              options: [
-                { value: 'fine', label: 'Fine' },
-                { value: 'plain', label: 'Fast' },
-              ] satisfies readonly { value: Quality; label: string }[],
-              get: () => game.picture.quality,
-              set: (quality) => (game.picture.quality = quality as Quality),
-            },
-            {
-              kind: 'range',
-              label: 'Blur at speed',
-              hint: 'Only with fine graphics.',
-              min: 0,
-              max: 1,
-              get: () => game.picture.blur,
-              stock: () => blur,
-              set: (amount) => (game.picture.blur = amount),
-              format: fixed(0, ' %', 100),
-            },
+            ...(picture
+              ? ([
+                  {
+                    kind: 'choice',
+                    label: 'Graphics',
+                    hint: 'Fast leaves out reflections, glow, blur and grass.',
+                    options: [
+                      { value: 'fine', label: 'Fine' },
+                      { value: 'plain', label: 'Fast' },
+                    ] satisfies readonly { value: Quality; label: string }[],
+                    get: () => picture.quality,
+                    set: (quality) => (picture.quality = quality as Quality),
+                  },
+                  {
+                    kind: 'range',
+                    label: 'Blur at speed',
+                    hint: 'Only with fine graphics.',
+                    min: 0,
+                    max: 1,
+                    get: () => picture.blur,
+                    stock: () => blur,
+                    set: (amount) => (picture.blur = amount),
+                    format: fixed(0, ' %', 100),
+                  },
+                ] satisfies Row[])
+              : []),
             {
               kind: 'toggle',
               label: 'Camera shake',
@@ -1213,6 +1258,6 @@ export function createTabs(game: Game): readonly Tab[] {
         },
       ],
     },
-    { name: 'Controls', groups: [{ content: controlsPage() }] },
+    { name: 'Controls', groups: [{ content: controlsPage(game.outside ? [] : ['Day, evening, night']) }] },
   ];
 }
