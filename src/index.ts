@@ -99,4 +99,5 @@ export { Route, type RouteOptions, type RoutePoint, type RouteSpot } from './dri
 export * from './extras/index.js';
 export * from './net/index.js';
 export { CombinedWorld } from './world/CombinedWorld.js';
+export { createRoad, type RoadOptions } from './world/road.js';
 export { type HeightGridOptions, HeightWorld, type HeightWorldOptions } from './world/HeightWorld.js';

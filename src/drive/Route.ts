@@ -1,6 +1,6 @@
-import { CatmullRomCurve3, Quaternion, Vector3 } from 'three';
+import { CatmullRomCurve3, Euler, Quaternion, Vector3 } from 'three';
 
-import { clamp, lerp } from '../physics/math.js';
+import { clamp, DEG, lerp } from '../physics/math.js';
 import { middleLine, racingLine, type RouteLine } from './line.js';
 
 /** A place as three.js has it, or as plain numbers. */
@@ -11,6 +11,19 @@ export interface RouteOptions {
   readonly closed?: boolean;
   /** Width of the road in metres, everywhere the same or one for each point you give. Defaults to 8. */
   readonly width?: number | readonly number[];
+  /**
+   * How far the road leans, in degrees, everywhere the same or one for each point you give. Positive leans to the left:
+   * banked in bends to the left, and off-camber in bends to the right. Defaults to 0. Drivers see by themselves how
+   * the ground leans. This is for `place`, `facing` and `createRoad`.
+   */
+  readonly bank?: number | readonly number[];
+  /** How far each half falls away from the middle, in degrees, so that rain runs off. Real roads have 1 to 2. Defaults to 0. */
+  readonly crown?: number;
+  /**
+   * What is as high as your points say: the `'middle'` of the road, or its `'lowerEdge'`, for a road on flat ground,
+   * which a lean would otherwise push into it. Defaults to the middle.
+   */
+  readonly pivot?: 'middle' | 'lowerEdge';
   /** Metres between the points it works with, about. Less is more exact and slower to set up. Defaults to 2. */
   readonly spacing?: number;
 }
@@ -25,13 +38,14 @@ export interface RouteSpot {
   readonly away: number;
 }
 
-const UP = new Vector3(0, 1, 0);
 /** Points closer together than this, in metres, count as one. */
 const SAME = 0.01;
 /** How many points make up the widest steps of the racing line. Their number is a multiple of it. */
 const COARSEST = 8;
 /** Metres to both sides in which {@link Route.nearest} looks first if it knows where something was. */
 const NEARBY = 30;
+/** A road begins and ends to lean smoothly, over this many metres to both sides. */
+const EASING = 6;
 
 /**
  * A road as a line down its middle, in the direction of travel, and how wide it is there.
@@ -55,31 +69,49 @@ export class Route {
   readonly headings: readonly number[];
   /** How much the road bends at each point, in 1/m. Positive turns left. */
   readonly curvature: readonly number[];
+  /** How far the road leans at each point, in radians. Positive leans to the left. */
+  readonly banks: readonly number[];
   /** Level unit vectors to the left. */
   readonly lefts: readonly Vector3[];
+  /** How far the middle of the road was lifted at each point to keep its lower edge where it was, in metres. */
+  readonly lifts: readonly number[];
+  /** Metres that the road falls for each metre away from its middle. */
+  private readonly fall: number;
   private readonly racingLines = new Map<number, RouteLine>();
   private readonly lanes = new Map<number, RouteLine>();
 
   /** @throws {RangeError} if the points do not make a road. */
-  constructor(points: readonly RoutePoint[], { closed = false, width = 8, spacing = 2 }: RouteOptions = {}) {
+  constructor(
+    points: readonly RoutePoint[],
+    { closed = false, width = 8, bank = 0, crown = 0, pivot = 'middle', spacing = 2 }: RouteOptions = {},
+  ) {
+    if (!(Math.abs(crown) <= 20)) throw new RangeError(`The crown must be within 20 degrees, got ${crown}`);
+    if (typeof bank !== 'number' && bank.length !== points.length)
+      throw new RangeError(`There must be one bank for each point: got ${bank.length} for ${points.length}`);
     if (typeof width !== 'number' && width.length !== points.length)
       throw new RangeError(`There must be one width for each point: got ${width.length} for ${points.length}`);
     if (!(spacing > 0)) throw new RangeError(`\`spacing\` must be above 0, got ${spacing}`);
     const places: Vector3[] = [],
-      wide: number[] = [];
+      wide: number[] = [],
+      leaning: number[] = [];
     points.forEach((point, i) => {
       const place = point instanceof Vector3 ? point.clone() : new Vector3(...point),
-        w = typeof width === 'number' ? width : width[i]!;
+        w = typeof width === 'number' ? width : width[i]!,
+        lean = typeof bank === 'number' ? bank : bank[i]!;
       if (!Number.isFinite(place.length())) throw new RangeError(`Point ${i} of the route is not a place`);
       if (!(w > 0 && w < Infinity)) throw new RangeError(`The width at point ${i} must be above 0, got ${w}`);
+      if (!(Math.abs(lean) <= 60))
+        throw new RangeError(`The bank at point ${i} must be within 60 degrees, got ${lean}`);
       if (places.at(-1) && place.distanceTo(places.at(-1)!) < SAME) return;
       places.push(place);
       wide.push(w);
+      leaning.push(lean * DEG);
     });
     // Many give the first point again to close the loop.
     if (closed && places.length > 1 && places[0]!.distanceTo(places.at(-1)!) < SAME) {
       places.pop();
       wide.pop();
+      leaning.pop();
     }
     const least = closed ? 3 : 2;
     if (places.length < least)
@@ -94,14 +126,30 @@ export class Route {
       count = closed ? steps : steps + 1;
     this.spacing = this.length / steps;
     const spans = closed ? places.length : places.length - 1,
-      widths: number[] = [];
+      widths: number[] = [],
+      banks: number[] = [];
     this.points = Array.from({ length: count }, (_, i) => {
       const t = curve.getUtoTmapping(i / steps, 0),
         from = Math.min(Math.floor(t * spans), spans - 1);
-      widths.push(lerp(wide[from]!, wide[(from + 1) % wide.length]!, t * spans - from));
+      const to = (from + 1) % wide.length;
+      widths.push(lerp(wide[from]!, wide[to]!, t * spans - from));
+      banks.push(lerp(leaning[from]!, leaning[to]!, t * spans - from));
       return curve.getPoint(t);
     });
     this.widths = widths;
+    const reach = Math.round(EASING / this.spacing);
+    this.banks = banks.map((_, i) => {
+      let sum = 0;
+      for (let k = -reach; k <= reach; k++) sum += banks[this.index(i + k)]!;
+      return sum / (2 * reach + 1);
+    });
+    this.fall = Math.tan(crown * DEG);
+    this.lifts = widths.map((across, i) =>
+      pivot === 'lowerEdge' ? Math.max(0, (across / 2) * (Math.tan(Math.abs(this.banks[i]!)) + this.fall)) : 0,
+    );
+    this.points.forEach((point, i) => {
+      point.y += this.lifts[i]!;
+    });
     this.headings = this.points.map((_, i) => {
       const a = this.points[this.index(i - 1)]!,
         b = this.points[this.index(i + 1)]!;
@@ -142,7 +190,14 @@ export class Route {
       a = this.index(i),
       b = this.index(i + 1);
     out.lerpVectors(this.points[a]!, this.points[b]!, at - i);
-    return out.addScaledVector(this.lefts[a]!, left * (1 - at + i)).addScaledVector(this.lefts[b]!, left * (at - i));
+    out.addScaledVector(this.lefts[a]!, left * (1 - at + i)).addScaledVector(this.lefts[b]!, left * (at - i));
+    out.y += lerp(this.rise(a, left), this.rise(b, left), at - i);
+    return out;
+  }
+
+  /** How much higher than its middle the road is at a point, this many metres to the left. Negative is lower. */
+  rise(point: number, left: number): number {
+    return -left * Math.tan(this.banks[point]!) - Math.abs(left) * this.fall;
   }
 
   /** Direction of travel there, as an angle about the y axis. */
@@ -154,9 +209,13 @@ export class Route {
     return a + (turn - 2 * Math.PI * Math.round(turn / (2 * Math.PI))) * (at - i);
   }
 
-  /** Turns a car into the direction of travel. */
+  /** Turns a car into the direction of travel, and lays it flat on the road. */
   facing(distance: number): Quaternion {
-    return new Quaternion().setFromAxisAngle(UP, this.heading(distance));
+    const ahead = this.place(distance + this.spacing).sub(this.place(distance - this.spacing)),
+      climb = Math.atan2(ahead.y, Math.hypot(ahead.x, ahead.z));
+    return new Quaternion().setFromEuler(
+      new Euler(-climb, this.heading(distance), -this.read(this.banks, distance), 'YXZ'),
+    );
   }
 
   /** How much of the route lies behind there, from 0 to 1. */

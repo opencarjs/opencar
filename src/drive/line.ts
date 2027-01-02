@@ -82,7 +82,11 @@ const BENDS = [
 
 function measure(route: Route, offsets: readonly number[]): RouteLine {
   const n = route.points.length,
-    points = route.points.map((p, i) => new Vector3().copy(p).addScaledVector(route.lefts[i]!, offsets[i]!)),
+    points = route.points.map((p, i) => {
+      const point = new Vector3().copy(p).addScaledVector(route.lefts[i]!, offsets[i]!);
+      point.y += route.rise(i, offsets[i]!);
+      return point;
+    }),
     next = (i: number): Vector3 => points[route.index(i)]!;
   const steps = points.map((p, i) => p.distanceTo(next(i + 1)));
   const turns = points.map((p, i) => {

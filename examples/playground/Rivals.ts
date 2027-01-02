@@ -52,7 +52,7 @@ export class Rivals extends Group {
     super();
     this.route = new Route(
       circuit.points.map((point) => point.position),
-      { closed: true, width: 2 * ROAD },
+      { closed: true, width: 2 * ROAD, bank: circuit.leans },
     );
     this.group.add(player);
   }

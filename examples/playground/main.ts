@@ -699,7 +699,7 @@ function setAutopilot(on: boolean): void {
   else {
     route ??= new Route(
       circuit.points.map((p) => p.position),
-      { closed: true, width: ROAD * 2 },
+      { closed: true, width: ROAD * 2, bank: circuit.leans },
     );
     driven = car;
     autopilot = new AutoDriver(car, route, { skill: 0.95 });

@@ -18,10 +18,22 @@ const world: VehicleWorld = {
     const along = point
       ? (origin.x - point.position.x) * point.forward.x + (origin.z - point.position.z) * point.forward.z
       : 0;
+    const across = point
+      ? (origin.x - point.position.x) * point.left.x + (origin.z - point.position.z) * point.left.z
+      : 0;
     const slope = near ? (circuit.point(near.index + 1).position.y - point!.position.y) / circuit.spacing : 0;
-    const distance = (origin.y - (point ? point.position.y + slope * along : 0)) / -direction.y;
+    // A slanted ray meets ground that rises towards it sooner.
+    const towards = point ? slope * direction.dot(point.forward) + point.bank * direction.dot(point.left) : 0;
+    const distance =
+      (origin.y - (point ? point.position.y + slope * along + point.bank * across : 0)) / (towards - direction.y);
     if (distance < 0 || distance > max) return false;
     hit.distance = distance;
+    if (point)
+      hit.normal
+        .set(0, 1, 0)
+        .addScaledVector(point.forward, -slope)
+        .addScaledVector(point.left, -point.bank)
+        .normalize();
     hit.surface = near && near.distance < ROAD + 1.5 ? 'asphalt' : 'grass';
     return true;
   },
@@ -50,7 +62,8 @@ describe('the circuit', () => {
         // Past the centre of a tight bend, another part of the road is nearer.
         if (circuit.points[i]!.curvature * across > 0.7) continue;
         const p = circuit.place(i, across);
-        expect(circuit.ground(p.x, p.z)).toBeWithin(p.y - 0.2, p.y - 0.02);
+        // Under a banked road, it lies deeper.
+        expect(circuit.ground(p.x, p.z)).toBeWithin(p.y - 0.2 - 2 * Math.abs(circuit.points[i]!.bank), p.y - 0.02);
       }
     expect(circuit.ground(0, 30)).toBeCloseTo(-0.1, 6);
     for (let x = ACCESS.from + 2; x < INFIELD.x0; x += 4) expect(circuit.ground(x, ACCESS.z)).toBeWithin(-0.2, 0.01);

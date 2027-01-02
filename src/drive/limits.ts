@@ -49,6 +49,8 @@ export class CarLimits {
   readonly gravity: number;
   /** Above this, in m/s, the tires float on the water and nobody can steer any more. */
   readonly floats: number;
+  /** For each axle: its share of the weight, and how much grip on paper its tires lose to their share of that. */
+  private readonly axles: readonly { readonly share: number; readonly sensitivity: number; readonly used: number }[];
 
   constructor(
     private readonly config: CarConfig,
@@ -62,6 +64,11 @@ export class CarLimits {
     this.fullPedal = (frontForce + rearForce) / chassis.mass;
     // Never 0, because it is divided by.
     this.gravity = Math.max(0.1, config.simulation.gravity);
+    this.axles = (['front', 'rear'] as const).map((axle) => {
+      const share = axle === 'front' ? chassis.frontWeight : 1 - chassis.frontWeight,
+        { loadSensitivity: sensitivity, nominalLoad } = tires[axle];
+      return { share, sensitivity, used: (sensitivity * share * chassis.mass * this.gravity) / 2 / nominalLoad };
+    });
     this.table = Array.from({ length: FASTEST / STEP + 1 }, (_, i) =>
       work(config, ground, Math.max(0.5, i * STEP), frontForce, rearForce),
     );
@@ -77,15 +84,50 @@ export class CarLimits {
   }
 
   /**
+   * What the tires have to push to the left in a bend, in m/s^2. On a road that leans into it, the weight of the car
+   * does a part of that, and on one that leans the other way the tires have to hold the weight as well.
+   * @param curvature of the bend in 1/m, positive to the left
+   * @param lean of the road in radians, positive to the left
+   */
+  push(curvature: number, speed: number, lean: number): number {
+    return speed * speed * curvature * Math.cos(lean) - this.gravity * Math.sin(lean);
+  }
+
+  /** How hard the bend presses the car onto a road that leans, as a multiple of its weight. */
+  press(curvature: number, speed: number, lean: number): number {
+    return Math.max(0.1, Math.cos(lean) + (speed * speed * curvature * Math.sin(lean)) / this.gravity);
+  }
+
+  /** How much more grip there is under this much of the car's weight. Twice the weight gives less than twice the grip. */
+  gain(press: number): number {
+    const { axles } = this;
+    let sum = 0;
+    for (const { share, sensitivity, used } of axles)
+      sum += (share * (1 + sensitivity - used * press)) / (1 + sensitivity - used);
+    return press * clamp(sum, 0.5, 1.3);
+  }
+
+  /** Share of the grip in bends that is in use, from 0 to 1 and beyond. */
+  used(curvature: number, speed: number, lean: number): number {
+    return (
+      Math.abs(this.push(curvature, speed, lean)) /
+      Math.max(0.1, this.at('cornering', speed) * this.gain(this.press(curvature, speed, lean)))
+    );
+  }
+
+  /**
    * How far to turn the front wheels for a bend, in radians. Tires only push sideways while they slip a little, and
    * those at the front and at the rear not by the same amount.
    * @param curvature of the bend in 1/m, positive to the left
+   * @param lean of the road in radians, positive to the left
    */
-  steering(curvature: number, speed: number): number {
+  steering(curvature: number, speed: number, lean = 0): number {
     const { chassis, tires } = this.config,
-      pull = speed * speed * Math.abs(curvature),
-      slip = (axle: 'front' | 'rear'): number => slipFor(pull / this.at(axle, speed)) * tires[axle].peakSlipAngle * DEG;
-    return Math.atan(chassis.wheelbase * curvature) + Math.sign(curvature) * (slip('front') - slip('rear'));
+      push = this.push(curvature, speed, lean),
+      gain = this.gain(this.press(curvature, speed, lean)),
+      slip = (axle: 'front' | 'rear'): number =>
+        slipFor(Math.abs(push) / (this.at(axle, speed) * gain)) * tires[axle].peakSlipAngle * DEG;
+    return Math.atan(chassis.wheelbase * curvature) + Math.sign(push) * (slip('front') - slip('rear'));
   }
 
   /** Whether the front wheels turn far enough at this speed for a bend. */

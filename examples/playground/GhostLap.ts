@@ -12,7 +12,8 @@ interface Record_ {
   /** The car it was driven with, as a link holds it. */
   readonly car: string;
 }
-const KEY = 'opencar best lap 1';
+// The number goes up when the track changes, because old ghosts would drive beside it.
+const KEY = 'opencar best lap 2';
 
 /** Records every lap and lets the best one drive along, see-through, until it is beaten. */
 export class GhostLaps extends Group {
