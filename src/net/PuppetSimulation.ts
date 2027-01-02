@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import type { CarConfig } from '../config/index.js';
 import type { CarPart } from '../parts/part.js';
 import { CarSimulation } from '../physics/CarSimulation.js';
+import { gather } from '../physics/Coat.js';
 import { clamp, clamp01, RPM } from '../physics/math.js';
 import { soak, waterAt } from '../physics/Rain.js';
 import type { Wheel } from '../physics/Wheel.js';
@@ -159,12 +160,26 @@ export class PuppetSimulation extends CarSimulation {
       .applyQuaternion(this.quaternion)
       .add(this.position)
       .addScaledVector(w.contactNormal, w.compression - w.rollingRadius + w.deflection);
+    this.showGround(w);
+    // Dirt does not travel either. This wheel drives over the same ground, so it gets as dirty by itself.
+    const { coat } = tire;
+    gather(
+      coat,
+      w,
+      this.body.velocity.length(),
+      at(NUMBER.sliding),
+      this.config.surfaces[coat.of],
+      Math.min(time, 0.1),
+    );
+  }
+
+  private showGround(w: Wheel): void {
     if (!w.grounded) return w.dryOff();
     // Rain does not travel, because whoever shows this car knows the weather. Spray and sound live on this.
     const { rain } = this.state.getState(),
       { x, z } = w.contactPoint;
     w.waterDepth = rain.water + rain.puddles > 0 ? waterAt(rain, x, z) : 0;
-    soak(w.wet, w.waterDepth, this.body.velocity.length(), w.load, tire.wear, t, w.surface);
+    soak(w.wet, w.waterDepth, this.body.velocity.length(), w.load, w.tire.wear, w.tireConfig, w.surface);
   }
 
   private showDrivetrain({ numbers, steps }: CarFrame): void {

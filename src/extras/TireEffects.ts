@@ -7,8 +7,20 @@ import { type Cloud, Clouds } from './Clouds.js';
 import { createNoise } from './noise.js';
 import { type PieceKind, pieceLife, Pieces, SPARK_LIFE } from './Pieces.js';
 import { SkidMarks, Trail } from './SkidMarks.js';
-import { AT, footOf, footprintOf, inkOf, LOOSE, nothing, slideOf, type Thrown, thrownBy, wetnessOf } from './slides.js';
-import { type SurfaceLook, SurfaceLooks } from './surfaceLooks.js';
+import {
+  AT,
+  footOf,
+  footprintOf,
+  inkOf,
+  LOOSE,
+  nothing,
+  slideOf,
+  type Thrown,
+  thrownBy,
+  tracksOf,
+  wetnessOf,
+} from './slides.js';
+import { type FullLook, type SurfaceLook, SurfaceLooks } from './surfaceLooks.js';
 
 /** All cars share these amounts. Once one is used up, the oldest makes room, so more cars never cost more memory. */
 export interface TireEffectsOptions {
@@ -102,6 +114,7 @@ export class TireEffects extends Group {
   private readonly at = new Vector3();
   private readonly velocity = new Vector3();
   private readonly axle = new Vector3();
+  private readonly tint = new Color();
   /** What all cars ask for, as the number that would be in the air at once. */
   private readonly asked = { puffs: 0, pieces: 0, sparks: 0 };
   private gone = false;
@@ -254,12 +267,18 @@ export class TireEffects extends Group {
       const bare = w.tire.bare > 0.5,
         look = this.looks.of(w.surfaceName, w.surface),
         wet = w.surface.looseness < LOOSE ? wetnessOf(w) : 0,
-        strength = track.ink < 0.03 ? 0 : 0.78 * track.ink * (bare ? 1 : 1 - 0.75 * wet);
+        rubber = track.ink < 0.03 ? 0 : 0.78 * track.ink * (bare ? 1 : 1 - 0.75 * wet),
+        // Dirt and snow that came along with the tire. On loose ground nobody would see it.
+        dirt = bare || w.groundBody || w.surface.looseness >= LOOSE ? 0 : 0.5 * tracksOf(w) * (1 - 0.5 * wet),
+        strength = Math.max(rubber, dirt < 0.015 ? 0 : dirt);
+      this.tint.copy(bare ? SCRATCH : look.mark);
+      // Also when there is too little of it to see, or its tracks would end in black.
+      if (dirt > 0) this.tint.lerp(this.stuck(car, w).tracks, dirt / (dirt + rubber));
       this.marks.draw(
         track.trail,
         w,
         strength,
-        bare ? SCRATCH : look.mark,
+        this.tint,
         this.axle.set(Math.cos(w.steerAngle), 0, -Math.sin(w.steerAngle)).applyQuaternion(body.quaternion),
         w.tireConfig.width * (bare ? 0.12 : TREAD),
         bare ? 0.03 : length,
@@ -267,6 +286,17 @@ export class TireEffects extends Group {
       );
     }
     watched.jumped = false;
+  }
+
+  /** What the dirt on a tire looks like. */
+  private stuck({ simulation }: AnyCar, { tire, surface, surfaceName }: Wheel): FullLook {
+    const { of } = tire.coat;
+    return this.looks.of(of || surfaceName, simulation.config.surfaces[of] ?? surface);
+  }
+
+  /** What solid things that fly off a wheel look like: the ground, or what it brought along. */
+  private loose(car: AnyCar, w: Wheel): FullLook {
+    return w.grounded && w.surface.looseness >= LOOSE ? this.looks.of(w.surfaceName, w.surface) : this.stuck(car, w);
   }
 
   private ask(thrown: Thrown): void {
@@ -287,10 +317,11 @@ export class TireEffects extends Group {
     return whole;
   }
 
-  private puff({ simulation }: AnyCar, w: Wheel, track: Track, kind: number, thick: number): void {
+  private puff(car: AnyCar, w: Wheel, track: Track, kind: number, thick: number): void {
     const { at, velocity } = this,
+      { simulation } = car,
       { body, quaternion, forwardSpeed, air } = simulation,
-      look = this.looks.of(w.surfaceName, w.surface),
+      look = kind === AT.dust ? this.loose(car, w) : this.looks.of(w.surfaceName, w.surface),
       solid = kind === AT.smoke || kind === AT.dust;
     // Anywhere along the way since the last frame, or fast cars would leave single balls.
     // Next to the car rather than inside of it, where its doors would cut the puff in two.
@@ -327,11 +358,11 @@ export class TireEffects extends Group {
     );
   }
 
-  private piece({ simulation }: AnyCar, w: Wheel, kind: PieceKind, force = 1): void {
-    const look = this.looks.of(w.surfaceName, w.surface),
+  private piece(car: AnyCar, w: Wheel, kind: PieceKind, force = 1): void {
+    const look = this.loose(car, w),
       colors = kind === 'dirt' ? look.pieces : kind === 'drops' ? WATER : RUBBER,
       color = colors[Math.floor(Math.random() * colors.length)];
-    if (color) this.pieces.throw(simulation, w, kind, color, kind === 'dirt' && look.blades, force);
+    if (color) this.pieces.throw(car.simulation, w, kind, color, kind === 'dirt' && look.blades, force);
   }
 
   /** The cloud from a bursting tire, and rubber in all directions. */

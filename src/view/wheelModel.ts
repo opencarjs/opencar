@@ -21,6 +21,7 @@ import type { BrakeConfig, CarConfig, TireConfig } from '../config/index.js';
 import type { FlatSpots } from '../physics/FlatSpots.js';
 import { clamp, smoothstep } from '../physics/math.js';
 import type { Wheel } from '../physics/Wheel.js';
+import { CoatLook } from './coatLook.js';
 import { GROOVE_HALF, GROOVES, SIDEWALL, TILES, TREAD_HALF, treadShade, TreadTexture } from './treadTexture.js';
 
 const AROUND = 72;
@@ -53,6 +54,9 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
   private profile: readonly ProfilePoint[] = [];
   private readonly texture = new TreadTexture();
   private readonly rubber: Color;
+  private readonly coat: CoatLook;
+  /** How full of dirt or snow its tread is, and the colour of that. */
+  private readonly stuck = { amount: 0, color: '#000000' };
   private lastKey = '';
   private shape = -1;
   /** Goes up whenever something about the tire changes that turns with it. */
@@ -93,7 +97,7 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
     this.rubber = material.color.clone();
     // The texture has the colour of the rubber in it.
     this.material.color.set('#ffffff');
-    this.material.bumpScale = 3;
+    this.coat = new CoatLook(this.material);
     this.wearTo([0, 0, 0], false);
     this.pose(0, 0, 0, 0);
     geometry.computeBoundingSphere();
@@ -120,6 +124,12 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
     this.profile = profileOf(this.tire, next);
   }
 
+  /** Shows this much dirt or snow on it from the next pose on, from 0 to 1. */
+  cover(amount: number, color = this.stuck.color): void {
+    this.stuck.amount = amount;
+    this.stuck.color = color;
+  }
+
   override dispose(): void {
     this.texture.dispose();
     this.material.dispose();
@@ -134,8 +144,10 @@ export class TireMesh extends Mesh<BufferGeometry, MeshStandardMaterial> {
    */
   pose(squash: number, lean: number, tilt: number, rotation: number, spots?: FlatSpots): void {
     const { sharp, smeared } = this.texture,
-      look = Math.abs(rotation - this.rotationBefore) > SMEAR_FROM ? smeared : sharp;
+      turned = Math.abs(rotation - this.rotationBefore),
+      look = turned > SMEAR_FROM ? smeared : sharp;
     this.rotationBefore = rotation;
+    this.coat.show(this.stuck.amount, this.stuck.color, turned, look === smeared);
     this.material.map = look.map;
     this.material.bumpMap = look.bump;
     if (this.stale || (spots && spots.version !== this.shape)) this.wear(spots);

@@ -31,6 +31,7 @@ import { callEach, type ReadonlyStore } from '../state/store.js';
 import { RayHit, type VehicleWorld } from '../world/VehicleWorld.js';
 import { Air } from './Air.js';
 import { isWindow, judge, placeOf } from './bodyParts.js';
+import { gather, noCoat } from './Coat.js';
 import { Drivetrain } from './Drivetrain.js';
 import { Fluids } from './Fluids.js';
 import { Lights } from './Lights.js';
@@ -1483,6 +1484,8 @@ export class CarSimulation {
       w.roadTemperature = this.roadUnder(w);
       w.tire.updateCondition(c.power / substeps, w.load, speed, air, w.roadTemperature, dt, w.wet.amount);
       w.updateBrakeHeat(this.config, speed, dt);
+      const { coat } = w.tire;
+      gather(coat, w, Math.hypot(c.vx, c.vy), c.power / Math.max(c.press, 1), this.config.surfaces[coat.of], dt);
       // A flat spot jolts its wheel, which tugs at the steering from its side.
       if (w.axle === 'front' && w.grounded)
         this.steeringTorque +=
@@ -1628,7 +1631,7 @@ export class CarSimulation {
 
 /**
  * Saves from 0.2.0 know nothing about the health of the gearbox, those from 0.3.0 nothing about leaf springs and
- * center clutches, and those from 0.4.0 nothing about rain.
+ * center clutches, and those from 0.4.0 nothing about rain and dirty tires.
  */
 function upgrade(save: CarSave): CarSave {
   // Not a save at all. Whoever reads it says so better.
@@ -1638,7 +1641,7 @@ function upgrade(save: CarSave): CarSave {
   const withTire = (wheel: Saved): Saved | undefined => {
     const filled = fill(wheel, {}) as SavedFields | undefined,
       tire = filled?.['tire'];
-    return tire === undefined ? wheel : { ...filled, tire: fill(tire, { pressed: 0 })! };
+    return tire === undefined ? wheel : { ...filled, tire: fill(tire, { pressed: 0, coat: { ...noCoat() } })! };
   };
   return {
     ...save,

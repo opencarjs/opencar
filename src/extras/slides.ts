@@ -38,6 +38,10 @@ export function inkOf(w: Wheel, speed: number): number {
   return letGo * (1 - Math.exp(-5 * heat * dragged * Math.min(2, w.load / w.usualLoad)));
 }
 
+/** How much of the road a dirty tire covers with what comes off it, 0 to 1. */
+export const tracksOf = ({ grounded, load, tire }: Wheel): number =>
+  grounded && load > 0 ? smoothstep(0, 0.7, tire.coat.excess) : 0;
+
 /** Metres from the front to the rear edge of the footprint. Its ends carry little, so it is shorter than it looks. */
 export const footprintOf = ({ deflection, rollingRadius }: Wheel): number =>
   0.75 * 2 * Math.sqrt(2 * rollingRadius * deflection);
@@ -101,9 +105,13 @@ export const nothing = (): Thrown => new Float64Array(Object.keys(AT).length);
  */
 export function thrownBy(w: Wheel, condition: TireCondition, speed: number, slide: number, out: Thrown): Thrown {
   out.fill(0);
-  if (!w.grounded || w.load <= 0) return out;
+  const { coat, temperature } = w.tire;
+  if (!w.grounded || w.load <= 0) {
+    // In the air, a spinning wheel lets go of its dirt.
+    out[AT.dirt] = 40 * coat.amount * ramp(Math.abs(w.spin) * w.rollingRadius, 4, 30);
+    return out;
+  }
   const { looseness } = w.surface,
-    { temperature } = w.tire,
     turning = Math.max(speed, Math.abs(w.spin) * w.rollingRadius),
     wet = wetnessOf(w),
     gone = condition === 'gone';
@@ -118,6 +126,9 @@ export function thrownBy(w: Wheel, condition: TireCondition, speed: number, slid
     out[AT.dirt] = looseness * (30 * ramp(turning, 4, 30) + 60 * slide);
     return out;
   }
+  // What a dirty tire brought along comes off on the road.
+  out[AT.dirt] = coat.excess * (55 * ramp(turning, 2, 20) + 60 * slide);
+  out[AT.dust] = coat.excess * 0.9 * ramp(speed, 4, 25) * (1 - wet);
   out[AT.spray] = wet * (1.5 * ramp(turning, 5, 32) + 0.3 * slide);
   // The rear of the car pulls it up.
   if (w.axle === 'rear') out[AT.mist] = wet * ramp(speed, 12, 45);

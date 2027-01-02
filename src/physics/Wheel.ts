@@ -241,9 +241,9 @@ export class Wheel {
     Object.assign(this.wet, DRY);
   }
 
-  /** How much grip the ground gives right now: that of its surface, and less in the wet. */
+  /** How much grip the ground gives right now: that of its surface, and less in the wet and under dirty tires. */
   get groundGrip(): number {
-    return this.surface.grip * this.wet.grip;
+    return this.surface.grip * this.wet.grip * this.tire.coat.grip;
   }
 
   /** Radius it rolls on: that of the tire, or of the rim once the tire is gone. */

@@ -173,6 +173,13 @@ const tire = (d: { width: number; radius: number; grip: number; peak: number }) 
       /** Share of the grip that a floating tire keeps. */
       floatGrip: unit(0.08),
     }),
+    /** What loose ground leaves in the tread, as `sticks` in `surfaces` says. It comes off again on the road. */
+    coat: object({
+      /** Share of the grip that is lost on hard ground while dirt or snow lies between it and the rubber. */
+      gripLoss: unit(0.2),
+      /** Distance on a dry road after which about a third is left. Speed, sliding and water shorten it. */
+      cleansOver: positive(90, 'm'),
+    }),
     /** How flat spots form. They only do with `tireDamage.flatSpots` on. */
     flatSpots: object({
       /** Depth lost per megajoule of sliding while locked. */
@@ -286,6 +293,10 @@ const surface = object({
   baldLoss: unit(0),
   /** Share of the grip that is left when it rains. */
   wetGrip: num(0.75, { min: 0, max: 2 }),
+  /** How full of it the tread of a tire gets, more when it is wet. Left out, it follows from `looseness`. */
+  sticks: optional(unit(0)),
+  /** Colour of what sticks to tires, and of the tracks that they then leave on the road. */
+  color: color('#66543f'),
   /** Set this where the ground does not follow `simulation.roadTemperature`. */
   temperature: optional(num(0, { min: -100, max: 300, unit: 'degC' })),
 });
@@ -764,6 +775,7 @@ export const carSchema = object({
       digIn: 1.05,
       baldLoss: 0.2,
       wetGrip: 0.72,
+      sticks: 0.6,
     },
     gravel: {
       grip: 0.6,
@@ -773,6 +785,8 @@ export const carSchema = object({
       digIn: 1.15,
       baldLoss: 0.2,
       wetGrip: 0.95,
+      sticks: 0.35,
+      color: '#a3957c',
     },
     grass: {
       grip: 0.5,
@@ -782,6 +796,8 @@ export const carSchema = object({
       digIn: 1.1,
       baldLoss: 0.35,
       wetGrip: 0.7,
+      sticks: 0.4,
+      color: '#51472f',
     },
     snow: {
       grip: 0.32,
@@ -791,6 +807,8 @@ export const carSchema = object({
       digIn: 0.6,
       baldLoss: 0.45,
       wetGrip: 0.9,
+      sticks: 0.8,
+      color: '#e9f0f4',
       temperature: -3,
     },
     ice: { grip: 0.12, looseness: 0.05, baldLoss: 0.15, wetGrip: 0.6, temperature: -5 },

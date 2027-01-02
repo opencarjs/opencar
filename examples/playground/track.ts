@@ -81,6 +81,7 @@ export function createTrack(): Group {
   );
   add(new BoxGeometry(14, 0.04, 70), ice, 58, 0, 40, 'ice');
   add(new BoxGeometry(14, 0.04, 70), wet, 74, 0, 40, 'wet');
+  add(new BoxGeometry(46, 0.04, 26), new MeshStandardMaterial({ color: '#dfe7ec', roughness: 1 }), 42, 0, 94, 'snow');
   // Crash wall, poles and a jump.
   add(new BoxGeometry(24, 3, 1.5), concrete, 0, 1.5, 90);
   for (let i = 0; i < 5; i++) add(new CylinderGeometry(0.28, 0.28, 3, 20), marker, -14 - i * 7, 1.5, 60);

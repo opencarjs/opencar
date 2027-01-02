@@ -380,6 +380,23 @@ car.temperatures; // in °C: air, engine, coolant, transmission, and per wheel: 
 
 Ice and snow have their own `temperature`. Give any entry in `surfaces` one.
 
+### Dirt and snow
+
+Loose ground fills the tread: dirt, grass, a little gravel, and snow most of all. In the rain it is mud, and there is more of it. You see it on the built-in wheels, first in the grooves, then all over.
+
+Back on the road it lies between rubber and asphalt and costs up to a fifth of the grip, until it has come off after 50 to 100 m. Spinning wheels throw it off sooner, water washes it off, and snow melts. `TireEffects` draws the tracks and the bits that fly.
+
+```ts
+const { amount, of } = car.simulation.wheels[0].tire.coat; // 0.6, 'dirt'
+
+new Car({
+  surfaces: { mud: { grip: 0.45, looseness: 0.9, sticks: 1, color: '#4a3826' } }, // your own ground
+  tires: { rear: { coat: { gripLoss: 0.3, cleansOver: 150 } } }, // share of the grip, and metres
+});
+```
+
+`sticks: 0` keeps tires clean. `car.repairTires()` does it once.
+
 The rest of the car heats up too. In normal driving nothing changes, but heat has a price when you overdo it:
 
 | Temperature    | Heated by                           | Cooled by                               | Too hot                                    |
