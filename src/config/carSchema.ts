@@ -296,7 +296,7 @@ export const carSchema = object({
   chassis: object({
     /** Kerb mass including wheels. */
     mass: num(1380, { min: 50, max: 100_000, unit: 'kg' }),
-    /** Share of weight on the front axle. */
+    /** Share of the whole car's weight on the front axle, wheels included, as in data sheets. */
     frontWeight: num(0.52, { min: 0.05, max: 0.95 }),
     centerOfMassHeight: num(0.46, { min: 0.05, max: 5, unit: 'm' }),
     wheelbase: num(2.6, { min: 0.5, max: 20, unit: 'm' }),
@@ -761,7 +761,7 @@ export const carSchema = object({
       rollingResistance: 0.03,
       roughness: 0.014,
       looseness: 0.7,
-      digIn: 1.3,
+      digIn: 1.05,
       baldLoss: 0.2,
       wetGrip: 0.72,
     },
@@ -770,7 +770,7 @@ export const carSchema = object({
       rollingResistance: 0.045,
       roughness: 0.016,
       looseness: 1,
-      digIn: 1.4,
+      digIn: 1.15,
       baldLoss: 0.2,
       wetGrip: 0.95,
     },
@@ -779,7 +779,7 @@ export const carSchema = object({
       rollingResistance: 0.06,
       roughness: 0.02,
       looseness: 0.55,
-      digIn: 1.3,
+      digIn: 1.1,
       baldLoss: 0.35,
       wetGrip: 0.7,
     },
@@ -788,7 +788,7 @@ export const carSchema = object({
       rollingResistance: 0.04,
       roughness: 0.008,
       looseness: 0.5,
-      digIn: 0.7,
+      digIn: 0.6,
       baldLoss: 0.45,
       wetGrip: 0.9,
       temperature: -3,

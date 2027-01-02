@@ -19,10 +19,16 @@
 - Tires warm up as they roll, to about 40 °C on a country road, where they used to stay near 30. In `feels.simulation` they start cold.
 - Every strip of tread grips by itself, so a tire that is bald on one edge has less grip in corners.
 - The built-in car is drawn with fewer meshes. Windows and mirrors break where each body has them.
+- `engine.position: 'rear'` with front-wheel drive has 41% of the weight at the front instead of 39%, as its gearbox sits there.
+- `digIn` of dirt, gravel, grass and snow is about a fifth lower. With the right amount of weight moving, cars still roll over at the same speeds. Lower your own values in the same way.
 - Driving on meshes takes a quarter to a third less computing time, and `MeshWorld` loads about twice as fast.
 
 ### Fixed
 
+- Air and the forces of parts push the whole car. They used to leave out the mass of the wheels and axles, so drag and side winds were 12 to 15% too strong. Most cars are faster at the top: the default car reaches 284 km/h instead of 274.
+- `chassis.frontWeight` is the share of the whole car, as in data sheets. Heavy axles used to shift it: `presets.muscle` had 52% of its weight at the front instead of 55%, and now pushes a little more in corners. A share that is less than what the wheels and beam of an axle weigh is an error.
+- Braking and corners move as much weight from wheel to wheel as `chassis.mass` and `chassis.centerOfMassHeight` say. It was up to 18% too little. Cars dive and lean a bit more, and stop about 1% later.
+- A car continues from a save at exactly the same place, where the last digit could differ.
 - A perfectly level car could miss the ground of a `MeshWorld` at single places.
 - Bent metal that hangs down touches the ground of a `MeshWorld`, too.
 

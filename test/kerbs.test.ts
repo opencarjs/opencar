@@ -45,7 +45,7 @@ describe('rolling onto a kerb', () => {
       high = climb(8, 0.12);
     expect(high.load).toBeGreaterThan(low.load * 1.2);
     expect(high.car.forwardSpeed).toBeLessThan(low.car.forwardSpeed - 0.3);
-    expect(high.car.body.position.y).toBeCloseTo(0.46 + 0.12, 1);
+    expect(high.car.origin.y).toBeCloseTo(0.12, 1);
   });
 
   it('scrapes over one a little higher than the floor, but not over a wall', () => {

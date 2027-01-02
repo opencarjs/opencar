@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { Quaternion, Vector3 } from 'three';
 
-import { extendCarConfig } from '../src/config/index.js';
+import { extendCarConfig, sprungFrontWeight } from '../src/config/index.js';
 import { type PresetName, presets } from '../src/config/presets.js';
 import { FlatWorld, type RayHit, type VehicleWorld } from '../src/world/VehicleWorld.js';
 import { kmh, run, simulate, STEP } from './helpers.js';
@@ -17,13 +17,15 @@ describe.each(names)('%s', (name) => {
     const load = car.wheels.reduce((sum, w) => sum + w.load, 0);
     for (const w of car.wheels) expect(Math.abs(w.compression + w.suspension.rideHeight)).toBeLessThan(0.004);
     const { front, rear } = car.config.suspension;
-    const height = car.config.chassis.centerOfMassHeight + (front.rideHeight + rear.rideHeight) / 2;
+    // That of the body, which has to stand for the wheels as well.
+    const { mass, centerOfMassHeight } = car.config.chassis;
+    const height = (centerOfMassHeight * mass) / car.body.mass + (front.rideHeight + rear.rideHeight) / 2;
     expect(Math.abs(car.body.position.y - height)).toBeLessThan(0.004);
     expect(load / (car.config.chassis.mass * 9.81)).toBeCloseTo(1, 1);
     expect(
       Math.hypot(
         car.body.position.x,
-        car.body.position.z - car.config.chassis.wheelbase * (car.config.chassis.frontWeight - 0.5),
+        car.body.position.z - car.config.chassis.wheelbase * (sprungFrontWeight(car.config) - 0.5),
       ),
     ).toBeLessThan(0.01);
   });

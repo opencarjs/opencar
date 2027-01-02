@@ -216,7 +216,7 @@ describe('leaf springs', () => {
       run(car, 2);
       car.input.steer = 0.5;
       run(car, 1);
-      expect(car.body.position.y).toBeWithin(0.3, 0.7);
+      expect(car.origin.y).toBeWithin(-0.15, 0.25);
     }
   });
 });

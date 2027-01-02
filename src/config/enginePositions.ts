@@ -6,8 +6,8 @@ type Chassis = NonNullable<CarConfigInput['chassis']>;
 /** What the engine, as the heaviest part, does to balance and to how willingly a car turns. */
 function chassisFor(position: EnginePosition, layout: DriveLayout): Chassis {
   if (position === 'middle') return { frontWeight: 0.43, inertiaScale: [1, 0.75, 1] };
-  if (position === 'rear') return { frontWeight: 0.39, inertiaScale: [1, 0.88, 1] };
-  // Gearbox and differential of a front-wheel drive car sit at the front as well.
+  // Gearbox and differential of a front-wheel drive car sit at the front, wherever its engine is.
+  if (position === 'rear') return { frontWeight: layout === 'fwd' ? 0.41 : 0.39, inertiaScale: [1, 0.88, 1] };
   return { frontWeight: { rwd: 0.52, awd: 0.55, fwd: 0.61 }[layout], inertiaScale: [1, 0.85, 1] };
 }
 
