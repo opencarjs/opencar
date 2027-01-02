@@ -54,8 +54,8 @@ export const conceptConfig = defineCarConfig({
     rear: { springRate: 58_000, bumpDamping: 2700, reboundDamping: 4500, antiRollBar: 15_000 },
   },
   tires: {
-    front: { radius: 0.384, width: 0.255, rimRadius: 0.3, lateralGrip: 1.24, longitudinalGrip: 1.24 },
-    rear: { radius: 0.384, width: 0.315, rimRadius: 0.3, lateralGrip: 1.3, longitudinalGrip: 1.34 },
+    front: { radius: 0.384, width: 0.255, rimRadius: 0.3, lateralGrip: 1.21, longitudinalGrip: 1.24 },
+    rear: { radius: 0.384, width: 0.315, rimRadius: 0.3, lateralGrip: 1.27, longitudinalGrip: 1.34 },
   },
   brakes: { front: { maxTorque: 3900, discRadius: 0.2 }, rear: { maxTorque: 2300, discRadius: 0.2 } },
   aero: { dragArea: 0.72, downforceAreaFront: 0.22, downforceAreaRear: 0.38 },

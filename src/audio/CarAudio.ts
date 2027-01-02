@@ -112,7 +112,7 @@ export class CarAudio extends Group {
         this.send({ type: 'shift', strength: 0.55 + 0.45 * pull });
       }),
       simulation.on('collision', ({ speed, impulse }) => {
-        const strength = Math.min(1.5, (speed / 13) ** 0.7) * clamp01(impulse / (simulation.body.mass * 0.25));
+        const strength = Math.min(1.5, (speed / 13) ** 0.7) * clamp01(impulse / (simulation.body.wholeMass * 0.25));
         // A crash reports contact on every step. Only a clearly harder hit gets its own sound.
         if (strength < 0.04 || strength < this.crash * 1.25) return;
         this.crash = strength;
@@ -242,15 +242,15 @@ export function describeSound(simulation: CarSimulation, interval: number): Soun
       return (
         smoothstep(0.75, 1.7, w.tire.slip) *
         smoothstep(0.35, 3, slidingSpeed) *
-        Math.min(1.2, w.load / w.staticLoad) *
+        Math.min(1.2, w.load / w.usualLoad) *
         // Water is a lubricant.
         (1 - 0.85 * w.wet.amount)
       );
     }),
-    load: wheels.map((w) => w.load / w.staticLoad),
+    load: wheels.map((w) => w.load / w.usualLoad),
     thump: wheels.map((w) =>
       w.grounded
-        ? Math.max(1 - w.tire.pressure, clamp01(w.tire.flatSpots.depth / 0.004)) * clamp01(w.load / w.staticLoad)
+        ? Math.max(1 - w.tire.pressure, clamp01(w.tire.flatSpots.depth / 0.004)) * clamp01(w.load / w.usualLoad)
         : 0,
     ),
     wheelRate: wheels.map((w) => Math.abs(w.spin) / (2 * Math.PI)),

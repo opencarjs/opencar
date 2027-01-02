@@ -123,8 +123,8 @@ export const taxi = {
     },
   },
   tires: {
-    front: { radius: 0.35, rimRadius: 0.212, width: 0.225, lateralGrip: 1.02, longitudinalGrip: 1.06 },
-    rear: { radius: 0.35, rimRadius: 0.212, width: 0.225, lateralGrip: 1.06, longitudinalGrip: 1.1 },
+    front: { radius: 0.35, rimRadius: 0.212, width: 0.225, lateralGrip: 0.98, longitudinalGrip: 1.06 },
+    rear: { radius: 0.35, rimRadius: 0.212, width: 0.225, lateralGrip: 1.02, longitudinalGrip: 1.1 },
   },
   brakes: { front: { maxTorque: 3200 }, rear: { maxTorque: 1700 } },
   aero: { dragArea: 0.85 },

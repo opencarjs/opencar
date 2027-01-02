@@ -327,14 +327,14 @@ export function createTabs(game: Game): readonly Tab[] {
           'Front grip',
           [0.2, 2],
           (c) => c.tires.front.lateralGrip,
-          (v) => ({ tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.04 } } }),
+          (v) => ({ tires: { front: { lateralGrip: v, longitudinalGrip: v * 1.07 } } }),
           fixed(2),
         ),
         range(
           'Rear grip',
           [0.2, 2],
           (c) => c.tires.rear.lateralGrip,
-          (v) => ({ tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.04 } } }),
+          (v) => ({ tires: { rear: { lateralGrip: v, longitudinalGrip: v * 1.07 } } }),
           fixed(2),
         ),
         range(

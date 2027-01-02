@@ -58,7 +58,7 @@ export const feels = {
       gravel: { digIn: 0.3 },
     },
     tires: forgiving(0.9, 9.5),
-    softBody: { crushStrength: 300_000, wheelDamage: 0.1 },
+    softBody: { crushStrength: 335_000, wheelDamage: 0.1 },
   },
   /** No safety net beyond ABS. Tires start cold. Everything heats up, wears out, runs empty and breaks. */
   simulation: {
@@ -78,8 +78,8 @@ export const feels = {
     ...carefree,
     assists: { abs: true, tractionControl: false, stabilityControl: false },
     tires: {
-      front: { lateralGrip: 1.25, slidingGrip: 0.9, peakSlipAngle: 9 },
-      rear: { lateralGrip: 1.02, slidingGrip: 0.95, peakSlipAngle: 12 },
+      front: { lateralGrip: 1.22, slidingGrip: 0.9, peakSlipAngle: 9 },
+      rear: { lateralGrip: 0.99, slidingGrip: 0.95, peakSlipAngle: 12 },
     },
     // A bit lazier, so that a slide is easier to hold.
     chassis: { inertiaScale: [1, 1, 1] },

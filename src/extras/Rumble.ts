@@ -202,7 +202,7 @@ export class Rumble {
       else raise('slide', slide);
       if (brakePedal > 0.05 && speed > 2) raise('abs', ramp(1 - w.absRelease, 0.1, 0.5));
       raise('rough', ramp(w.surface.roughness, 0.003, 0.018) * ramp(speed, 1, 25));
-      raise('bump', ramp(w.load / w.staticLoad, 2.4, 5) * moving);
+      raise('bump', ramp(w.load / w.usualLoad, 2.4, 5) * moving);
       raise('flat', Math.max(ramp(tire.flatSpots.beat(w.rotation), 0, 0.004), 0.6 * (1 - tire.pressure)) * moving);
     }
     feel.floating = Math.min(wheels[0].wet.floating, wheels[1].wet.floating);

@@ -16,7 +16,7 @@ it('pushes Rapier bodies as hard as they push back', async () => {
 
   const car = simulate({}, { speed: 12 }, new RapierWorld(physics));
   car.drivetrain.selectGear(0);
-  const before = car.body.mass * car.body.velocity.z;
+  const before = car.body.wholeMass * car.body.velocity.z;
   for (let i = 0; i < 120; i++) {
     car.step(1 / 240);
     physics.step();
@@ -24,7 +24,7 @@ it('pushes Rapier bodies as hard as they push back', async () => {
   expect(crate.linvel().z).toBeGreaterThan(5);
   expect(car.forwardSpeed).toBeWithin(7, 11.5);
   // Rolling and air take a little from the car meanwhile.
-  const after = car.body.mass * car.body.velocity.z + 300 * crate.linvel().z;
+  const after = car.body.wholeMass * car.body.velocity.z + 300 * crate.linvel().z;
   expect(after / before).toBeWithin(0.96, 1.005);
   physics.free();
 });
