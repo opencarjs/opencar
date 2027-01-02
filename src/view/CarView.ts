@@ -352,6 +352,8 @@ export class CarView extends Group {
       // The mesh runs from the car's right to its left, a tire from its inner edge to its outer one.
       const [inner, middle, outer] = wheel.tire.tread;
       tire.wearTo(wheel.side > 0 ? [inner, middle, outer] : [outer, middle, inner], wheel.tire.pressure < 0.5);
+      const { coat } = wheel.tire;
+      tire.cover(coat.amount, config.surfaces[coat.of]?.color);
       const deform = config.visuals.tireDeformation && wheel.grounded;
       // The road pushes the contact patch sideways; the rim carries on. Only a little, or the whole body seems to
       // slide about on its wheels.

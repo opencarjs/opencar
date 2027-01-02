@@ -1,4 +1,5 @@
 import type { SurfaceConfig, TireConfig } from '../config/index.js';
+import { noCoat } from './Coat.js';
 import { FlatSpots } from './FlatSpots.js';
 import { clamp, clamp01, DEG, lerp, sampleCurve, smoothstep } from './math.js';
 import { noWater, type Wetness } from './Rain.js';
@@ -21,6 +22,7 @@ const SAVED = [
   'shredded',
   'bare',
   'pressed',
+  'coat',
 ] as const;
 const DRY: Readonly<Wetness> = noWater();
 /** Combined slip, in multiples of peak slip, beyond which the contact patch stops winding up. */
@@ -65,6 +67,8 @@ export class Tire {
   shredded = 0;
   /** How much of the height of the tire is missing, because the wheel stands on its rim: 0 or 1, and in between for a moment. */
   bare = 0;
+  /** Dirt or snow in its tread. */
+  readonly coat = noCoat();
   readonly flatSpots = new FlatSpots(() => this.config.radius);
 
   /** Wear of the whole tread, from 0 (new) to 1 (worn through). Setting it wears the tread evenly. */
@@ -132,6 +136,7 @@ export class Tire {
     this.wear = this.damage = this.shredded = 0;
     this.temperature = this.config.thermal.initialTemperature;
     this.flatSpots.reset();
+    Object.assign(this.coat, noCoat());
   }
 
   reset(): void {
@@ -198,6 +203,7 @@ export class Tire {
       (surface.grip *
         wet.grip *
         this.wholeness *
+        this.coat.grip *
         (1 - c.flatSpots.gripLoss * clamp01(flat / c.blowout.flatSpotDepth)) *
         clamp(1 - c.loadSensitivity * (load / c.nominalLoad - 1), 0.3, 1.5) *
         (c.thermal.enabled ? sampleCurve(c.thermal.grip, this.temperature) : 1) *

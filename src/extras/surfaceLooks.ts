@@ -22,6 +22,8 @@ export interface FullLook {
   readonly clouds: number;
   readonly pieces: readonly Color[];
   readonly blades: boolean;
+  /** Colour of what sticks to tires and comes off on the road, from `config.surfaces`. */
+  readonly tracks: Color;
 }
 
 /** What is known by name. Anything else looks like the one that it drives like. */
@@ -37,15 +39,18 @@ const LOOKS: Readonly<Record<string, SurfaceLook>> = {
 
 /** Finds out what each surface looks like, and remembers it. */
 export class SurfaceLooks {
-  private readonly found = new Map<string, { readonly like: string; readonly look: FullLook }>();
+  private readonly found = new Map<
+    string,
+    { readonly like: string; readonly color: string; readonly look: FullLook }
+  >();
 
   constructor(private readonly own: Readonly<Record<string, SurfaceLook>> = {}) {}
 
-  of(name: string, { looseness, grip }: SurfaceConfig): FullLook {
+  of(name: string, { looseness, grip, color }: SurfaceConfig): FullLook {
     const like = looseness >= LOOSE ? 'dirt' : grip < 0.25 ? 'ice' : 'asphalt',
       known = this.found.get(name);
     // A car may have been told otherwise about this surface since.
-    if (known?.like === like) return known.look;
+    if (known?.like === like && known.color === color) return known.look;
     const { mark, cloud, clouds, pieces, blades } = {
       ...LOOKS['dirt'],
       ...LOOKS[like],
@@ -56,10 +61,11 @@ export class SurfaceLooks {
       mark: new Color(mark),
       cloud: new Color(cloud),
       clouds: clouds ?? 1,
-      pieces: (pieces ?? []).map((color) => new Color(color)),
+      pieces: (pieces ?? []).map((piece) => new Color(piece)),
       blades: blades ?? false,
+      tracks: new Color(color),
     };
-    this.found.set(name, { like, look });
+    this.found.set(name, { like, color, look });
     return look;
   }
 }

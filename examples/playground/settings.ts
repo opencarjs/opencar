@@ -368,7 +368,7 @@ export function createTabs(game: Game): readonly Tab[] {
               ? [
                   action(
                     'Go to the infield',
-                    'Ramps, bumps, and strips of ice and gravel to try things on.',
+                    'Ramps, bumps, and fields of ice, gravel and snow to try things on.',
                     andDrive(visitInfield),
                     'infield',
                   ),
@@ -600,6 +600,14 @@ export function createTabs(game: Game): readonly Tab[] {
               [0.4, 0.98],
               (c) => c.tires.rear.slidingGrip,
               (v) => ({ tires: { front: { slidingGrip: v }, rear: { slidingGrip: v } } }),
+              fixed(0, ' %', 100),
+            ),
+            range(
+              'Grip lost to dirt',
+              'With grass, gravel or snow in the tread, back on the road. Driving cleans the tires.',
+              [0, 0.6],
+              (c) => c.tires.rear.coat.gripLoss,
+              (v) => ({ tires: { front: { coat: { gripLoss: v } }, rear: { coat: { gripLoss: v } } } }),
               fixed(0, ' %', 100),
             ),
           ],

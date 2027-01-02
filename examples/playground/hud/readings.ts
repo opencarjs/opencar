@@ -290,6 +290,12 @@ export const SECTIONS: readonly Section[] = [
           status: judge(tire.flatSpots.depth, 0.0005, 0.003),
         }),
       },
+      {
+        label: 'Dirt or snow on it',
+        unit: '%',
+        // What counts is what it costs.
+        read: ({ tire: { coat } }) => ({ text: percent(coat.amount), status: judge(coat.grip, 0.97, 0.85) }),
+      },
       { label: 'Water under it', unit: 'mm', read: (w) => ({ text: number(w.waterDepth, 1) }) },
       {
         label: 'Floating',

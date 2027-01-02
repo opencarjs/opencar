@@ -450,6 +450,7 @@ export class AutoDriver {
       for (const { tire, tireConfig: c } of [wheels[axle], wheels[axle + 1]!])
         grip +=
           (lerp(lerp(c.blowout.grip, 1, tire.pressure), c.blowout.rimGrip, tire.bare) *
+            tire.coat.grip *
             (c.thermal.enabled ? sampleCurve(c.thermal.grip, tire.temperature) : 1)) /
           2;
       worst = Math.min(worst, grip);
