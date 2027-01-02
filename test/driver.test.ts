@@ -19,7 +19,7 @@ import { kmh, simulate, STEP } from './helpers.js';
 const circuit = new Circuit(),
   route = new Route(
     circuit.points.map((p) => p.position),
-    { closed: true, width: 2 * ROAD },
+    { closed: true, width: 2 * ROAD, bank: circuit.leans },
   );
 
 /** The road as the formula has it. Looks where its car was last, which is much faster than searching the circuit. */
@@ -35,14 +35,18 @@ function road(): VehicleWorld {
       if (away(at) > 900) at = circuit.nearest(origin.x, origin.z)?.index ?? at;
       while (away(at + 1) < away(at)) at++;
       while (away(at - 1) < away(at)) at--;
-      const { position, forward, left } = circuit.point(at),
+      const { position, forward, left, bank } = circuit.point(at),
         x = origin.x - position.x,
         z = origin.z - position.z,
         slope = (circuit.point(at + 1).position.y - circuit.point(at - 1).position.y) / (2 * circuit.spacing);
-      const distance = (origin.y - position.y - slope * (x * forward.x + z * forward.z)) / -direction.y;
+      const across = x * left.x + z * left.z,
+        // A slanted ray meets ground that rises towards it sooner.
+        towards = slope * direction.dot(forward) + bank * direction.dot(left) - direction.y,
+        distance = (origin.y - position.y - slope * (x * forward.x + z * forward.z) - bank * across) / towards;
       if (distance < 0 || distance > max) return false;
       hit.distance = distance;
-      hit.surface = Math.abs(x * left.x + z * left.z) < ROAD + 1.5 ? 'asphalt' : 'grass';
+      hit.normal.set(0, 1, 0).addScaledVector(forward, -slope).addScaledVector(left, -bank).normalize();
+      hit.surface = Math.abs(across) < ROAD + 1.5 ? 'asphalt' : 'grass';
       return true;
     },
   };
@@ -157,7 +161,8 @@ describe('a route', () => {
         const spot = route.nearest(route.place(at, left));
         expect(Math.abs(route.between(at, spot.distance))).toBeLessThan(0.3);
         expect(spot.offset).toBeWithin(left - 0.1, left + 0.1);
-        expect(spot.away).toBeWithin(Math.abs(left) - 0.1, Math.abs(left) + 0.1);
+        // Across a banked road, it is a little further.
+        expect(spot.away).toBeWithin(Math.abs(left) - 0.1, Math.abs(left) * 1.04 + 0.1);
       }
     // Far outside as well.
     expect(ring.nearest(new Vector3(900, 0, 0)).away).toBeCloseTo(850, 0);

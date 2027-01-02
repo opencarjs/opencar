@@ -8,6 +8,7 @@ import { CarLimits, driveForce } from './limits.js';
 import type { RouteLine } from './line.js';
 import { Route, type RouteSpot } from './Route.js';
 import { speedProfile } from './speedProfile.js';
+import { surveyAlong } from './survey.js';
 import { Traffic } from './Traffic.js';
 
 /** A `Car`, or a `CarSimulation` on its own. */
@@ -147,6 +148,8 @@ export class AutoDriver {
   private reach = 0;
   private angle = 0;
   private bend = 0;
+  /** How far the ground under it leans, in radians. Positive leans to the left. */
+  private lean = 0;
 
   constructor(car: DrivenCar, goal: Route | DriverTarget | null, options: AutoDriverOptions = {}) {
     for (const [name, value] of Object.entries(options))
@@ -212,12 +215,24 @@ export class AutoDriver {
     // With the goal behind it, it turns as tightly as a car can.
     if (Math.abs(this.angle) > Math.PI / 2) plan.speed = Math.min(plan.speed, TURNING);
     // Nobody can go round a bend faster than the tires hold, wherever it leads.
-    const most = Math.sqrt((1.35 * this.limits.at('cornering', this.along)) / Math.max(1e-4, Math.abs(this.bend)));
+    const most = this.fastest(1.35);
     if (plan.speed > most) {
       plan.speed = most;
       plan.gain = Math.min(0, plan.gain);
     }
     this.pedal(plan, time);
+  }
+
+  /** Speed at which the bend that it drives takes this multiple of the grip, in m/s. */
+  private fastest(share: number): number {
+    const { limits, along, bend, lean } = this,
+      // Positive if the road leans into the bend.
+      helps = Math.tan(lean * Math.sign(bend)),
+      grip = (share * limits.at('cornering', along)) / limits.gravity,
+      left = 1 - grip * helps;
+    // On a steep bank, more speed presses the car on so hard that it never slides.
+    if (left <= 0.05) return Infinity;
+    return Math.sqrt((limits.gravity * Math.max(0.02, grip + helps)) / left / Math.max(1e-4, Math.abs(bend)));
   }
 
   /** Takes in how the car moves, what it stands on, and whether it was changed. */
@@ -229,6 +244,13 @@ export class AutoDriver {
     this.along = body.velocity.dot(this.forward);
     this.across = body.velocity.dot(this.left);
     this.yawRate = body.angularVelocity.y;
+    const ground = this.to.set(0, 0, 0);
+    for (const w of wheels) if (w.grounded) ground.add(w.contactNormal);
+    if (ground.lengthSq() > 0) {
+      const { x, z } = this.forward,
+        lean = Math.asin(clamp((ground.x * z - ground.z * x) / (ground.length() * (Math.hypot(x, z) || 1)), -1, 1));
+      this.lean += (lean - this.lean) * ease(time, 0.1);
+    }
 
     const [first] = wheels;
     const same = wheels.every((w) => w.grounded && w.surfaceName === first.surfaceName);
@@ -327,7 +349,7 @@ export class AutoDriver {
     const sharpest = Math.max(
         ...[0, 0.5, 1].map((t) => Math.abs(route.read(line.curvature, spot.distance + speed * t))),
       ),
-      used = clamp01((speed * speed * sharpest) / this.limits.at('cornering', speed));
+      used = clamp01(this.limits.used(Math.sign(this.bend) * sharpest, speed, this.lean));
     const way = this.traffic.judge(
       {
         route,
@@ -406,7 +428,11 @@ export class AutoDriver {
     const { skill, cornering, braking } = this;
     if (!this.profiles || this.profiles.line !== line || this.profiles.skill !== skill) {
       const along = (way: RouteLine): number[] =>
-        speedProfile(route, way, this.limitsAlong(route, way), { cornering, braking });
+        speedProfile(route, way, this.limitsAlong(route, way), {
+          cornering,
+          braking,
+          survey: surveyAlong(route, way, this.car.world),
+        });
       const best = along(line),
         // Nobody is faster beside the best line, even if that is a little slower here to be faster there.
         beside = (left: number): number[] => along(route.lane(left)).map((v, i) => Math.min(v, best[i]!));
@@ -535,7 +561,7 @@ export class AutoDriver {
     const course = moving > 3 ? Math.atan2(across - yawRate * rear, moving) : 0,
       bend = (2 * Math.sin(clamp(this.angle - course, -Math.PI / 2, Math.PI / 2))) / Math.max(1, this.reach);
     this.bend = bend;
-    let wheel = limits.steering(bend, moving);
+    let wheel = limits.steering(bend, moving, this.lean);
     // What the car does not do by itself, and what it does too much of.
     if (moving > 5) wheel += ((bend * moving - yawRate) * chassis.wheelbase * COMPOSURE) / moving;
     if (moving > 8) {
@@ -616,7 +642,7 @@ export class AutoDriver {
     const missing = plan.speed - along,
       near = clamp01(1.5 - Math.abs(missing) / 2);
     const wanted = plan.gain * near + missing * 2.5 + limits.gravity * forward.y;
-    const used = clamp(Math.abs(this.yawRate * along) / limits.at('cornering', along), 0, 0.98),
+    const used = clamp(limits.used(this.yawRate / Math.max(1, Math.abs(along)), along, this.lean), 0, 0.98),
       spare = Math.sqrt(1 - used * used);
     let slip = 0,
       locked = 0;

@@ -1,9 +1,13 @@
 import { CatmullRomCurve3, Quaternion, Vector3 } from 'three';
 
-import { clamp, noise3, smoothstep } from '../../src/physics/math.js';
+import { clamp, DEG, lerp, noise3, smoothstep } from '../../src/physics/math.js';
 
-/** Where the road goes: x, z and height in metres. It is driven in this order. */
-const PLAN: readonly (readonly [x: number, z: number, y: number])[] = [
+/**
+ * Where the road goes: x, z and height in metres, and how far it leans to the left, in degrees. It is driven in this
+ * order. Where no lean is given, bends lean inwards a little. The long bend to the right falls away to the outside, and
+ * the one to the left after it is banked.
+ */
+const PLAN: readonly (readonly [x: number, z: number, y: number, lean?: number])[] = [
   [-150, -170, 0.5],
   [-150, -60, 0],
   [-150, 60, 0],
@@ -17,12 +21,12 @@ const PLAN: readonly (readonly [x: number, z: number, y: number])[] = [
   [214, 232, 8],
   [252, 204, 6.5],
   [236, 160, 5],
-  [180, 148, 3],
-  [146, 104, 1.5],
-  [158, 44, 1],
-  [214, 8, 3],
-  [238, -52, 6.5],
-  [204, -108, 10],
+  [180, 148, 3, 5],
+  [146, 104, 1.5, 5],
+  [158, 44, 1, 6],
+  [214, 8, 3, 14],
+  [238, -52, 6.5, 14],
+  [204, -108, 10, 13],
   [140, -112, 11.5],
   [88, -92, 11],
   [42, -128, 9.5],
@@ -52,7 +56,7 @@ export interface RoadPoint {
   readonly left: Vector3;
   /** Of the bend, in 1/m. Positive turns left. */
   readonly curvature: number;
-  /** Height gained per metre to the left. Bends lean inwards a little. */
+  /** Height gained per metre to the left. Negative leans to the left. */
   readonly bank: number;
 }
 
@@ -89,6 +93,23 @@ export class Circuit {
     };
     const curvature = smooth(turn, 2),
       lean = smooth(turn, 7);
+    const bank = smooth((i) => {
+      const inwards = clamp(-lean(i) * 2.2, -0.055, 0.055),
+        t = curve.getUtoTmapping((((i % count) + count) % count) / count, 0) * PLAN.length,
+        next = t - Math.floor(t);
+      let share = 0,
+        given = 0;
+      for (const [k, near] of [
+        [Math.floor(t), 1 - next],
+        [Math.floor(t) + 1, next],
+      ] as const) {
+        const degrees = PLAN[k % PLAN.length]![3];
+        if (degrees === undefined) continue;
+        share += near;
+        given -= near * Math.tan(degrees * DEG);
+      }
+      return share > 0 ? lerp(inwards, given / share, smoothstep(0, 1, share)) : inwards;
+    }, 4);
     this.points = places.map((position, i) => {
       const a = heading(i);
       return {
@@ -96,7 +117,7 @@ export class Circuit {
         forward: new Vector3(Math.sin(a), 0, Math.cos(a)),
         left: new Vector3(Math.cos(a), 0, -Math.sin(a)),
         curvature: curvature(i),
-        bank: clamp(-lean(i) * 2.2, -0.055, 0.055),
+        bank: bank(i),
       };
     });
     this.points.forEach(({ position: p }, i) => {
@@ -105,6 +126,11 @@ export class Circuit {
       if (square) square.push(i);
       else this.squares.set(key, [i]);
     });
+  }
+
+  /** How far each point leans to the left, in degrees, as `Route` wants it. */
+  get leans(): number[] {
+    return this.points.map(({ bank }) => -Math.atan(bank) / DEG);
   }
 
   point(i: number): RoadPoint {
@@ -155,14 +181,16 @@ export class Circuit {
     const near = this.nearest(x, z, 80);
     if (near) {
       const { position, bank, left } = this.points[near.index]!,
-        across = clamp((x - position.x) * left.x + (z - position.z) * left.z, -ROAD, ROAD);
-      const road = position.y + bank * across - 0.14;
+        beside = (x - position.x) * left.x + (z - position.z) * left.z,
+        // Its squares are too large to follow a banked road, so there it lies deeper.
+        deeper = 1.9 * Math.abs(bank) * (1 - smoothstep(ROAD + 2.5, ROAD + 4.5, Math.abs(beside)));
+      const road = position.y + bank * clamp(beside, -ROAD, ROAD) - 0.14 - deeper;
       height += (road - hills) * (1 - smoothstep(SHOULDER, 74, near.distance));
     }
     const { x0, x1, z0, z1 } = INFIELD,
       outside = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
     const flat = smoothstep(0, 26, outside),
-      beside = x > ACCESS.from - 6 && x < ACCESS.to ? smoothstep(ACCESS.half + 1, 22, Math.abs(z - ACCESS.z)) : 1;
-    return height * flat * beside - 0.1 * (1 - flat * beside);
+      access = x > ACCESS.from - 6 && x < ACCESS.to ? smoothstep(ACCESS.half + 1, 22, Math.abs(z - ACCESS.z)) : 1;
+    return height * flat * access - 0.1 * (1 - flat * access);
   }
 }

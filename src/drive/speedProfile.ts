@@ -2,12 +2,15 @@ import { clamp } from '../physics/math.js';
 import type { CarLimits } from './limits.js';
 import type { RouteLine } from './line.js';
 import type { Route } from './Route.js';
+import type { Survey } from './survey.js';
 
 export interface SpeedProfileOptions {
   /** Share of the grip in bends that is used. */
   readonly cornering?: number;
   /** Share of the brakes that is used. */
   readonly braking?: number;
+  /** The ground under each point. Without it, the road is as high as the line, and level from left to right. */
+  readonly survey?: Survey;
   /** Speed at the start in m/s, if the route is not closed. Any speed by default. */
   readonly from?: number;
 }
@@ -27,18 +30,19 @@ export function speedProfile(
   route: Route,
   line: RouteLine,
   limits: readonly CarLimits[],
-  { cornering = 1, braking = 1, from = Infinity }: SpeedProfileOptions = {},
+  { cornering = 1, braking = 1, survey, from = Infinity }: SpeedProfileOptions = {},
 ): number[] {
   const { closed } = route,
     { points, steps } = line,
     { gravity } = limits[0]!,
     n = points.length;
-  const bends = line.curvature.map(Math.abs);
+  const bends = line.curvature.map(Math.abs),
+    heights = survey?.heights ?? points.map(({ y }) => y);
   // Uphill is positive. Over a crest the car gets light, in a dip it gets heavy.
   const slopes = points.map((_, i) => {
-    const next = points[route.index(i + 1)]!,
-      last = points[route.index(i - 1)]!;
-    return (next.y - last.y) / Math.max(0.1, steps[i]! + steps[route.index(i - 1)]!);
+    const next = route.index(i + 1),
+      last = route.index(i - 1);
+    return (heights[next]! - heights[last]!) / Math.max(0.1, steps[i]! + steps[route.index(i - 1)]!);
   });
   const hollow = slopes.map((_, i) => {
     let sum = 0;
@@ -46,7 +50,13 @@ export function speedProfile(
     for (let k = -3; k <= 3; k++) sum += slopes[route.index(i + k + 1)]! - slopes[route.index(i + k - 1)]!;
     return sum / 7 / (2 * route.spacing);
   });
-  const pressed = (i: number, speed: number): number => clamp(1 + (hollow[i]! * speed * speed) / gravity, 0.4, 1.5);
+  const leanAt = (i: number): number => survey?.leans[i] ?? 0;
+  /** How much grip the weight of the car gives there, compared with standing on level ground. */
+  const gain = (i: number, speed: number): number => {
+    const limit = limits[i]!,
+      light = clamp(1 + (hollow[i]! * speed * speed) / gravity, 0.4, 1.5) - 1;
+    return limit.gain(Math.max(0.1, limit.press(line.curvature[i]!, speed, leanAt(i)) + light));
+  };
 
   const speeds = bends.map((bend, i) => {
     const here = limits[i]!;
@@ -54,8 +64,10 @@ export function speedProfile(
       high = Math.min(FASTEST, here.floats);
     if (bend < 1e-5) return high;
     for (let k = 0; k < 14; k++) {
+      // Only the way out counts. On ice, a slow car may still slide down to the inside.
       const v = (low + high) / 2,
-        fits = v * v * bend <= cornering * here.at('cornering', v) * pressed(i, v) && here.canTurn(bend, v);
+        outwards = Math.sign(line.curvature[i]!) * here.push(line.curvature[i]!, v, leanAt(i)),
+        fits = outwards <= cornering * here.at('cornering', v) * gain(i, v) && here.canTurn(bend, v);
       if (fits) low = v;
       else high = v;
     }
@@ -63,9 +75,12 @@ export function speedProfile(
   });
   /** Share of the grip that is left for going faster or slower. */
   const spare = (i: number, speed: number): number => {
-    const used =
-      (speed * speed * bends[i]!) / Math.max(0.1, cornering * limits[i]!.at('cornering', speed) * pressed(i, speed));
-    return Math.max(0, 1 - used ** ROUND) ** (1 / ROUND) * pressed(i, speed);
+    const here = limits[i]!,
+      more = gain(i, speed),
+      used =
+        Math.abs(here.push(line.curvature[i]!, speed, leanAt(i))) /
+        Math.max(0.1, cornering * here.at('cornering', speed) * more);
+    return Math.max(0, 1 - used ** ROUND) ** (1 / ROUND) * more;
   };
 
   if (!closed) speeds[n - 1] = 0;
@@ -82,9 +97,10 @@ export function speedProfile(
       speed = speeds[i]!,
       left = spare(i, speed),
       // The engine is not always strong enough to use all the grip.
-      gain = Math.min(limits[i]!.at('driving', speed), limits[i]!.at('traction', speed) * left) - gravity * slopes[i]!,
+      faster =
+        Math.min(limits[i]!.at('driving', speed), limits[i]!.at('traction', speed) * left) - gravity * slopes[i]!,
       next = (i + 1) % n;
-    speeds[next] = Math.min(speeds[next]!, Math.sqrt(Math.max(1, speed * speed + 2 * gain * steps[i]!)));
+    speeds[next] = Math.min(speeds[next]!, Math.sqrt(Math.max(1, speed * speed + 2 * faster * steps[i]!)));
   }
   return speeds;
 }

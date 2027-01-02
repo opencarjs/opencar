@@ -104,6 +104,26 @@ const world = new CombinedWorld(hills, new MeshWorld(housesAndBridges));
 
 `HeightWorld.fromGrid(heights, { columns, rows, size })` reads a height map. Keep the function fast, because a car asks for a few hundred heights in every physics step.
 
+### Banked and off-camber roads
+
+Cars feel how the ground leans on any world. In a banked bend, their weight helps them around, and in an off-camber one it pulls them outwards. `createRoad` builds such roads along a `Route`:
+
+```ts
+import { createRoad, MeshWorld, Route } from 'opencarjs';
+
+const route = new Route(points, {
+  width: 10,
+  bank: [0, 0, 14, 14, 0, -5, -5, 0], // degrees at each point, positive leans to the left
+  crown: 1.5, // falls to both sides by this much, like real roads
+  pivot: 'lowerEdge', // rises from flat ground instead of sinking into it
+});
+const road = createRoad(route, { verge: 8 }); // with grass that leads down to the ground
+scene.add(road);
+const world = new MeshWorld(road);
+```
+
+A left-hand bend is banked with a positive number and off-camber with a negative one, and the other way round for bends to the right. Let the lean build up over 30 to 50 m before a fast bend, or the road falls away under the car. `route.place()` and `route.facing()` put cars flat onto it. Try both on the demo's track: the long bend to the right after the hairpin is off-camber, and the uphill left after it is banked by 14 degrees.
+
 ### Examples
 
 Each is one short file to copy from.
@@ -682,9 +702,9 @@ const police = new AutoDriver(cop, player, { gap: 4 }); // goes after a car, or 
 for (const driver of [racer, traffic, police]) driver.update(dt, cars);
 ```
 
-A driver works the pedals and the wheel, nothing else, so it obeys the same physics as you. It finds a racing line, works out from the config how fast the car can take each bend, and brakes in time. In the rain it slows down, puddles included. Given the other cars, it passes them or keeps its distance. It backs out when it is stuck, and puts a car that has rolled over back on its wheels.
+A driver works the pedals and the wheel, nothing else, so it obeys the same physics as you. It finds a racing line, works out from the config how fast the car can take each bend, and brakes in time. It sees how the road leans, and is faster in banked bends and careful in off-camber ones. In the rain it slows down, puddles included. Given the other cars, it passes them or keeps its distance. It backs out when it is stuck, and puts a car that has rolled over back on its wheels.
 
-`skill` goes from 0, a careful driver on a public road, to 1, who uses nearly everything: the default car laps the demo's track in 99 s with 0 and in 70 s with 1. All options can be changed while driving, `goal` too: `null` parks the car. The same inputs give the same drive. Call `driver.reset()` after you move its car.
+`skill` goes from 0, a careful driver on a public road, to 1, who uses nearly everything: the default car laps the demo's track in 102 s with 0 and in 73 s with 1. All options can be changed while driving, `goal` too: `null` parks the car. The same inputs give the same drive. Call `driver.reset()` after you move its car.
 
 Drivers need an automatic gearbox. They do not see walls and other obstacles before they touch them, so keep those off the route.
 
