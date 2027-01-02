@@ -1,8 +1,6 @@
 # Third-party notices
 
-The example in `examples/newyork/city` is a changed copy of [Slop New York](https://github.com/mrdoob/slop-newyork) by Mr.doob, under the MIT licence in that folder. It is not part of the npm package.
-
-The playground's skies are [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) and [Table Mountain 2](https://polyhaven.com/a/table_mountain_2_puresky) by Greg Zaal and Jarod Guest from Poly Haven, in the public domain (CC0). They are not part of the npm package either.
+The playground's skies are [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) and [Table Mountain 2](https://polyhaven.com/a/table_mountain_2_puresky) by Greg Zaal and Jarod Guest from Poly Haven, in the public domain (CC0). They are not part of the npm package.
 
 ## firing-order
 

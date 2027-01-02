@@ -1,0 +1,1835 @@
+/*
+ * The screen speaks the language of road signs, which are made to be read at speed: blue informs, green lets you go,
+ * yellow is for what is not as usual, and red for what stops you. Plates have a white line just inside their edge.
+ */
+.ui {
+  color-scheme: dark;
+  --white: #fff;
+  --sign: #0a4d9c;
+  --sign-dark: #083d7d;
+  --deep: #04203f;
+  --glass: rgb(4 32 63 / 0.86);
+  --quiet: #c9dcf3;
+  --line: rgb(255 255 255 / 0.22);
+  --go: #007a4d;
+  --good: #4bd58a;
+  --watch: #ffc917;
+  --bad: #ff6b5e;
+  --stop: #c8102e;
+  --round: calc(var(--u) * 0.75);
+  /* Gauges grow with the window, like they do with a TV. */
+  --gauge: clamp(160px, 29vh, 340px);
+  --edge: clamp(12px, 3.4vmin, 44px);
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* What sizes are counted in. Pages may have a root font size of their own. */
+  --u: clamp(15px, 2vh, 30px);
+  display: contents;
+  color: var(--white);
+  font:
+    500 var(--u) / 1.3 'Barlow Semi Condensed',
+    sans-serif;
+  accent-color: var(--sign);
+}
+:where(.ui) * {
+  box-sizing: border-box;
+}
+:where(.ui) ::selection {
+  background: var(--watch);
+  color: var(--deep);
+}
+:where(.ui) [hidden] {
+  display: none !important;
+}
+:where(.ui) :is(h1, h2, h3, p, dl, dd, ol) {
+  margin: 0;
+  padding: 0;
+}
+:where(.ui) button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.icon {
+  flex: none;
+  width: 1.4em;
+  height: 1.4em;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- what to press ---- */
+:where(.ui) kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 0.4em;
+  border: 1.5px solid currentcolor;
+  border-radius: 0.3em;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+}
+.pad {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.pad svg {
+  height: 1.6em;
+}
+.pad .body {
+  fill: #10161e;
+  stroke: var(--white);
+  stroke-width: 1.2;
+}
+.pad :is(.line, .shape) {
+  fill: none;
+  stroke: var(--white);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pad .arm {
+  fill: var(--white);
+}
+.pad text {
+  fill: var(--white);
+  font-weight: 700;
+  font-size: 12px;
+  text-anchor: middle;
+}
+.pad .letter {
+  font-size: 14px;
+}
+.pad[data-button='a'] {
+  --ink: #7ddb5c;
+}
+.pad[data-button='b'] {
+  --ink: #ff7468;
+}
+.pad[data-button='x'] {
+  --ink: #6db8ff;
+}
+.pad[data-button='y'] {
+  --ink: #ffd23f;
+}
+.ui[data-pad='playstation'] .pad[data-button='a'] {
+  --ink: #8fb8ff;
+}
+.ui[data-pad='playstation'] .pad[data-button='x'] {
+  --ink: #f29ad6;
+}
+.ui[data-pad='playstation'] .pad[data-button='y'] {
+  --ink: #5fe0b5;
+}
+.pad .letter {
+  fill: var(--ink);
+}
+.pad .shape {
+  stroke: var(--ink);
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4em 1.2em;
+  font-weight: 600;
+}
+.prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  white-space: nowrap;
+}
+.prompt > span {
+  display: inline-flex;
+  gap: 0.2em;
+}
+.ui[data-device='keyboard'] .gamepad,
+.ui[data-device='gamepad'] .keyboard,
+.ui[data-device='touch'] :is(.keyboard, .gamepad),
+.ui:not([data-device='touch']) .touch,
+.ui[data-device='keyboard'] .prompt:not([data-for~='keyboard']),
+.ui[data-device='gamepad'] .prompt:not([data-for~='gamepad']),
+.ui[data-device='touch'] .prompt {
+  display: none;
+}
+
+/* ---- while driving ---- */
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+#hud > * {
+  transition: opacity 0.25s;
+}
+.ui.in-menu #hud > :not(#telemetry, #message, #dial),
+/* The car stands where the dial would be. */
+.ui.showroom #dial {
+  opacity: 0;
+}
+/* Words straight on the picture need something dark behind them. */
+#hud .keys {
+  text-shadow:
+    0 1px 2px rgb(4 20 40 / 0.9),
+    0 1px 8px rgb(4 20 40 / 0.7);
+}
+#hud > :is(#left, #help) kbd {
+  background: var(--glass);
+}
+
+#dial {
+  position: absolute;
+  right: var(--edge);
+  bottom: var(--edge);
+  width: var(--gauge);
+  height: var(--gauge);
+  overflow: visible;
+}
+#dial .plate {
+  fill: var(--glass);
+}
+#dial .keyline {
+  fill: none;
+  stroke: var(--white);
+  stroke-width: 2;
+}
+#dial :is(.rim, .redline, .revs) {
+  fill: none;
+  stroke-width: 9;
+}
+#dial .rim {
+  stroke: rgb(255 255 255 / 0.2);
+}
+#dial .redline {
+  stroke: #a3202f;
+}
+#dial .revs {
+  stroke: var(--white);
+}
+#dial .revs.red {
+  stroke: var(--bad);
+}
+#dial .tick {
+  stroke: var(--white);
+  stroke-width: 1.4;
+}
+#dial .tick.red {
+  stroke: var(--bad);
+}
+#dial text {
+  fill: var(--white);
+  text-anchor: middle;
+}
+#dial .number {
+  font-weight: 600;
+  font-size: 10px;
+}
+#dial .boost {
+  fill: none;
+  stroke: #6db8ff;
+  stroke-width: 2.4;
+}
+#dial .speed {
+  font-weight: 700;
+  font-size: 47px;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+#dial .unit {
+  font-weight: 600;
+  font-size: 11.5px;
+}
+#dial .gearbox rect {
+  fill: var(--white);
+}
+#dial .gear {
+  font-weight: 700;
+  font-size: 29px;
+  fill: var(--sign);
+}
+#dial [data-state='drive'] rect {
+  fill: var(--go);
+}
+#dial [data-state='red'] rect {
+  fill: var(--stop);
+}
+#dial :is([data-state='drive'], [data-state='red']) .gear {
+  fill: var(--white);
+}
+#dial .light {
+  font-weight: 700;
+  font-size: 10.5px;
+  fill: rgb(214 228 246 / 0.42);
+}
+#dial .light.on {
+  fill: var(--watch);
+}
+#dial .sign {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  visibility: hidden;
+}
+#dial .sign.on {
+  visibility: visible;
+}
+#dial :is(.left, .right) {
+  color: var(--good);
+  fill: currentcolor;
+}
+#dial :is(.low, .frontFog) {
+  color: var(--good);
+}
+#dial .high {
+  color: #6db8ff;
+}
+#dial :is(.rearFog, .rain, .tire, .engine, .fuel) {
+  color: var(--watch);
+}
+#dial.burst .tire {
+  color: var(--bad);
+}
+
+#left {
+  position: absolute;
+  left: var(--edge);
+  bottom: var(--edge);
+  display: grid;
+  justify-items: start;
+  gap: calc(var(--u) * 0.7);
+}
+#left .keys {
+  flex-wrap: nowrap;
+}
+#map {
+  width: var(--gauge);
+  height: var(--gauge);
+  border: 2px solid var(--white);
+  border-radius: 50%;
+  outline: 4px solid var(--glass);
+  outline-offset: -1px;
+}
+#help {
+  position: absolute;
+  left: 50%;
+  bottom: var(--edge);
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--gauge) - 6 * var(--edge));
+  translate: -50% 0;
+  transition:
+    opacity 0.5s,
+    translate 0.5s var(--out);
+}
+#help.done {
+  opacity: 0;
+  translate: -50% 20px;
+}
+
+/* Lap times and notes hang over the middle of the road, where signs are. */
+#laps {
+  position: absolute;
+  top: var(--edge);
+  left: 50%;
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 0.9);
+  padding: calc(var(--u) * 0.25) calc(var(--u) * 1.1) calc(var(--u) * 0.35);
+  border-radius: var(--round);
+  background: var(--glass);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  translate: -50% 0;
+  visibility: hidden;
+}
+#laps.on {
+  visibility: visible;
+}
+.ui.in-menu #laps {
+  visibility: hidden;
+}
+#laps output {
+  font-size: calc(var(--u) * 2);
+  font-weight: 700;
+  line-height: 1.1;
+}
+#laps span {
+  color: var(--quiet);
+}
+#laps b {
+  min-width: 3.2em;
+  font-size: calc(var(--u) * 1.3);
+}
+#laps b:empty {
+  display: none;
+}
+#laps .ahead {
+  color: var(--good);
+}
+#laps .behind {
+  color: #ff9a90;
+}
+#message {
+  position: fixed;
+  inset: calc(var(--edge) + calc(var(--u) * 4)) auto auto 50%;
+  margin: 0;
+  overflow: visible;
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 1.2) calc(var(--u) * 0.4);
+  border: 0;
+  border-radius: var(--round);
+  outline: 2px solid var(--white);
+  outline-offset: -5px;
+  background: var(--sign);
+  color: var(--white);
+  font-weight: 700;
+  font-size: calc(var(--u) * 1.35);
+  pointer-events: none;
+  translate: -50% 0;
+  opacity: 0;
+  transform: translateY(calc(var(--u) * -0.8));
+  transition:
+    opacity 0.25s,
+    transform 0.35s var(--out);
+}
+/* Beside the board, not on it. */
+.ui.in-menu #message {
+  left: calc(50% + calc(var(--u) * 19));
+}
+#message.warning {
+  outline-color: var(--deep);
+  background: var(--watch);
+  color: var(--deep);
+}
+#message.shown {
+  opacity: 1;
+  transform: none;
+}
+/* Stays for as long as the car cannot go on. */
+#stuck {
+  position: absolute;
+  top: calc(var(--edge) + calc(var(--u) * 7.4));
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.8);
+  width: max-content;
+  max-width: 92vw;
+  padding: calc(var(--u) * 0.45) calc(var(--u) * 1.2) calc(var(--u) * 0.45) calc(var(--u) * 0.7);
+  border-radius: var(--round);
+  background: var(--white);
+  color: var(--deep);
+  font-size: calc(var(--u) * 1.2);
+  font-weight: 600;
+  translate: -50% 0;
+}
+#stuck:empty {
+  display: none;
+}
+#stuck .icon {
+  width: calc(var(--u) * 2.3);
+  height: calc(var(--u) * 2.3);
+  stroke: var(--stop);
+}
+#stuck button {
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 1);
+  border: 0;
+  border-radius: calc(var(--u) * 0.5);
+  background: var(--go);
+  color: var(--white);
+  font-weight: 700;
+  pointer-events: auto;
+}
+
+/* ---- telemetry ---- */
+#telemetry {
+  /* Everything in here is measured in this size. */
+  font-size: clamp(13px, 1.72vh, 26px);
+  position: absolute;
+  top: var(--edge);
+  left: var(--edge);
+  display: flex;
+  flex-direction: column;
+  width: min(29em, 100vw - 2 * var(--edge));
+  border-radius: var(--round);
+  background: var(--glass);
+  outline: 2px solid var(--white);
+  outline-offset: -6px;
+  font-variant-numeric: tabular-nums;
+  padding: 0.75em 1.1em 0.8em;
+}
+#telemetry header {
+  display: flex;
+  align-items: center;
+  gap: 0.2em;
+  margin-bottom: 0.5em;
+}
+#telemetry h2 {
+  font-size: 1.45em;
+  font-weight: 700;
+  line-height: 1.2;
+}
+#telemetry .pips {
+  display: flex;
+  gap: 0.32em;
+  margin: 0 auto 0 0.8em;
+  list-style: none;
+}
+#telemetry .pips li {
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.3);
+}
+#telemetry .pips .on {
+  background: var(--white);
+  scale: 1.5;
+}
+#telemetry button {
+  display: grid;
+  place-content: center;
+  width: 2em;
+  height: 2em;
+  padding: 0;
+  border: 0;
+  border-radius: 0.4em;
+  background: none;
+  pointer-events: auto;
+}
+#telemetry button.turn:first-child {
+  margin-left: -0.5em;
+}
+#telemetry button:hover {
+  background: var(--white);
+  color: var(--sign);
+}
+#telemetry footer {
+  display: flex;
+  gap: 1.3em;
+  margin-top: 0.6em;
+  font-size: 0.95em;
+  font-weight: 600;
+  color: var(--quiet);
+}
+#telemetry[data-mode='panel'] .in-full,
+#telemetry[data-mode='full'] :is(.pips, .turn) {
+  display: none;
+}
+.ui[data-device='touch'] #telemetry footer {
+  display: none;
+}
+#telemetry[data-mode='panel'] :is(.board, .board > div) {
+  display: contents;
+}
+#telemetry[data-mode='panel'] h3 {
+  display: none;
+}
+.readout canvas {
+  display: block;
+  width: 100%;
+  margin-bottom: 0.4em;
+}
+.readout table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.readout :is(th, td) {
+  padding: 0.1em 0;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+}
+.readout tr > :first-child {
+  width: 36%;
+  color: var(--quiet);
+  text-align: left;
+}
+.readout thead th {
+  color: var(--white);
+  font-weight: 700;
+}
+.readout small {
+  margin-left: 0.35em;
+  color: var(--quiet);
+  font-size: 0.85em;
+  font-weight: 500;
+}
+.readout b {
+  font-weight: 600;
+}
+.readout [data-status='good'] b {
+  color: var(--good);
+}
+.readout [data-status='watch'] b {
+  color: var(--watch);
+}
+.readout [data-status='bad'] b {
+  color: var(--bad);
+}
+.readout dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.34em 1.4em;
+}
+.readout dl .wide {
+  grid-column: 1 / -1;
+}
+.readout dl > div {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding-bottom: 0.22em;
+  line-height: 1.2;
+}
+.readout dt {
+  color: var(--quiet);
+  white-space: nowrap;
+}
+.readout dd {
+  white-space: nowrap;
+}
+.readout .wide dd {
+  text-align: right;
+  white-space: normal;
+}
+.readout dd.filled::before,
+.readout dd.filled::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 0.16em;
+  border-radius: 1em;
+  background: rgb(214 228 246 / 0.18);
+}
+.readout dd.filled::after {
+  background: var(--quiet);
+  transform: scaleX(var(--fill));
+  transform-origin: left;
+}
+.readout dd.filled[data-status='good']::after {
+  background: var(--good);
+}
+.readout dd.filled[data-status='watch']::after {
+  background: var(--watch);
+}
+.readout dd.filled[data-status='bad']::after {
+  background: var(--bad);
+}
+/* A menu covers the left side, and the car is worth watching while it is tuned. */
+.ui.in-menu #telemetry {
+  top: calc(var(--u) * 5.4);
+  right: var(--edge);
+  left: auto;
+}
+.ui.in-menu #telemetry :is(footer, button) {
+  display: none;
+}
+.ui.in-menu #telemetry[data-mode='full'] {
+  display: none;
+}
+
+/* Everything at once, with the road in the middle. */
+#telemetry[data-mode='full'] {
+  font-size: clamp(11px, min(1.5vh, 1.02vw), 24px);
+  inset: 0;
+  width: auto;
+  padding: 0;
+  border-radius: 0;
+  outline: 0;
+  background: none;
+}
+#telemetry[data-mode='full'] header {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--edge) * 0.5 + 0.45em);
+  right: calc(var(--edge) * 0.5 + 0.8em);
+  margin: 0;
+}
+#telemetry[data-mode='full'] h2 {
+  display: none;
+}
+#telemetry[data-mode='full'] footer {
+  display: none;
+}
+#telemetry header .in-full {
+  margin-right: 0.4em;
+  font-weight: 600;
+}
+#telemetry[data-mode='full'] .board {
+  display: grid;
+  grid-template: 1fr auto / 30em minmax(0, 1fr) 30em;
+  gap: 0.9em;
+  height: 100%;
+  padding: calc(var(--edge) * 0.5);
+}
+#telemetry[data-mode='full'] .board > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.5em;
+  padding: 0.9em 1.2em;
+  border-radius: 1em;
+  background: var(--glass);
+}
+#telemetry[data-mode='full'] :is(.wheels, .machine) {
+  grid-row: 1 / 3;
+}
+#telemetry[data-mode='full'] .wheels {
+  grid-column: 1;
+}
+#telemetry[data-mode='full'] .machine {
+  grid-column: 3;
+}
+#telemetry[data-mode='full'] .strip {
+  grid-area: 2 / 2;
+}
+#telemetry[data-mode='full'] h3 {
+  font-size: 1.2em;
+  font-weight: 700;
+  line-height: 1.3;
+}
+/* The names of the columns once are enough. */
+#telemetry[data-mode='full'] .readout + .readout thead {
+  display: none;
+}
+#telemetry[data-mode='full']
+  .readout:is(
+    [data-name='Suspension'],
+    [data-name='Brakes'],
+    [data-name='Air'],
+    [data-name='Body'],
+    [data-name='Motion'],
+    [data-name='Tires']
+  )
+  canvas {
+  display: none;
+}
+#telemetry[data-mode='full'] .readout :is(th, td) {
+  padding: 0;
+  line-height: 1.34;
+}
+#telemetry[data-mode='full'] .strip dl {
+  grid-template-columns: repeat(auto-fit, minmax(6.4em, 1fr));
+  gap: 0.25em 1em;
+}
+#telemetry[data-mode='full'] .strip dl > div {
+  flex-direction: column;
+  gap: 0;
+  padding-bottom: 0.25em;
+}
+#telemetry[data-mode='full'] .strip dt {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  font-size: 0.9em;
+}
+#telemetry[data-mode='full'] .strip dd {
+  font-size: 1.15em;
+  line-height: 1.2;
+}
+/* The board has all of it, except for the speed at a glance. */
+.ui[data-telemetry='full']:not(.in-menu) #hud > :is(#left, #help, #dial) {
+  opacity: 0;
+}
+
+/* ---- the menu: an overhead sign, and a board below it ---- */
+#menu {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--white);
+  outline: none;
+}
+#menu::backdrop {
+  background: none;
+}
+#menu[open] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / min(calc(var(--u) * 38), 100vw - 2 * var(--edge)) minmax(0, 1fr);
+  gap: 0 var(--edge);
+  padding: 0 var(--edge);
+}
+#menu > header {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 0.5);
+  margin: 0 calc(-1 * var(--edge));
+  padding: 0 var(--edge);
+  /* The beam that the signs hang from. */
+  background: linear-gradient(#aeb9c4, #7d8a97) top / 100% calc(var(--u) * 0.55) no-repeat;
+  animation: lower 0.45s var(--out);
+}
+@keyframes lower {
+  from {
+    transform: translateY(-100%);
+  }
+}
+#menu > header > :is(kbd, .gamepad) {
+  margin-top: calc(var(--u) * 1.25);
+  background: var(--glass);
+}
+#menu > header > .gamepad {
+  background: none;
+  font-size: calc(var(--u) * 1.15);
+}
+#menu h1 {
+  margin-right: calc(var(--u) * 1);
+  padding: calc(var(--u) * 1.05) calc(var(--u) * 1.1) calc(var(--u) * 0.55);
+  border-radius: 0 0 var(--round) var(--round);
+  outline: 2px solid var(--deep);
+  outline-offset: -5px;
+  background: var(--watch);
+  color: var(--deep);
+  font-size: calc(var(--u) * 1.5);
+  font-weight: 700;
+  line-height: 1.15;
+}
+[role='tablist'] {
+  display: flex;
+  min-width: 0;
+  gap: calc(var(--u) * 0.35);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+[role='tab'] {
+  flex: none;
+  align-self: flex-start;
+  min-height: calc(var(--u) * 3.1);
+  padding: calc(var(--u) * 0.9) calc(var(--u) * 1.05) calc(var(--u) * 0.5);
+  border: 0;
+  border-radius: 0 0 var(--round) var(--round);
+  background: var(--sign);
+  font-size: calc(var(--u) * 1.2);
+  font-weight: 600;
+  line-height: 1.2;
+  transition: padding 0.25s var(--out);
+}
+[role='tab']:hover {
+  background: #1160bd;
+}
+/* The one that counts hangs lower and is lit. */
+[role='tab'][aria-selected='true'] {
+  padding-top: calc(var(--u) * 1.35);
+  background: var(--white);
+  color: var(--sign);
+  font-weight: 700;
+}
+[role='tab']:focus-visible {
+  outline: 3px solid var(--watch);
+  outline-offset: -5px;
+}
+#menu-close {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: calc(var(--u) * 2.8);
+  height: calc(var(--u) * 2.8);
+  margin: calc(var(--u) * 1) 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--glass);
+}
+#menu-close:is(:hover, :focus-visible) {
+  background: var(--white);
+  color: var(--sign);
+  outline: none;
+}
+#menu .board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: calc(var(--u) * 1.1) 0 calc(var(--u) * 0.8);
+  border-radius: calc(var(--u) * 1.1);
+  background: var(--sign);
+  animation: board 0.5s var(--out);
+}
+@keyframes board {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--u) * -1.5));
+  }
+}
+/* The line that every sign has, above whatever scrolls. */
+#menu .board::after {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  z-index: 2;
+  border: 2px solid var(--white);
+  border-radius: calc(calc(var(--u) * 1.1) - 5px);
+  pointer-events: none;
+}
+[role='tabpanel'] {
+  flex: 1;
+  min-height: 0;
+  margin: 7px;
+  padding: calc(var(--u) * 0.7) calc(var(--u) * 0.75) calc(var(--u) * 1);
+  overflow-y: auto;
+  scroll-padding: calc(var(--u) * 0.8);
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.5) transparent;
+  border-radius: calc(var(--u) * 0.8) calc(var(--u) * 0.8) 0 0;
+  outline: none;
+}
+#menu-hint {
+  display: flex;
+  align-items: center;
+  min-height: calc(var(--u) * 3.5);
+  margin: 0 7px 7px;
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 1.6) calc(var(--u) * 0.4);
+  border-radius: 0 0 calc(var(--u) * 0.8) calc(var(--u) * 0.8);
+  background: var(--sign-dark);
+  color: var(--quiet);
+  line-height: 1.25;
+  text-wrap: pretty;
+}
+#menu > footer {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 0.5) calc(var(--u) * 2);
+  margin: 0 calc(-1 * var(--edge));
+  padding: calc(var(--u) * 0.55) var(--edge) calc(var(--u) * 0.65);
+  background: var(--glass);
+}
+.credit {
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 0.9) 0;
+  color: var(--quiet);
+  font-size: calc(var(--u) * 0.85);
+}
+.credit a {
+  color: inherit;
+  text-underline-offset: 0.15em;
+}
+.stage {
+  cursor: grab;
+}
+.stage:active {
+  cursor: grabbing;
+}
+
+.group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.1) calc(var(--u) * 0.5);
+}
+.group + .group {
+  margin-top: calc(var(--u) * 1.1);
+}
+.group > * {
+  grid-column: 1 / -1;
+}
+.group h2 {
+  padding: 0 calc(var(--u) * 0.9) calc(var(--u) * 0.25);
+  border-bottom: 2px solid var(--white);
+  margin-bottom: calc(var(--u) * 0.25);
+  font-size: calc(var(--u) * 1.25);
+  font-weight: 700;
+  line-height: 1.3;
+}
+.row {
+  display: grid;
+  align-items: center;
+  gap: 0 calc(var(--u) * 0.9);
+  min-height: calc(var(--u) * 2.6);
+  padding: 0 calc(var(--u) * 0.9);
+  border-radius: calc(var(--u) * 0.5);
+  font-size: calc(var(--u) * 1.1);
+}
+.row :is(input, button, .options) {
+  outline: none;
+}
+.row input {
+  color: inherit;
+}
+.row > :is(label, .label) {
+  grid-area: 1 / 1;
+  align-self: stretch;
+  align-content: center;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.row .value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+/* Lies over the end of the name, so that nothing moves when it appears. */
+.row {
+  position: relative;
+}
+.undo {
+  display: none;
+  grid-area: 1 / 1;
+  justify-self: end;
+  place-content: center;
+  width: calc(var(--u) * 2.2);
+  height: calc(var(--u) * 2.2);
+  margin-block: calc(var(--u) * -0.5);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--u) * 0.4);
+  background: none;
+  color: var(--watch);
+}
+.row:focus-within .undo {
+  color: #8a5a00;
+}
+.undo:hover {
+  background: var(--watch);
+  color: var(--deep);
+}
+.changed .undo {
+  display: grid;
+}
+.changed > :is(label, .label) {
+  padding-right: calc(var(--u) * 2.2);
+}
+/* Not as the car came. */
+.row.changed .value,
+.row.changed .choose {
+  color: var(--watch);
+}
+/* Whatever is chosen turns into a white plate with blue letters. Nothing else on the board looks like it. */
+.row:focus-within {
+  background: var(--white);
+  color: var(--sign);
+}
+.row.changed:focus-within :is(.value, .choose) {
+  color: #8a5a00;
+}
+.range {
+  grid-template-columns: calc(var(--u) * 11.5) minmax(0, 1fr) calc(var(--u) * 5.6);
+}
+.track {
+  position: relative;
+}
+.track input {
+  display: block;
+  width: 100%;
+  height: calc(var(--u) * 2.6);
+  margin: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+.track input::-webkit-slider-runnable-track {
+  height: calc(var(--u) * 0.4);
+  border-radius: calc(var(--u) * 1);
+  background: linear-gradient(90deg, currentcolor var(--fill), rgb(140 170 210 / 0.5) var(--fill));
+}
+.track input::-moz-range-track {
+  height: calc(var(--u) * 0.4);
+  border-radius: calc(var(--u) * 1);
+  background: linear-gradient(90deg, currentcolor var(--fill), rgb(140 170 210 / 0.5) var(--fill));
+}
+.track input::-webkit-slider-thumb {
+  width: calc(var(--u) * 0.6);
+  height: calc(var(--u) * 1.4);
+  margin-top: calc(var(--u) * -0.5);
+  border: 0;
+  border-radius: calc(var(--u) * 0.3);
+  background: currentcolor;
+  appearance: none;
+}
+.track input::-moz-range-thumb {
+  width: calc(var(--u) * 0.6);
+  height: calc(var(--u) * 1.4);
+  border: 0;
+  border-radius: calc(var(--u) * 0.3);
+  background: currentcolor;
+}
+/* Where the car came with it. The slider's ends lie half a thumb further in. */
+.track.marked::before {
+  content: '';
+  position: absolute;
+  bottom: calc(var(--u) * 0.3);
+  left: calc(calc(var(--u) * 0.3) + (100% - calc(var(--u) * 0.6)) * var(--stock-share, 0));
+  width: calc(var(--u) * 0.5);
+  height: calc(var(--u) * 0.38);
+  background: var(--watch);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  translate: -50% 0;
+}
+.row:focus-within .track.marked::before {
+  background: #b87900;
+}
+.toggle {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.toggle input {
+  width: calc(var(--u) * 2.9);
+  height: calc(var(--u) * 1.5);
+  margin: 0;
+  border: 2px solid currentcolor;
+  border-radius: calc(var(--u) * 1);
+  background: radial-gradient(circle closest-side, currentcolor 92%, transparent) calc(var(--u) * 0.1) center /
+    calc(var(--u) * 1.1) calc(var(--u) * 1.1) no-repeat;
+  appearance: none;
+  cursor: pointer;
+  transition: background-position 0.2s var(--out);
+}
+.toggle input:checked {
+  border-color: var(--white);
+  background-color: var(--go);
+  background-position: calc(100% - calc(var(--u) * 0.1)) center;
+  color: var(--white);
+}
+.segments {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.segments .options {
+  display: flex;
+  gap: calc(var(--u) * 0.15);
+}
+.segments button {
+  min-width: calc(var(--u) * 2.6);
+  height: calc(var(--u) * 2.1);
+  padding: 0 calc(var(--u) * 0.75);
+  border: 0;
+  border-radius: calc(var(--u) * 0.4);
+  background: none;
+  font-weight: 600;
+}
+.segments button:hover {
+  background: rgb(120 165 220 / 0.35);
+}
+.segments [aria-checked='true'] {
+  background: var(--white);
+  color: var(--sign);
+  font-weight: 700;
+}
+.segments:focus-within [aria-checked='true'] {
+  background: var(--sign);
+  color: var(--white);
+}
+.listed {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+}
+.field {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+.choose {
+  overflow: hidden;
+  min-width: 0;
+  height: calc(var(--u) * 2.6);
+  padding: 0 calc(var(--u) * 0.3);
+  border: 0;
+  background: none;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.arrow {
+  flex: none;
+  display: grid;
+  place-content: center;
+  width: calc(var(--u) * 2);
+  height: calc(var(--u) * 2.6);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.arrow:last-child {
+  margin-right: calc(var(--u) * -0.5);
+}
+.swatches {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: calc(var(--u) * 0.55) calc(var(--u) * 0.9);
+  padding-block: calc(var(--u) * 0.5) calc(var(--u) * 0.75);
+}
+.swatches .options {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: calc(var(--u) * 0.5);
+}
+.swatches button {
+  flex: 1;
+  height: calc(var(--u) * 2);
+  border: 2px solid rgb(255 255 255 / 0.55);
+  border-radius: calc(var(--u) * 0.4);
+  background: var(--swatch);
+}
+.swatches:focus-within button {
+  border-color: rgb(4 32 63 / 0.35);
+}
+.swatches [aria-checked='true'] {
+  outline: 3px solid var(--white);
+  outline-offset: 2px;
+}
+.swatches:focus-within [aria-checked='true'] {
+  outline-color: var(--sign);
+}
+.cards {
+  display: block;
+  padding: calc(var(--u) * 0.35);
+}
+.cards .options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(var(--u) * 0.35);
+}
+.cards button {
+  display: grid;
+  justify-items: center;
+  padding: calc(var(--u) * 0.35) calc(var(--u) * 0.2) calc(var(--u) * 0.4);
+  border: 2px solid transparent;
+  border-radius: calc(var(--u) * 0.5);
+  background: var(--sign-dark);
+  color: var(--white);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.cards img {
+  width: 100%;
+  aspect-ratio: 2.2;
+  object-fit: contain;
+}
+.cards button:hover {
+  border-color: var(--quiet);
+}
+.cards [aria-checked='true'] {
+  border-color: var(--white);
+}
+.cards:focus-within [aria-checked='true'] {
+  border-color: var(--watch);
+  outline: 2px solid var(--sign-dark);
+  outline-offset: -4px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: space-between;
+  gap: calc(var(--u) * 0.35) calc(var(--u) * 1);
+  padding: calc(var(--u) * 0.5) calc(var(--u) * 0.9) calc(var(--u) * 0.2);
+}
+.facts dt {
+  color: var(--quiet);
+  font-size: calc(var(--u) * 0.9);
+  line-height: 1.2;
+}
+.facts dd {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+}
+.row.action {
+  display: block;
+  grid-column: span 1;
+  min-height: calc(var(--u) * 3.1);
+  padding: 0;
+  margin-top: calc(var(--u) * 0.4);
+  background: var(--sign-dark);
+}
+.row.action:focus-within {
+  background: var(--white);
+}
+.row.main {
+  grid-column: 1 / -1;
+  min-height: calc(var(--u) * 4.2);
+  background: var(--go);
+  outline: 2px solid var(--white);
+  outline-offset: -5px;
+  font-size: calc(var(--u) * 1.6);
+}
+.row.main:focus-within {
+  color: var(--go);
+  outline-color: var(--go);
+}
+.action button {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.7);
+  width: 100%;
+  min-height: inherit;
+  padding: calc(var(--u) * 0.3) calc(var(--u) * 0.9);
+  border: 0;
+  background: none;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: left;
+}
+.main button {
+  font-weight: 700;
+}
+.action button:active {
+  opacity: 0.7;
+}
+
+/* The list of a choice lies over the board. */
+.picker {
+  position: absolute;
+  inset: 7px;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: calc(var(--u) * 0.8) calc(var(--u) * 0.75) 0;
+  border-radius: calc(var(--u) * 0.8);
+  background: var(--sign-dark);
+  animation: board 0.25s var(--out);
+}
+.picker h2 {
+  padding: 0 calc(var(--u) * 0.9) calc(var(--u) * 0.4);
+  border-bottom: 2px solid var(--white);
+  font-size: calc(var(--u) * 1.4);
+  font-weight: 700;
+}
+.picker .options {
+  flex: 1;
+  min-height: 0;
+  padding: calc(var(--u) * 0.4) 0 calc(var(--u) * 0.8);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.5) transparent;
+}
+.picker button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: calc(var(--u) * 2.6);
+  padding: 0 calc(var(--u) * 0.9);
+  border: 0;
+  border-radius: calc(var(--u) * 0.5);
+  background: none;
+  font-size: calc(var(--u) * 1.1);
+  font-weight: 600;
+  text-align: left;
+  outline: none;
+}
+.picker [aria-selected='true']::after {
+  content: 'Now';
+  color: var(--watch);
+  font-weight: 700;
+}
+.picker button:focus {
+  background: var(--white);
+  color: var(--sign);
+}
+.picker button:focus::after {
+  color: #8a5a00;
+}
+
+/* The page with everything you can press. */
+.controls table {
+  width: 100%;
+  margin-top: calc(var(--u) * 1.1);
+  border-collapse: collapse;
+}
+.controls :is(th, td) {
+  height: calc(var(--u) * 2.3);
+  padding: calc(var(--u) * 0.15) calc(var(--u) * 0.9);
+  border-bottom: 1px solid var(--line);
+  font-weight: 500;
+  text-align: left;
+}
+.controls td:nth-child(2) {
+  width: calc(var(--u) * 13);
+}
+.controls td:last-child {
+  width: calc(var(--u) * 6.5);
+}
+.controls thead th {
+  border-bottom: 2px solid var(--white);
+  color: var(--quiet);
+}
+.controls thead th:first-child {
+  color: var(--white);
+  font-size: calc(var(--u) * 1.25);
+  font-weight: 700;
+}
+.controls td :is(kbd, .pad) {
+  margin-right: calc(var(--u) * 0.25);
+}
+.elsewhere {
+  color: var(--quiet);
+}
+.controller {
+  display: block;
+  width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+}
+.controller :is(path, circle) {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.6);
+  stroke-width: 1.8;
+}
+.controller .shell {
+  fill: var(--sign-dark);
+  stroke: var(--white);
+  stroke-width: 2.4;
+}
+.controller .lead {
+  stroke: var(--watch);
+  stroke-width: 1.4;
+}
+.controller .end {
+  fill: var(--watch);
+  stroke: none;
+}
+.controller text {
+  fill: var(--white);
+}
+
+/* ---- the ring of shortcuts ---- */
+#quick {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: var(--edge);
+  border: 0;
+  background: none;
+  color: var(--white);
+  outline: none;
+}
+#quick[open] {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: calc(var(--u) * 1.6);
+}
+#quick::backdrop {
+  background: rgb(4 20 40 / 0.5);
+}
+.ring {
+  --size: min(calc(var(--u) * 33), 78vh, 92vw);
+  position: relative;
+  width: var(--size);
+  height: var(--size);
+  animation: open 0.3s var(--out);
+}
+@keyframes open {
+  from {
+    opacity: 0;
+    scale: 0.85;
+  }
+}
+.ring button {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  width: calc(var(--size) * 0.235);
+  height: calc(var(--size) * 0.235);
+  padding: calc(var(--u) * 0.3);
+  border: 0;
+  border-radius: 50%;
+  outline: 2px solid var(--white);
+  outline-offset: -6px;
+  background: var(--sign);
+  font-size: calc(var(--size) * 0.0265);
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+  transform: translate(-50%, -50%) rotate(var(--turn)) translateY(calc(var(--size) * -0.38))
+    rotate(calc(-1 * var(--turn)));
+  transition: scale 0.18s var(--out);
+}
+.ring button .icon {
+  width: 2.1em;
+  height: 2.1em;
+}
+.ring small {
+  min-height: 1.2em;
+  color: var(--quiet);
+  font-size: 1em;
+}
+.ring small:empty {
+  display: none;
+}
+.ring button:focus {
+  outline-color: var(--sign);
+  background: var(--white);
+  color: var(--sign);
+  scale: 1.12;
+}
+.ring button:focus small {
+  color: var(--sign);
+}
+.hub {
+  position: absolute;
+  inset: 32%;
+  display: grid;
+  place-content: center;
+  border-radius: 50%;
+  background: var(--glass);
+}
+.hub h2 {
+  font-size: calc(var(--size) * 0.05);
+  font-weight: 700;
+}
+
+/* ---- touch screens ---- */
+#touch {
+  position: fixed;
+  inset: 0;
+  display: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.ui[data-device='touch'] #touch {
+  display: block;
+}
+.ui.in-menu #touch {
+  display: none;
+}
+#touch > * {
+  position: absolute;
+}
+#touch-look {
+  inset: 0 0 45% 0;
+}
+#touch-steer {
+  left: 0;
+  bottom: 0;
+  width: 46%;
+  height: 55%;
+}
+/* The rail the thumb slides along. */
+#touch-steer::before {
+  content: '';
+  position: absolute;
+  left: calc(max(var(--edge), env(safe-area-inset-left)) + 12px);
+  bottom: calc(var(--edge) + 31px);
+  width: 184px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.5);
+}
+#touch-steer i {
+  position: absolute;
+  left: calc(max(var(--edge), env(safe-area-inset-left)) + 70px);
+  bottom: var(--edge);
+  width: 68px;
+  height: 68px;
+  border: 2px solid var(--white);
+  border-radius: 50%;
+  background: var(--glass);
+}
+#touch-steer.held i {
+  background: var(--sign);
+}
+:is(#touch-gas, #touch-brake, #touch-handbrake, #touch-rewind),
+#touch button {
+  display: grid;
+  place-content: center;
+  border: 2px solid rgb(255 255 255 / 0.85);
+  border-radius: 14px;
+  background: rgb(4 32 63 / 0.62);
+  color: var(--white);
+  font-weight: 700;
+  font-size: 18px;
+}
+#touch .held,
+#touch button:active {
+  background: var(--white);
+  color: var(--sign);
+}
+#touch #touch-steer.held,
+#touch #touch-look.held {
+  background: none;
+}
+#touch-gas {
+  right: calc(max(var(--edge), env(safe-area-inset-right)) + 4px);
+  bottom: var(--edge);
+  width: 86px;
+  height: 128px;
+}
+#touch-brake {
+  right: calc(max(var(--edge), env(safe-area-inset-right)) + 100px);
+  bottom: var(--edge);
+  width: 86px;
+  height: 92px;
+}
+#touch-handbrake {
+  right: calc(max(var(--edge), env(safe-area-inset-right)) + 196px);
+  bottom: var(--edge);
+  width: 70px;
+  height: 60px;
+}
+#touch-buttons {
+  top: var(--edge);
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  translate: -50% 0;
+}
+#touch-rewind,
+#touch button {
+  width: 50px;
+  height: 46px;
+  padding: 0;
+}
+/* Thumbs need the lower corners, so the gauges move up. */
+.ui[data-device='touch'] {
+  --gauge: clamp(104px, 34vh, 180px);
+}
+.ui[data-device='touch'] :is(#left, #dial) {
+  top: var(--edge);
+  bottom: auto;
+}
+.ui[data-device='touch'] #laps {
+  top: calc(var(--edge) + 54px);
+}
+.ui[data-device='touch'] #laps output {
+  font-size: calc(var(--u) * 1.5);
+}
+.ui[data-device='touch'] #message {
+  top: calc(var(--edge) + 100px);
+}
+.ui[data-device='touch'] #stuck {
+  top: calc(var(--edge) + 150px);
+}
+/* The panel takes the place of the map. */
+.ui[data-device='touch'] #telemetry[data-mode='panel'] {
+  z-index: 1;
+  width: min(25em, 100vw - 2 * var(--edge));
+}
+.ui[data-device='touch'][data-telemetry='panel'] #left {
+  visibility: hidden;
+}
+.ui[data-device='touch']:not(.in-menu) #hud:has(#telemetry[data-mode='full']:not([hidden])) {
+  z-index: 2;
+}
+
+@media (orientation: portrait) {
+  .ui[data-device='touch'] #touch::after {
+    content: 'Turn your phone sideways for more room';
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 18px;
+    font-weight: 700;
+    text-shadow: 0 1px 6px rgb(4 20 40 / 0.9);
+    pointer-events: none;
+    animation: fade-hint 0.6s 6s forwards;
+  }
+  #touch-handbrake {
+    right: calc(var(--edge) + 100px);
+    bottom: calc(var(--edge) + 102px);
+  }
+  .ui[data-device='touch'] :is(#left, #dial, #telemetry[data-mode='panel']) {
+    top: calc(var(--edge) + 58px);
+  }
+  .ui[data-device='touch'] #laps {
+    top: calc(var(--edge) + var(--gauge) + 68px);
+  }
+  .ui[data-device='touch'] #message {
+    top: calc(var(--edge) + var(--gauge) + 116px);
+  }
+  .ui[data-device='touch'] #stuck {
+    top: calc(var(--edge) + var(--gauge) + 168px);
+  }
+  #touch-steer i {
+    left: calc(var(--edge) + 44px);
+  }
+  #touch-steer::before {
+    left: var(--edge);
+    width: 156px;
+  }
+}
+@keyframes fade-hint {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- narrow windows ---- */
+@media (width <= 1000px) {
+  #help {
+    bottom: calc(var(--gauge) + 2 * var(--edge) + calc(var(--u) * 2.4));
+    max-width: calc(100vw - 2 * var(--edge));
+  }
+  #menu[open] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stage {
+    display: none;
+  }
+  .ui.in-menu #message {
+    left: 50%;
+  }
+  .cards .options {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .ui.in-menu #telemetry {
+    display: none;
+  }
+}
+/* Laptops with a lot of browser around the page: the numbers stay, the pictures make room. */
+@media (height < 760px) {
+  #telemetry[data-mode='full'] canvas {
+    display: none;
+  }
+  #telemetry[data-mode='full'] .machine dl {
+    row-gap: 0.1em;
+  }
+}
+/* Where the road and both columns do not fit next to each other, the board is a list to scroll through. */
+@media (width <= 1000px), (max-aspect-ratio: 6/5), (height < 625px) {
+  #telemetry[data-mode='full'] {
+    font-size: 14px;
+    overflow-y: auto;
+    background: rgb(4 32 63 / 0.94);
+    pointer-events: auto;
+    scrollbar-width: thin;
+  }
+  #telemetry[data-mode='full'] header {
+    position: sticky;
+    top: 0;
+    justify-content: flex-end;
+    padding: 0.4em 0.8em;
+    background: var(--deep);
+  }
+  #telemetry[data-mode='full'] h2 {
+    display: block;
+    margin-right: auto;
+  }
+  #telemetry[data-mode='full'] .board {
+    display: block;
+    height: auto;
+    max-width: 34em;
+    margin-inline: auto;
+    padding: 0.4em 1em 3em;
+  }
+  #telemetry[data-mode='full'] .board > div {
+    display: contents;
+  }
+  #telemetry[data-mode='full'] .readout {
+    margin-bottom: 1.3em;
+    scroll-margin-top: 3.4em;
+  }
+  #telemetry[data-mode='full'] .readout + .readout thead {
+    display: table-header-group;
+  }
+  #telemetry[data-mode='full'] .strip dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #telemetry[data-mode='full'] canvas {
+    display: block;
+  }
+}
+@media (width <= 640px) {
+  .cards .options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #menu h1 {
+    display: none;
+  }
+  .range {
+    grid-template-columns: calc(var(--u) * 7.5) minmax(0, 1fr) calc(var(--u) * 4.6);
+  }
+  .facts {
+    grid-template-columns: repeat(2, auto);
+  }
+  .row,
+  .segments {
+    column-gap: calc(var(--u) * 0.5);
+    padding-inline: calc(var(--u) * 0.6);
+  }
+  .segments button {
+    min-width: calc(var(--u) * 2.2);
+    padding: 0 calc(var(--u) * 0.38);
+  }
+  .controls td:nth-child(2) {
+    width: auto;
+  }
+  .controls td:last-child {
+    width: calc(var(--u) * 4.5);
+  }
+}
+/* Phones on their side have hardly any height. */
+@media (height <= 480px) {
+  [role='tab'] {
+    min-height: calc(var(--u) * 2.5);
+    padding: calc(var(--u) * 0.65) calc(var(--u) * 0.8) calc(var(--u) * 0.3);
+    font-size: calc(var(--u) * 1.05);
+  }
+  [role='tab'][aria-selected='true'] {
+    padding-top: calc(var(--u) * 0.9);
+  }
+  #menu h1 {
+    display: none;
+  }
+  #menu .board {
+    margin: calc(var(--u) * 0.5) 0;
+  }
+  #menu-close {
+    margin-top: calc(var(--u) * 0.6);
+  }
+  #menu-hint {
+    min-height: calc(var(--u) * 2.2);
+  }
+  .ring {
+    --size: min(86vh, 92vw);
+  }
+  .ring button {
+    font-size: 10.5px;
+  }
+  #quick[open] {
+    gap: 0;
+    padding: 0;
+  }
+  /* The panel, the buttons and the dial share the upper edge. */
+  .ui[data-device='touch'] #telemetry[data-mode='panel'] {
+    font-size: 11.5px;
+  }
+  .ui[data-device='touch'][data-telemetry='panel'] #touch-buttons {
+    right: calc(var(--gauge) + 1.6 * var(--edge));
+    left: auto;
+    gap: 4px;
+    translate: none;
+  }
+}
+@media (height <= 480px) and (width <= 800px) {
+  .ui[data-device='touch'][data-telemetry='panel'] #touch-buttons > * {
+    width: 40px;
+  }
+}
+.ui[data-device='touch'] #menu > footer {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

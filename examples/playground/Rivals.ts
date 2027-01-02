@@ -36,13 +36,15 @@ const UP = new Vector3(0, 1, 0);
 /** Other cars to bump into, and the group that lets them collide with the player's. */
 export class Rivals extends Group {
   readonly cars: AnyCar[] = [];
-  mode: RivalMode = 'parked';
+  mode: RivalMode = 'race';
   /** On other tracks there is no line to follow, so they come after the player instead. */
   onCircuit = true;
   private readonly drivers: AutoDriver[] = [];
   private readonly route: Route;
   private readonly group = new CarGroup([], { draft: true });
   private readonly at = new Vector3();
+  /** The first of them was thrown into a crash, and nobody drives it until all go back to the grid. */
+  private staged = false;
 
   constructor(
     private player: AnyCar,
@@ -98,6 +100,7 @@ export class Rivals extends Group {
 
   /** Repairs them all and puts them back where they started. */
   reset(): void {
+    this.staged = false;
     for (let i = 0; i < this.cars.length; i++) this.park(i);
   }
 
@@ -105,6 +108,7 @@ export class Rivals extends Group {
   stage(x: number, z: number, angle: number, speed: number): void {
     this.amount = Math.max(1, this.amount);
     this.reset();
+    this.staged = true;
     this.cars[0]!.reset({ position: this.at.set(x, 0, z), quaternion: turned(angle), speed });
     this.drivers[0]!.reset();
   }
@@ -115,7 +119,8 @@ export class Rivals extends Group {
       cars = [this.player, ...this.cars];
     this.drivers.forEach((driver, i) => {
       // Rolls to a stop, and right into whatever was staged.
-      if (this.mode === 'parked') Object.assign(this.cars[i]!.input, { throttle: 0, brake: 0, steer: 0, handbrake: 1 });
+      if (this.mode === 'parked' || (this.staged && i === 0))
+        Object.assign(this.cars[i]!.input, { throttle: 0, brake: 0, steer: 0, handbrake: 1 });
       else {
         driver.goal = goal;
         driver.update(dt, cars);

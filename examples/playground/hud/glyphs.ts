@@ -140,11 +140,11 @@ export function padGlyph(button: PadButton): HTMLElement {
   return element;
 }
 
-/** Draws every button on the page for this make of controller. */
-export function showPad(by: PadMake): void {
+/** Draws every button of the interface for this make of controller. */
+export function showPad(by: PadMake, ui: HTMLElement): void {
   shown = by;
-  document.body.dataset['pad'] = by;
-  for (const element of document.querySelectorAll<HTMLElement>('.pad[data-button]')) fill(element);
+  ui.dataset['pad'] = by;
+  for (const element of ui.querySelectorAll<HTMLElement>('.pad[data-button]')) fill(element);
 }
 
 /** What to press for something, on whatever the player holds: keys or buttons, and what it does. */
@@ -182,7 +182,8 @@ const ICONS = {
   drive: 'M12 20V5M5.5 11.5 12 5l6.5 6.5',
   share: 'M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1',
   infield: 'M3 18h4l10-9h4M3 21h18',
-  taxi: 'M4 17v-4l2-5h12l2 5v4ZM9 8V5h6v3M6.5 17v2M17.5 17v2M4 13h16',
+  hills: 'M2 19 8.5 8l4 6.5 2.5-3.5 7 8Z',
+  track: 'M7 5h7a4 4 0 0 1 0 8h-4a3 3 0 0 0 0 6h8M5 3v6',
   warning: 'M12 3.2 1.9 20.5h20.2ZM12 9.5v5M12 17.3v.2',
 } as const;
 export type IconName = keyof typeof ICONS;
