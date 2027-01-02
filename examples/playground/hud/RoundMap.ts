@@ -74,7 +74,7 @@ export class RoundMap {
     c.beginPath();
     c.arc(radius, radius, radius - 1, 0, 2 * Math.PI);
     c.clip();
-    c.fillStyle = 'rgb(13 17 23 / 0.62)';
+    c.fillStyle = 'rgb(4 32 63 / 0.82)';
     c.fillRect(0, 0, size, size);
     c.translate(radius, radius * 1.3);
     c.rotate(heading);
@@ -84,7 +84,7 @@ export class RoundMap {
 
     // Slab joints every 20 metres, so that movement shows on empty ground.
     c.lineWidth = 1 / scale;
-    c.strokeStyle = 'rgb(255 255 255 / 0.13)';
+    c.strokeStyle = 'rgb(214 228 246 / 0.12)';
     c.beginPath();
     const near = (v: number): number => Math.floor(v / 20) * 20;
     for (let d = -100; d <= 100; d += 20) {
@@ -101,7 +101,7 @@ export class RoundMap {
       c.beginPath();
       c.arc(other.position.x, other.position.z, (size * 0.026) / scale, 0, 2 * Math.PI);
       c.fillStyle = other.config.visuals.paint;
-      c.strokeStyle = 'rgb(13 17 23 / 0.9)';
+      c.strokeStyle = 'rgb(4 32 63 / 0.9)';
       c.lineWidth = (size * 0.008) / scale;
       c.globalAlpha = 1;
       c.fill();
@@ -118,7 +118,7 @@ export class RoundMap {
     c.lineTo(-arrow, arrow);
     c.closePath();
     c.fillStyle = '#ffffff';
-    c.strokeStyle = 'rgb(13 17 23 / 0.9)';
+    c.strokeStyle = 'rgb(4 32 63 / 0.9)';
     c.lineWidth = size * 0.008;
     c.stroke();
     c.fill();
@@ -130,10 +130,10 @@ export class RoundMap {
     for (const { x, z } of this.road.line) c.lineTo(x, z);
     c.closePath();
     c.lineJoin = 'round';
-    c.strokeStyle = 'rgb(236 240 242 / 0.5)';
+    c.strokeStyle = 'rgb(255 255 255 / 0.85)';
     c.lineWidth = this.road.width + 2.5 / scale;
     c.stroke();
-    c.strokeStyle = '#2b3036';
+    c.strokeStyle = '#0a4d9c';
     c.lineWidth = this.road.width;
     c.stroke();
     for (const { outline, kind, color } of this.shapes) {

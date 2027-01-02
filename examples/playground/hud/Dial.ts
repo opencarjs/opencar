@@ -2,11 +2,13 @@ import type { Car } from '../../../src/index.js';
 import { arc, polar, svg } from './svg.js';
 
 export type Units = 'km/h' | 'mph';
+/** A speed in m/s as the player wants to read it. */
+export const speedIn = (speed: number, units: Units): number => speed * (units === 'mph' ? 2.23694 : 3.6);
 
-/** The scale runs from lower left, over the top, to the right. */
-const FROM = -150,
-  TO = 82,
-  RADIUS = 96;
+/** The scale runs from lower left, over the top, to lower right. The gear has its plate in the gap. */
+const FROM = -140,
+  TO = 140,
+  RADIUS = 80;
 
 /** Where the scale ends: the next full thousand that leaves some red above the limiter. */
 export const scaleEnd = (limiterRpm: number): number => Math.ceil((limiterRpm + 400) / 1000) * 1000;
@@ -29,23 +31,23 @@ const fogSign = (way: 1 | -1): string =>
   `M${5.5 * way} -6.5q-2.4 2.2 0 4.3t0 4.3t0 4.3`;
 /** Warning symbols above the gear, drawn about their own middle. */
 const SIGNS = {
-  left: { at: [-30, -38], path: 'M-7 0 0-6v3.4h6.5v5.2H0V6Z' },
-  right: { at: [30, -38], path: 'M7 0 0-6v3.4h-6.5v5.2H0V6Z' },
-  low: { at: [0, -38], path: beamSign(2.4, 4) },
-  high: { at: [0, -38], path: beamSign(0, 4) },
-  frontFog: { at: [-22, -57], path: fogSign(1) },
-  rearFog: { at: [22, -57], path: fogSign(-1) },
-  rain: { at: [22, -57], path: 'M0-7C4-2 5 .5 5 2.2A5 5 0 0 1-5 2.2C-5 .5-4-2 0-7ZM-2.4 2.6A2.6 2.6 0 0 0 0 5' },
+  left: { at: [-34, -41], path: 'M-7 0 0-6v3.4h6.5v5.2H0V6Z' },
+  right: { at: [34, -41], path: 'M7 0 0-6v3.4h-6.5v5.2H0V6Z' },
+  low: { at: [0, -45], path: beamSign(2.4, 4) },
+  high: { at: [0, -45], path: beamSign(0, 4) },
+  frontFog: { at: [-17, -45], path: fogSign(1) },
+  rearFog: { at: [17, -45], path: fogSign(-1) },
+  rain: { at: [17, -45], path: 'M0-7C4-2 5 .5 5 2.2A5 5 0 0 1-5 2.2C-5 .5-4-2 0-7ZM-2.4 2.6A2.6 2.6 0 0 0 0 5' },
   tire: {
-    at: [0, -57],
+    at: [-50, 2],
     path: 'M-4.5-6C-8-1-7 3-5 5.5h10C7 3 8-1 4.5-6M-4.5 5.5v2M-1.5 5.5v2M1.5 5.5v2M4.5 5.5v2M0-5v5M0 2.2v.6',
   },
   engine: {
-    at: [46, -20],
+    at: [50, -4],
     path: 'M-5-3h2l1.5-2H3L5-3h1.5v1.5H8v5H6.5L5 5h-7l-2-2h-1ZM-5-1.5h-2.5M-7.5-4v5M-1.5-5v-2M-3.5-7h4',
   },
   fuel: {
-    at: [46, 2],
+    at: [50, 14],
     path: 'M-5.5 6.5v-13h7v13M-7 6.5h10M-3.5-4.5h3v3.5h-3ZM1.5-.5h1.4q1 0 1 1v3.2q0 1.3 1.2 1.3t1.2-1.3v-6l-2.4-2.6',
   },
 } as const;
@@ -55,14 +57,19 @@ type SignName = keyof typeof SIGNS;
 export class Dial {
   readonly element: SVGSVGElement;
   private readonly scale = svg('g');
-  private readonly needle = svg('line', { class: 'needle', y1: -25, y2: -(RADIUS - 5) });
+  private readonly revs = svg('path', { class: 'revs' });
   private readonly boost = svg('path', { class: 'boost' });
-  private readonly gear = svg('text', { class: 'gear', y: 7.6 });
-  private readonly gearbox = svg('g', { class: 'gearbox' }, svg('circle', { r: 16.5 }), this.gear);
-  private readonly speed = svg('text', { class: 'speed', x: 97, y: 83 });
-  private readonly unit = svg('text', { class: 'unit', x: 96, y: 27 });
+  private readonly gear = svg('text', { class: 'gear', y: 83 });
+  private readonly gearbox = svg(
+    'g',
+    { class: 'gearbox' },
+    svg('rect', { x: -18, y: 56, width: 36, height: 34, rx: 6 }),
+    this.gear,
+  );
+  private readonly speed = svg('text', { class: 'speed', y: 15 });
+  private readonly unit = svg('text', { class: 'unit', y: 30 });
   private readonly lights = (['ABS', 'TCS', 'HBK'] as const).map((name, i) =>
-    svg('text', { class: 'light', x: -48, y: -7 + i * 13 }, name),
+    svg('text', { class: 'light', x: (i - 1) * 27, y: 46 }, name),
   );
   private readonly signs = (Object.keys(SIGNS) as SignName[]).map((name) => {
     const { at, path } = SIGNS[name];
@@ -74,11 +81,13 @@ export class Dial {
     this.element = svg(
       'svg',
       { id: 'dial', viewBox: '-104 -104 208 208', role: 'img', 'aria-label': 'Rev counter, gear and speed' },
+      svg('circle', { class: 'plate', r: 103 }),
+      svg('circle', { class: 'keyline', r: 99 }),
       this.scale,
+      this.revs,
       ...this.lights,
       ...this.signs.map(([, sign]) => sign),
       this.boost,
-      this.needle,
       this.gearbox,
       this.unit,
       this.speed,
@@ -129,19 +138,21 @@ export class Dial {
     const end = scaleEnd(limiter),
       red = dialAngle(limiter * 0.95, end);
     const ticks: SVGElement[] = [];
-    for (let rpm = 0; rpm <= end; rpm += 250) {
+    // Engines that rev high have no room for every number.
+    const every = end > 12_000 ? 2000 : 1000;
+    for (let rpm = 0; rpm <= end; rpm += 500) {
       const angle = dialAngle(rpm, end),
         whole = rpm % 1000 === 0;
-      const [x1, y1] = polar(angle, RADIUS),
-        [x2, y2] = polar(angle, RADIUS - (whole ? 7 : rpm % 500 === 0 ? 4.5 : 2.5));
+      const [x1, y1] = polar(angle, RADIUS + 11),
+        [x2, y2] = polar(angle, RADIUS + (whole ? 6 : 8.5));
       ticks.push(svg('line', { x1, y1, x2, y2, class: angle >= red ? 'tick red' : 'tick' }));
-      if (!whole) continue;
-      const [x, y] = polar(angle, RADIUS - 15);
-      ticks.push(svg('text', { x, y: y + 3.2, class: 'number' }, String(rpm / 1000)));
+      if (rpm % every !== 0) continue;
+      const [x, y] = polar(angle, RADIUS - 13);
+      ticks.push(svg('text', { x, y: y + 3.4, class: 'number' }, String(rpm / 1000)));
     }
     this.scale.replaceChildren(
       svg('path', { class: 'rim', d: arc(FROM, red, RADIUS) }),
-      svg('path', { class: 'redline', d: arc(red, TO, RADIUS - 2) }),
+      svg('path', { class: 'redline', d: arc(red, TO, RADIUS) }),
       ...ticks,
     );
   }
@@ -150,13 +161,15 @@ export class Dial {
     const { limiterRpm } = car.config.engine,
       { drivetrain, tractionLimit } = car.simulation;
     if (limiterRpm !== this.limiter) this.draw(limiterRpm);
-    this.needle.setAttribute('transform', `rotate(${dialAngle(car.rpm, scaleEnd(limiterRpm)).toFixed(2)})`);
-    this.boost.setAttribute('d', drivetrain.boost > 0.02 ? arc(-130, -130 + 260 * drivetrain.boost, 21.5) : '');
+    const angle = dialAngle(car.rpm, scaleEnd(limiterRpm));
+    this.revs.setAttribute('d', angle > FROM + 0.5 ? arc(FROM, angle, RADIUS) : '');
+    this.revs.classList.toggle('red', car.rpm > limiterRpm * 0.95);
+    this.boost.setAttribute('d', drivetrain.boost > 0.02 ? arc(FROM, FROM + (TO - FROM) * drivetrain.boost, 72) : '');
     this.gear.textContent = car.gear < 0 ? 'R' : car.gear === 0 ? 'N' : String(car.gear);
     this.gearbox.dataset['state'] =
       car.rpm > limiterRpm * 0.95 || drivetrain.isBroken(car.gear) ? 'red' : car.gear > 0 ? 'drive' : 'idle';
-    this.speed.textContent = Math.abs(car.speed * (units === 'mph' ? 2.23694 : 3.6)).toFixed(0);
-    this.unit.textContent = units === 'mph' ? 'MPH' : 'KM/H';
+    this.speed.textContent = Math.abs(speedIn(car.speed, units)).toFixed(0);
+    this.unit.textContent = units;
     const working = [absWorks(car), tractionLimit < 0.97, car.input.handbrake > 0.05];
     const {
       lamps,

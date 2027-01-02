@@ -3,6 +3,8 @@ import type { Object3D } from 'three';
 import type { Car } from '../../../src/index.js';
 import { type Circuit, ROAD } from '../circuit.js';
 import { Dial, type Units } from './Dial.js';
+import { make } from './dom.js';
+import { icon, prompt } from './glyphs.js';
 import { Laps } from './Laps.js';
 import { mapShapes, RoundMap } from './RoundMap.js';
 import { Telemetry } from './Telemetry.js';
@@ -16,6 +18,8 @@ export class Hud {
   private readonly dial = new Dial();
   private readonly map: RoundMap;
   readonly laps: Laps;
+  /** Called by the button that touch screens get when the car cannot go on. */
+  onHelp: (help: 'repair' | 'recover') => void = () => undefined;
   private readonly message: HTMLElement;
   private readonly stuck: HTMLElement;
   private trouble = '';
@@ -28,13 +32,40 @@ export class Hud {
     this.message = root.querySelector<HTMLElement>('#message')!;
     this.stuck = root.querySelector<HTMLElement>('#stuck')!;
     this.help = root.querySelector<HTMLElement>('#help')!;
-    root.querySelector('#left')!.prepend(this.map.element);
+    const left = root.querySelector<HTMLElement>('#left')!;
+    left.append(
+      this.map.element,
+      make(
+        'p',
+        { className: 'keys' },
+        prompt('Menu', ['Esc'], ['menu']),
+        prompt('Telemetry', ['T'], ['down']),
+        prompt('Shortcuts', ['M'], ['view']),
+      ),
+    );
+    this.help.append(
+      prompt('Drive', ['W', 'A', 'S', 'D'], ['rt', 'lt', 'ls']),
+      prompt('Handbrake', ['Space'], ['a']),
+      prompt('Rewind', ['R'], ['y']),
+      prompt('Look around', ['Mouse'], ['rs']),
+    );
     root.append(this.dial.element, this.telemetry.element, this.laps.element);
   }
 
+  /** What would help the car right now, or null if nothing is wrong. */
+  get needs(): 'repair' | 'recover' | null {
+    return this.trouble === '' ? null : this.trouble.endsWith('F') ? 'repair' : 'recover';
+  }
+
+  /** Shows a short note about something that broke. */
+  warn(text: string): void {
+    this.say(text, true);
+  }
+
   /** Shows a short note for a moment. */
-  say(text: string): void {
+  say(text: string, warning = false): void {
     clearTimeout(this.messageTimer);
+    this.message.classList.toggle('warning', warning);
     this.message.textContent = text;
     // Opening it again puts it on top of everything, also of a menu that was opened meanwhile.
     if (this.message.matches(':popover-open')) this.message.hidePopover();
@@ -68,21 +99,12 @@ export class Hud {
     this.stuck.replaceChildren();
     if (!trouble) return;
     const [what] = text.split('|'),
-      help = (device: string, press: string, does: string): HTMLElement => {
-        const span = document.createElement('span'),
-          kbd = document.createElement('kbd');
-        span.className = device;
-        kbd.textContent = press;
-        span.append(kbd, ` ${does}`);
-        return span;
-      };
-    const does = key === 'F' ? 'Repair' : 'Back onto the wheels';
-    this.stuck.append(
-      `${what}. `,
-      help('keyboard', key, does),
-      help('gamepad', key === 'F' ? 'View' : 'Menu', does),
-      help('touch', key === 'F' ? 'Repair' : 'Flip', 'above'),
-    );
+      repairs = key === 'F',
+      does = repairs ? 'Repair' : 'Back onto the wheels',
+      button = make('button', { type: 'button', className: 'touch', textContent: does });
+    button.addEventListener('click', () => this.onHelp(repairs ? 'repair' : 'recover'));
+    // The shortcuts open with whatever helps already chosen.
+    this.stuck.append(icon('warning'), make('b', { textContent: what! }), prompt(does, [key], ['view', 'a']), button);
   }
 
   /** `back` is how many seconds were just taken back by rewinding. */
@@ -90,7 +112,8 @@ export class Hud {
     this.explain(car);
     this.dial.update(car, this.units);
     this.map.update(car, others, this.onCircuit);
-    this.telemetry.update(car, dt);
+    if (back > 0) this.telemetry.motion.rewind(back);
+    this.telemetry.update(car, back > 0 ? 0 : dt, this.units);
     if (back > 0) this.laps.rewind(car, back);
     const finished = this.onCircuit && back === 0 ? this.laps.update(car, dt) : null;
     if (finished) this.say(finished);

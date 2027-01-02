@@ -11,6 +11,7 @@ import {
   type Mesh,
   type MeshBasicMaterial,
   type MeshStandardMaterial,
+  type Object3D,
   PCFShadowMap,
   PerspectiveCamera,
   Quaternion,
@@ -26,6 +27,7 @@ import {
   type BodyPart,
   Car,
   type CarCommand,
+  type CarConfig,
   type CarConfigInput,
   type CarModel,
   type CarPart,
@@ -48,8 +50,10 @@ import { conceptConfig, loadConceptCar } from './conceptCar.js';
 import { type Action, Controls, lookWithMouse } from './controls.js';
 import { GhostLaps } from './GhostLap.js';
 import { Grass } from './Grass.js';
+import { icon, makeOf, showPad } from './hud/glyphs.js';
 import { Hud } from './hud/Hud.js';
 import { Menu } from './hud/Menu.js';
+import { QuickMenu } from './hud/QuickMenu.js';
 import { LeakEffects } from './LeakEffects.js';
 import { findStart, readTrack, UnusableTrack } from './ownTrack.js';
 import { mirrors, Picture, shine } from './Picture.js';
@@ -62,6 +66,12 @@ import { TouchPad } from './TouchPad.js';
 import { createTrack } from './track.js';
 import { breeze } from './trees.js';
 import { Weather, type WeatherName } from './Weather.js';
+
+// The boards along the track are painted with it, and a canvas does not wait for fonts.
+await Promise.race([
+  document.fonts.load('italic 700 170px "Barlow Condensed"').catch(() => []),
+  new Promise((resolve) => setTimeout(resolve, 3000)),
+]);
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.shadowMap.enabled = true;
@@ -285,45 +295,45 @@ const FLUID_NAMES: Readonly<Record<Fluid, string>> = {
 function listen(): void {
   const current = car;
   current.on('blowout', ({ wheel }) => {
-    hud.say(`${WHEEL_NAMES[wheel]} tire burst`);
+    hud.warn(`${WHEEL_NAMES[wheel]} tire burst`);
   });
   current.on('tireLost', ({ wheel }) => {
-    hud.say(`${WHEEL_NAMES[wheel]} tire came off`);
+    hud.warn(`${WHEEL_NAMES[wheel]} tire came off`);
   });
-  current.on('bald', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire is bald`));
+  current.on('bald', ({ wheel }) => hud.warn(`${WHEEL_NAMES[wheel]} tire is bald`));
   current.on('part', ({ part, to }) => {
-    if (to === 'broken') hud.say(`${PART_NAMES[part] ?? part} broken`);
+    if (to === 'broken') hud.warn(`${PART_NAMES[part] ?? part} broken`);
   });
   current.on('bodyPart', ({ part, to }) => {
     const glass = part.startsWith('wind') || part.endsWith('Window');
-    hud.say(`${BODY_NAMES[part]} ${to === 'cracked' ? 'cracked' : glass ? 'broken' : 'came off'}`);
+    hud.warn(`${BODY_NAMES[part]} ${to === 'cracked' ? 'cracked' : glass ? 'broken' : 'came off'}`);
   });
-  current.on('leak', ({ fluid }) => hud.say(`${FLUID_NAMES[fluid]} is leaking`));
+  current.on('leak', ({ fluid }) => hud.warn(`${FLUID_NAMES[fluid]} is leaking`));
   current.on('refill', () => hud.say('Leaks sealed and filled up'));
   current.on('fuelLevel', ({ to }) => {
-    if (to === 'low') hud.say('Fuel is low');
+    if (to === 'low') hud.warn('Fuel is low');
   });
   // For what stops the car, the HUD has a note that stays.
   current.on('engineDamage', ({ condition }) => {
-    if (condition === 'damaged') hud.say('Engine damaged');
+    if (condition === 'damaged') hud.warn('Engine damaged');
   });
-  current.on('gearBreak', ({ gear }) => hud.say(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
+  current.on('gearBreak', ({ gear }) => hud.warn(gear < 0 ? 'Reverse gear broken' : `Gear ${gear} broken`));
   current.on('gearboxDamage', ({ condition }) => {
-    if (condition === 'damaged') hud.say('Gearbox damaged');
+    if (condition === 'damaged') hud.warn('Gearbox damaged');
   });
   current.on('clutchDamage', ({ condition }) => {
-    if (condition === 'worn') hud.say('Clutch is slipping');
+    if (condition === 'worn') hud.warn('Clutch is slipping');
   });
   current.on('differentialBreak', ({ differential }) =>
-    hud.say(`${differential[0]!.toUpperCase()}${differential.slice(1)} differential broken`),
+    hud.warn(`${differential[0]!.toUpperCase()}${differential.slice(1)} differential broken`),
   );
   current.on('aquaplaning', ({ axle }) => {
-    if (axle === 'front') hud.say('Aquaplaning');
+    if (axle === 'front') hud.warn('Aquaplaning');
   });
-  current.on('blowover', ({ speed }) => hud.say(`Blown over at ${(speed * 3.6).toFixed(0)} km/h`));
-  current.on('rollover', ({ speed }) => hud.say(`Rolled over at ${(speed * 3.6).toFixed(0)} km/h`));
+  current.on('blowover', ({ speed }) => hud.warn(`Blown over at ${(speed * 3.6).toFixed(0)} km/h`));
+  current.on('rollover', ({ speed }) => hud.warn(`Rolled over at ${(speed * 3.6).toFixed(0)} km/h`));
   current.on('tireRepair', () => hud.say('New tires fitted'));
-  current.on('flatSpot', ({ wheel }) => hud.say(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
+  current.on('flatSpot', ({ wheel }) => hud.warn(`${WHEEL_NAMES[wheel]} tire has a flat spot`));
 }
 listen();
 
@@ -363,6 +373,7 @@ async function choosePreset(name: CarName): Promise<void> {
       console.error(error);
       if (preset === name) preset = before;
       hud.say('The concept car could not be loaded');
+      menu.refresh();
       return;
     }
     // Another one was chosen in the meantime.
@@ -370,6 +381,8 @@ async function choosePreset(name: CarName): Promise<void> {
   }
   model = next;
   replaceCar(chosen(), 0);
+  // Its model may have taken a while to load.
+  menu.refresh();
 }
 /** What came with a link, until another car is chosen. */
 let tuning: CarConfigInput = {};
@@ -393,6 +406,13 @@ async function share(): Promise<void> {
 /** Everything that was chosen, on top of each other. */
 function chosen(own = tuning): readonly CarConfigInput[] {
   return [configOf(preset), DEMO, feel === 'real' ? {} : feels[feel], bend(), own, { audio: { masterVolume: volume } }];
+}
+/** The chosen car without any changes, until another one is chosen. */
+let stock: { readonly of: string; readonly config: CarConfig } | null = null;
+function stockConfig(): CarConfig {
+  const of = `${preset} ${feel}`;
+  if (stock?.of !== of) stock = { of, config: resolveCarConfig(...chosen({})) };
+  return stock.config;
 }
 function chooseFeel(name: Feel): void {
   feel = name;
@@ -547,12 +567,15 @@ const actions: Readonly<Record<Action, () => void>> = {
   reset,
   repair,
   recover,
-  telemetry: () => (telemetry.page = telemetry.page === 0 ? 1 : 0),
-  telemetryNext: () => (telemetry.page += 1),
-  telemetryPrevious: () => (telemetry.page -= 1),
-  night: () => switchTime(time === 'day' ? 'evening' : time === 'evening' ? 'night' : 'day'),
+  telemetry: () => telemetry.cycle(),
+  telemetryNext: () => telemetry.turn(1),
+  telemetryPrevious: () => telemetry.turn(-1),
+  night: () => switchTime(after(['day', 'evening', 'night'], time)),
+  quick: () => openQuickMenu(),
   menu: () => openMenu(),
 };
+/** The one that follows, and after the last one the first. */
+const after = <T>(all: readonly T[], now: T): T => all[(all.indexOf(now) + 1) % all.length]!;
 function switchTime(name: TimeOfDay): void {
   const on = name === 'night';
   setTime(name, weather.now.clouds);
@@ -582,9 +605,10 @@ const controls = new Controls({
   keys: window,
   gamepads: readGamepads,
   onAction: (action) => (isCommand(action) ? car.send(action) : actions[action]()),
-  onStep: (step) => menu.step(step),
+  onStep: (step) => (quick.open ? quick : menu).step(step),
   onDevice: (device) => {
     document.body.dataset['device'] = device;
+    if (device === 'gamepad') showPad(makeOf(controls.padName));
     // A controller button does not count as permission for sound.
     if (device === 'gamepad' && listener?.context.state === 'suspended') hud.say('Click once to turn the sound on');
   },
@@ -598,12 +622,80 @@ addEventListener('pointerdown', ({ pointerType }) => {
 // Phones and tablets show their pedals right away.
 if (matchMedia('(pointer: coarse)').matches) controls.use('touch');
 
+/** A car at speed freezes behind the menu. A parked one keeps running, so you see and hear what you change. */
+let frozen = false;
+/** Hands the controls to a menu, or back to the car. */
+function rest(on: boolean): void {
+  // Any direction counts: a car sliding sideways has no forward speed.
+  if (on) frozen = car.simulation.body.velocity.length() > 1.5;
+  controls.inMenu = on;
+  document.body.classList.toggle('in-menu', menu.open);
+}
+const WEATHERS = { dry: 'Dry', damp: 'Damp', rain: 'Rain', storm: 'Storm' } as const,
+  TIMES_OF_DAY = { day: 'Day', evening: 'Evening', night: 'Night' } as const;
+/** Clockwise from the top. What helps most often is chosen when the ring opens. */
+const quick = new QuickMenu(
+  [
+    { label: 'Repair', icon: 'repair', run: repair },
+    { label: 'Onto the wheels', icon: 'flip', run: recover },
+    { label: 'Start line', icon: 'restart', run: reset },
+    {
+      label: 'Drives itself',
+      icon: 'autopilot',
+      state: () => (autopilot ? 'On' : 'Off'),
+      run: () => setAutopilot(!autopilot),
+    },
+    {
+      label: 'Telemetry',
+      icon: 'telemetry',
+      state: () => ({ off: 'Off', panel: 'Panel', full: 'Everything' })[telemetry.mode],
+      run: () => telemetry.cycle(),
+      stays: true,
+    },
+    {
+      label: 'Hazard lights',
+      icon: 'hazard',
+      state: () => (car.state.getState().lights.indicators === 'hazard' ? 'On' : 'Off'),
+      run: () => void car.send('indicators.hazard'),
+      stays: true,
+    },
+    { label: 'Time of day', icon: 'time', state: () => TIMES_OF_DAY[time], run: actions.night, stays: true },
+    {
+      label: 'Weather',
+      icon: 'weather',
+      state: () => WEATHERS[weather.kind],
+      run: () => switchWeather(after(Object.keys(WEATHERS) as WeatherName[], weather.kind)),
+      stays: true,
+    },
+  ],
+  () => {
+    // In this order, or the stick that chose something would steer the car.
+    rest(false);
+    controls.pointing = false;
+  },
+);
+document.body.append(quick.element);
+function openQuickMenu(): void {
+  quick.show(hud.needs === 'recover' ? 1 : 0);
+  controls.pointing = true;
+  rest(true);
+}
+hud.onHelp = (help) => actions[help]();
+telemetry.onMode = (mode) => {
+  controls.paging = mode !== 'off';
+  document.body.dataset['telemetry'] = mode;
+};
+
 const menu = new Menu(
   document.querySelector<HTMLDialogElement>('#menu')!,
   createTabs({
     get car() {
       return car;
     },
+    get stock() {
+      return stockConfig();
+    },
+    resume: () => menu.close(),
     get preset() {
       return preset;
     },
@@ -661,11 +753,11 @@ const menu = new Menu(
     share: () => void share(),
     ghosts,
   }),
-  () => {
-    controls.inMenu = false;
-    document.body.classList.remove('in-menu');
-  },
+  () => rest(false),
 );
+lookWithMouse(document.querySelector<HTMLElement>('#menu .stage')!, controls);
+document.querySelector('#menu-close')!.append(icon('close'));
+showPad('xbox');
 // A track may also be dropped anywhere on the page.
 addEventListener('dragover', (event) => {
   event.preventDefault();
@@ -682,14 +774,10 @@ addEventListener('drop', (event) => {
   menu.close();
   void useTrack(file);
 });
-/** A car at speed freezes behind the menu. A parked one keeps running, so you see and hear what you change. */
-let frozen = false;
 function openMenu(): void {
-  // Any direction counts: a car sliding sideways has no forward speed.
-  frozen = car.simulation.body.velocity.length() > 1.5;
-  controls.inMenu = true;
-  document.body.classList.add('in-menu');
   menu.show();
+  rest(true);
+  placePicture();
 }
 
 function setAutopilot(on: boolean): void {
@@ -707,7 +795,7 @@ function setAutopilot(on: boolean): void {
 }
 function drive(dt: number): void {
   controls.update(car.input, dt);
-  if (autopilot && !menu.open) {
+  if (autopilot && !resting()) {
     const { throttle, brake, steer, handbrake } = car.input;
     if (Math.max(throttle, brake, Math.abs(steer), handbrake) > 0.3) {
       setAutopilot(false);
@@ -718,18 +806,25 @@ function drive(dt: number): void {
       autopilot?.update(dt, rivals.cars);
     }
   }
-  if (menu.open) car.input.handbrake = 1;
+  if (quick.open) quick.point(controls.stick);
+  if (resting()) car.input.handbrake = 1;
   // With a manual clutch the engine can stall. Pressing the clutch starts it again.
   const { drivetrain } = car.simulation;
   if (!drivetrain.ignition && car.input.clutch > 0.5) drivetrain.startEngine();
 }
 
+/** Whether a menu is open. */
+const resting = (): boolean => menu.open || quick.open;
 /** Looking back over the left shoulder puts the camera in front of the car. */
 const SHOWROOM = { x: -0.5, y: -0.72 };
 /** How far the picture moves aside for the menu, 0 to 1. */
-let aside = 0;
+let aside = 0,
+  /** How much of it the menu takes, in pixels. */
+  covered = 0;
 function placePicture(): void {
-  const shift = innerWidth > 900 ? -340 * aside : 0;
+  if (menu.open) covered = menu.width;
+  // On narrow screens the menu takes all of it, so there is no room to move to.
+  const shift = innerWidth > 900 ? (-covered / 2) * aside : 0;
   if (shift === 0) camera.clearViewOffset();
   else camera.setViewOffset(innerWidth, innerHeight, shift, 0, innerWidth, innerHeight);
 }
@@ -795,12 +890,14 @@ function move(dt: number): void {
 }
 let clouded = false;
 function frame(dt: number): void {
-  const passed = menu.open && frozen ? 0 : dt;
+  const passed = resting() && frozen ? 0 : dt;
   if (passed > 0) move(passed);
   // The menu shows the car from the front, except where you choose the camera.
-  const showroom = menu.open && menu.current !== 'View' && rig.view < 2;
+  const showroom = menu.open && menu.current !== 'Settings' && rig.view < 2;
   document.body.classList.toggle('showroom', showroom);
-  rig.update(car, showroom ? SHOWROOM : controls.look, dt, world);
+  // The right stick and the mouse walk around the car.
+  const { look } = controls;
+  rig.update(car, showroom && look.x === 0 && look.y === 0 ? SHOWROOM : look, dt, world);
   makeRoom(dt);
   sun.target.position.copy(car.position);
   sun.position.copy(car.position).add(TIMES[time].sun);
@@ -864,7 +961,9 @@ Object.assign(window, {
     ghosts,
     weather,
     menu,
+    quick,
     openMenu,
+    openQuickMenu,
     hud,
     controls,
     hooks,
@@ -899,5 +998,16 @@ if (shared) {
   ({ tuning } = shared);
   await choosePreset(shared.car);
 }
+// Draws everything once, also what stands behind the player. Otherwise the first menu, which looks at the car from the
+// front, would stutter and swallow buttons while all of that goes to the graphics card.
+const culled: Object3D[] = [];
+scene.traverse((object) => {
+  if (!object.frustumCulled) return;
+  object.frustumCulled = false;
+  culled.push(object);
+});
+frame(0);
+for (const object of culled) object.frustumCulled = true;
+picture.cut();
 document.body.classList.remove('loading');
 renderer.setAnimationLoop(loop);

@@ -43,53 +43,27 @@
     </div>
     <div id="drop"><p>Drop a track to drive on it</p></div>
     <div id="hud">
-      <div id="left">
-        <p class="prompts keyboard">
-          <span><kbd>Esc</kbd> Menu</span><span><kbd>T</kbd> Telemetry</span>
-        </p>
-        <p class="prompts gamepad">
-          <span><kbd>Menu</kbd> Settings and controls</span>
-        </p>
-      </div>
-      <div id="help">
-        <span class="keyboard"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> or arrows Drive</span>
-        <span class="keyboard"><kbd>Space</kbd> Handbrake</span>
-        <span class="keyboard"><kbd>R</kbd> Rewind</span>
-        <span class="keyboard"><kbd>F</kbd> Repair</span>
-        <span class="keyboard">Drag to look around</span>
-        <span class="gamepad"><kbd>RT</kbd> <kbd>LT</kbd> Gas and brake</span>
-        <span class="gamepad"><kbd>A</kbd> Handbrake</span>
-        <span class="gamepad"><kbd>Y</kbd> Rewind</span>
-        <span class="gamepad"><kbd>View</kbd> Repair</span>
-      </div>
+      <div id="left"></div>
+      <p id="help" class="keys"></p>
       <div id="stuck" role="status"></div>
       <div id="message" role="status" popover="manual"></div>
     </div>
     <dialog id="menu" aria-labelledby="menu-title">
-      <h1 id="menu-title">OpenCar</h1>
-      <div class="tabs">
-        <kbd class="keyboard">Q</kbd><span class="gamepad"><kbd>LB</kbd></span>
+      <header>
+        <h1 id="menu-title">OpenCar</h1>
+        <kbd class="keyboard">Q</kbd><span class="gamepad"><span class="pad" data-button="lb"></span></span>
         <div role="tablist" aria-labelledby="menu-title"></div>
-        <kbd class="keyboard">E</kbd><span class="gamepad"><kbd>RB</kbd></span>
+        <kbd class="keyboard">E</kbd><span class="gamepad"><span class="pad" data-button="rb"></span></span>
+        <button id="menu-close" type="button" aria-label="Close the menu"></button>
+      </header>
+      <div class="board">
+        <div role="tabpanel" tabindex="-1"></div>
+        <p id="menu-hint" aria-live="polite"></p>
       </div>
-      <div role="tabpanel" tabindex="-1"></div>
-      <div class="foot">
-        <button id="resume" type="button">Drive</button>
-        <span class="keyboard"><kbd>Arrows</kbd> Choose and change</span>
-        <span class="keyboard"><kbd>Esc</kbd> Back</span>
-        <span class="gamepad"><kbd>A</kbd> Change</span>
-        <span class="gamepad"><kbd>B</kbd> Back</span>
-        <small
-          ><a href="/newyork/">Drive a taxi through New York</a> · Concept car by
-          <a
-            href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept"
-            target="_blank"
-            rel="noreferrer"
-            >Eric Chadwick, DGG</a
-          >, changed,
-          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></small
-        >
-      </div>
+      <div class="stage"></div>
+      <footer>
+        <p id="menu-keys" class="keys"></p>
+      </footer>
     </dialog>
     <script type="module" src="./main.ts"></script>
   </body>
