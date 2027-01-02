@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+Cars drive differently from 0.4.0. If you tuned yours on top of the defaults, drive it again after the update.
 
 ### New
 
